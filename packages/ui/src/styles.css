@@ -1,0 +1,9 @@
+@import "tailwindcss";
+/* This package lives outside the renderer root, so point Tailwind at it explicitly. */
+@source "./";
+
+html,
+body,
+#root {
+  height: 100%;
+}

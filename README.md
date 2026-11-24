@@ -1,0 +1,28 @@
+# Agent Home
+
+一个桌面 App，把本地的 coding agent（Claude Code、Codex、Gemini CLI 等）接进来，在统一的窗口里聊天。
+
+技术栈：Electron + React + TypeScript，pnpm workspace。
+
+## 目录结构
+
+```
+packages/
+├─ core/     # 运行在 Electron 主进程（Node）：agent 管理、会话、ACP 适配
+├─ ui/       # React 界面
+└─ desktop/  # Electron 壳：主进程、preload、打包配置
+```
+
+## 开发
+
+需要 Node 22+。第一次使用先启用 corepack（会按 package.json 里固定的版本提供 pnpm）：
+
+```bash
+corepack enable
+pnpm install
+pnpm dev          # 开发模式，热更新
+pnpm typecheck    # 类型检查
+pnpm build        # 构建到 packages/desktop/out
+pnpm dist:mac     # 打包 macOS（.dmg）
+pnpm dist:win     # 打包 Windows（.exe 安装包）
+```

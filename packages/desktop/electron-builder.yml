@@ -1,0 +1,18 @@
+appId: com.agenthome.app
+productName: Agent Home
+directories:
+  output: release
+files:
+  - out/**
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

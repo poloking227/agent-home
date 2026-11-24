@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+
+# Flat node_modules: electron-builder resolves dependencies more reliably this way.
+nodeLinker: hoisted
+
+# Dependencies allowed to run install scripts (electron downloads its binary).
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  esbuild: true
