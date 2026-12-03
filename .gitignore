@@ -7,3 +7,5 @@ release/
 .env
 .env.*
 playground/
+# Claude 桌面 app 启动开发服务器的本地配置
+.claude/launch.json
