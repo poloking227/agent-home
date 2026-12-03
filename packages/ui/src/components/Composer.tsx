@@ -1,0 +1,59 @@
+import { useState, type KeyboardEvent } from 'react'
+import { ArrowUpIcon, StopIcon } from './icons'
+
+type ComposerProps = {
+    agentName: string
+    running: boolean
+    onSend: (text: string) => void
+    onStop: () => void
+}
+
+/** 底部悬浮的玻璃输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
+export function Composer({ agentName, running, onSend, onStop }: ComposerProps) {
+    const [text, setText] = useState('')
+    const canSend = text.trim() !== '' && !running
+
+    function send() {
+        if (!canSend) return
+        onSend(text.trim())
+        setText('')
+    }
+
+    function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+        // isComposing：中文输入法正在选字时按的回车是确认选字，不能当成发送
+        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            send()
+        }
+    }
+
+    return (
+        // 外层铺满底部但不挡鼠标（pointer-events-none），只有中间的输入框能点
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-4">
+            <div className="pointer-events-auto mx-auto flex max-w-3xl items-end gap-2 rounded-[22px] border border-white/70 bg-white/70 py-1.5 pr-1.5 pl-4 shadow-lg shadow-black/10 backdrop-blur-xl backdrop-saturate-150 dark:border-white/10 dark:bg-neutral-800/70 dark:shadow-black/40">
+                <textarea
+                    rows={1}
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={`给 ${agentName} 发消息`}
+                    className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-1 leading-5 outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
+                />
+                {running ? (
+                    <button type="button" onClick={onStop} title="停止" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
+                        <StopIcon />
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={send}
+                        title="发送"
+                        className={`flex size-7 shrink-0 items-center justify-center rounded-full text-white ${canSend ? 'bg-accent' : 'bg-black/15 dark:bg-white/15'}`}
+                    >
+                        <ArrowUpIcon />
+                    </button>
+                )}
+            </div>
+        </div>
+    )
+}

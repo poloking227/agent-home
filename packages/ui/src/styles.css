@@ -2,8 +2,35 @@
 /* This package lives outside the renderer root, so point Tailwind at it explicitly. */
 @source "./";
 
+/*
+ * 颜色取自 macOS 系统色，深色模式用苹果给的对应值。
+ * 写在 @theme 里，Tailwind 会生成 bg-accent、bg-content 这样的类名。
+ */
+@theme {
+    /* 强调色，先固定为系统默认蓝；以后可以改成读取用户在系统设置里选的颜色 */
+    --color-accent: #007aff;
+    /* 窗口底色：侧边栏没有自己的背景，透出来的就是它 */
+    --color-window: #ebebed;
+    /* 聊天区背景 */
+    --color-content: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --color-accent: #0a84ff;
+        --color-window: #2b2b2d;
+        --color-content: #1e1e1e;
+    }
+}
+
 html,
 body,
 #root {
     height: 100%;
+}
+
+html {
+    /* 窗口开启 macOS vibrancy（系统半透明材质）后，把这里改成 transparent，侧边栏就会透出桌面 */
+    background: var(--color-window);
+    color-scheme: light dark;
 }
