@@ -9,3 +9,11 @@ allowBuilds:
   electron: true
   electron-winstaller: false
   esbuild: true
+
+# codex-acp bundles a ~380MB Codex binary as optional dependencies. Agent Home uses the
+# Codex already installed on the user's machine (via CODEX_PATH), so skip downloading it.
+ignoredOptionalDependencies:
+  - "@openai/codex-*"
+
+minimumReleaseAgeExclude:
+  - "@agentclientprotocol/codex-acp@2.13.0"
