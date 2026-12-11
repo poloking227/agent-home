@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, shell, ipcMain } from 'electron'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -35,6 +35,14 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+    /**
+     * IPC 频道要在创建窗口之前登记好：网页一加载就可能发请求，晚了就没人接。
+     * agent-home:ping 只用来验证 IPC 走通了，界面里没有用到它。
+     */
+    ipcMain.handle('agent-home:ping', () => {
+        return 'pong'
+    })
+
     createWindow()
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow()
