@@ -10,7 +10,7 @@ Agent Home 的源码都在这里，是一个 pnpm workspace，分为三个子包
 | [`@agent-home/ui`](ui) | 浏览器（Electron 渲染进程） | React 界面、组件、样式 |
 | [`@agent-home/desktop`](desktop) | Electron | 主进程入口、窗口、preload 桥接、渲染进程入口、打包配置 |
 
-当前三个包都还是空壳：core 只有占位导出，ui 只有一个 `App` 组件，preload 只暴露了 `platform`。
+界面目前由 `ui/src/chat/fakeAgent.ts` 模拟的事件驱动，还没有接入 core。接入后删除 fakeAgent，改为通过 `window.agentHome` 接收 `SessionEvent`。
 
 ## 依赖方向
 
