@@ -11,6 +11,9 @@ const api: AgentHomeApi = {
     platform: process.platform,
     /** 测试用，返回主进程回复的 'pong'。invoke 返回的是 Promise，网页里要 await */
     ping: () => ipcRenderer.invoke('agent-home:ping'),
+
+    /** 弹出选择文件夹面板，返回路径，取消时返回 null */
+    pickFolder: () => ipcRenderer.invoke('agent-home:pick-folder'),
 }
 
 contextBridge.exposeInMainWorld('agentHome', api)

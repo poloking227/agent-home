@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, shell, ipcMain } from 'electron'
+import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -41,6 +41,26 @@ app.whenReady().then(() => {
      */
     ipcMain.handle('agent-home:ping', () => {
         return 'pong'
+    })
+
+    /**
+     * 新建会话时选择 agent 的工作目录。
+     * 面板挂在发请求的那个窗口上，在 macOS 上会从标题栏滑下来。
+     * 返回值要符合 AgentHomeApi.pickFolder 的约定（string | null），这里写错了 typecheck 查不出来。
+     */
+    ipcMain.handle('agent-home:pick-folder', async (event) => {
+        const win = BrowserWindow.fromWebContents(event.sender)
+        // 正常使用时不会找不到窗口，真出现了说明程序有问题，报错让网页那边的 await 抛出
+        if (!win) {
+            throw new Error('Cannot find the window that sent the IPC message.')
+        }
+        const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+            properties: ['openDirectory', 'createDirectory'],
+        })
+        if (canceled) {
+            return null
+        }
+        return filePaths[0] ?? null
     })
 
     createWindow()

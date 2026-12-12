@@ -11,4 +11,10 @@ export type AgentHomeApi = {
     platform: string
     /** 测试 IPC 是否走通，主进程回复 'pong' */
     ping: () => Promise<string>
+
+    /**
+     * 弹出系统的"选择文件夹"面板，返回选中文件夹的完整路径。
+     * 用户点了取消时返回 null，这不是错误，调用方直接忽略就行。
+     */
+    pickFolder: () => Promise<string | null>
 }

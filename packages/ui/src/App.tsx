@@ -1,5 +1,6 @@
 import type { PermissionOption } from '@agent-home/core'
 import { useRef, useState } from 'react'
+import { folderName, pickFolder } from './bridge'
 import { addUserMessage, applyEvent, choosePermission, makeId, type SessionView } from './chat/chatState'
 import { INITIAL_SESSIONS, startFakeTurn, type FakeTurn } from './chat/fakeAgent'
 import { ChatView } from './components/ChatView'
@@ -39,9 +40,11 @@ export function App() {
         turns.current.get(sessionId)?.respond(option)
     }
 
-    // 以后会先弹出文件夹选择框（第 3 阶段），现在直接建一个空会话
-    function handleNewSession() {
-        const session: SessionView = { id: makeId('session'), title: '新会话', agentName: 'Codex', cwd: '~', running: false, items: [] }
+    // 先让用户选工作目录，选好了才新建会话；点了取消就什么都不做
+    async function handleNewSession() {
+        const cwd = await pickFolder()
+        if (cwd === null) return
+        const session: SessionView = { id: makeId('session'), title: folderName(cwd), agentName: 'Codex', cwd, running: false, items: [] }
         setSessions((prev) => [...prev, session])
         setSelectedId(session.id)
     }
