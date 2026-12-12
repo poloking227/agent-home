@@ -96,9 +96,9 @@ export function startFakeTurn(sessionId: string, prompt: string, emit: (event: S
 
 /** 启动时显示的两个假会话 */
 export const INITIAL_SESSIONS: SessionView[] = [
-    { id: 'session-1', title: 'agent-home', agentName: 'Codex', cwd: '~/Desktop/agent-home', running: false, items: [] },
+    { id: 'demo-session-1', title: 'agent-home', agentName: 'Codex', cwd: '~/Desktop/agent-home', running: false, items: [] },
     {
-        id: 'session-2',
+        id: 'demo-session-2',
         title: 'blog',
         agentName: 'Codex',
         cwd: '~/Projects/blog',
