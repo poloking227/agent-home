@@ -1,0 +1,87 @@
+/**
+ * 找到启动 Codex 会话需要的两样东西：
+ * - 用户自己安装的 codex 命令（真正干活的程序）
+ * - 项目依赖里 codex-acp 的入口文件（把 codex 包装成 ACP 协议的 Node 程序）
+ *
+ * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
+ * 由 session.ts 在启动会话时调用。
+ */
+import { execFile } from 'node:child_process'
+import { access, constants } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const isWin = process.platform === 'win32'
+
+/**
+ * 返回 codex 命令的完整路径，找不到时返回 undefined。
+ * 优先用环境变量 CODEX_PATH；没有再到登录 shell 的 PATH 里找。
+ * 找不到时怎么办由调用方决定：core 是库，不能替调用方退出程序。
+ *
+ * 每次调用都会启动一次登录 shell 读取 PATH，大约要几百毫秒。
+ */
+export async function findCodex(): Promise<string | undefined> {
+    return process.env.CODEX_PATH || (await findOnPath('codex', await loginShellPath()))
+}
+
+/**
+ * 返回 codex-acp 入口文件的完整路径。
+ * 做法：先定位 codex-acp 的 package.json，再按其中的 bin 字段拼出入口路径。
+ * 本包是 ES 模块，没有现成的 require，用 createRequire 造一个，借它按 Node 的规则查找依赖包。
+ */
+export function codexAcpEntry(): string {
+    const require = createRequire(import.meta.url)
+    const packageJsonPath = require.resolve('@agentclientprotocol/codex-acp/package.json')
+    const packageJson = require(packageJsonPath) as { bin: Record<string, string> }
+    return path.join(path.dirname(packageJsonPath), packageJson.bin['codex-acp'] ?? 'dist/index.js')
+}
+
+/**
+ * 读取登录 shell 里的 PATH（系统查找命令的目录列表）。
+ * 原因：macOS 上从 Finder 或 Dock 打开的 App 拿不到终端里配置的 PATH，
+ * 比如 Homebrew 的 /opt/homebrew/bin 不在里面，就会找不到 codex。
+ * 做法：用 `zsh -ilc` 启动一个"登录 + 交互"的 shell，让它加载用户的配置后把 PATH 打印出来。
+ * 前后加上标记字符串，是为了从可能混进来的其他输出（比如 shell 启动时打印的欢迎语）里准确截出 PATH。
+ * Windows 没有这个问题，直接用当前的 PATH。读取失败（超时等）时也退回当前的 PATH。
+ */
+async function loginShellPath(): Promise<string> {
+    const current = process.env.PATH ?? ''
+    if (isWin) return current
+    const marker = '__AGENT_HOME_PATH__'
+    try {
+        const { stdout } = await execFileAsync(process.env.SHELL || '/bin/zsh', ['-ilc', `echo "${marker}$PATH${marker}"`], {
+            timeout: 10_000,
+        })
+        const found = stdout.split(marker)[1]
+        if (found) return `${found}${path.delimiter}${current}`
+    } catch {
+        // 读取失败就算了，用下面的当前 PATH 兜底
+    }
+    return current
+}
+
+/**
+ * 在 searchPath 列出的目录里逐个查找 command，返回第一个找到的完整路径；都没有就返回 undefined。
+ * Windows 上命令文件带扩展名（codex.cmd、codex.exe），所以要把 PATHEXT 里的每个扩展名都试一遍。
+ */
+async function findOnPath(command: string, searchPath: string): Promise<string | undefined> {
+    const exts = isWin ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : ['']
+    const projectBin = path.join('node_modules', '.bin')
+    for (const dir of searchPath.split(path.delimiter)) {
+        // 跳过 node_modules/.bin：用 pnpm 运行脚本时，pnpm 会把它放在 PATH 最前面，
+        // 里面那个 codex 是 codex-acp 依赖带来的空壳（真正的程序被我们禁止下载了），不能用。
+        if (!dir || path.normalize(dir).endsWith(projectBin)) continue
+        for (const ext of exts) {
+            const candidate = path.join(dir, command + ext)
+            try {
+                await access(candidate, isWin ? constants.F_OK : constants.X_OK)
+                return candidate
+            } catch {
+                // 这个目录里没有，或者没有执行权限，接着找下一个
+            }
+        }
+    }
+    return undefined
+}
