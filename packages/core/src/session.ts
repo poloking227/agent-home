@@ -1,9 +1,20 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { Readable, Writable } from 'node:stream'
-import { client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError, type ActiveSession, type ClientConnection } from '@agentclientprotocol/sdk'
+import {
+    client,
+    methods,
+    ndJsonStream,
+    PROTOCOL_VERSION,
+    RequestError,
+    type ActiveSession,
+    type ClientConnection,
+    type RequestPermissionRequest,
+    type RequestPermissionResponse,
+} from '@agentclientprotocol/sdk'
 import { codexAcpEntry, findCodex } from './codex.ts'
-import type { AgentEvent } from './event.ts'
+import type { AgentEvent, PermissionOption } from './event.ts'
 import { toAgentEvent, toTurnEnd } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
@@ -12,6 +23,17 @@ export type AgentEventListener = (event: AgentEvent) => void
 /** codex-acp 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
 const STDERR_LIMIT = 8_000
 
+/** 回答"取消"：用户停止了这一轮、关闭了会话，或者这一轮已经结束时，都这样回答还在等的权限请求 */
+const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } }
+
+/** 一个还在等用户回答的权限请求 */
+type PendingPermission = {
+    /** agent 给出的选项 id，用来检查用户的回答是不是其中之一 */
+    optionIds: string[]
+    /** 调用它，agent 那边等着的请求就得到了答案 */
+    resolve: (response: RequestPermissionResponse) => void
+}
+
 /**
  * 和一个 agent 的一次会话，也就是左侧列表里的一个对话。
  * 每个会话各自启动一个 codex-acp 进程，会话关闭时进程一起结束。
@@ -19,6 +41,7 @@ const STDERR_LIMIT = 8_000
  * 用法：
  *   const session = await AgentSession.start(cwd, onEvent)
  *   await session.prompt('...')   // 这一轮的事件陆续交给 onEvent，最后一个一定是 turn_end
+ *   session.respondPermission(requestId, optionId)   // 收到 permission_request 事件后，用户选好时调用
  *   session.close()
  *
  * 这个类只认 AgentEvent，不知道 Electron 和界面的存在；事件最后去哪，由 onEvent 决定。
@@ -34,6 +57,11 @@ export class AgentSession {
     private closed = false
     /** codex-acp 最近的错误输出，出错时打印出来 */
     private stderr = ''
+    /**
+     * 还在等用户回答的权限请求，键是我们生成的 requestId（也就是 permission_request 事件里的那个）。
+     * 存的是 Promise 的 resolve：agent 的请求一直挂着，直到 respondPermission 或取消时调用它。
+     */
+    private readonly pendingPermissions = new Map<string, PendingPermission>()
 
     /**
      * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
@@ -86,10 +114,12 @@ export class AgentSession {
         // ACP 的消息格式是每行一个 JSON；toWeb 把 Node 的流转成 SDK 要求的 Web 标准流
         const stream = ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>)
 
-        const app = client({ name: 'agent-home' }).onRequest(methods.client.session.requestPermission, () => {
-            // TODO 任务 3：把权限请求交给界面，等用户选择后再回答。现在一律回答"取消"。
-            return { outcome: { outcome: 'cancelled' } }
-        })
+        // 处理函数要在连接之前登记，可那时会话对象还没造出来，所以先留一个空位，造好后再填进去。
+        // 会话建好之前 agent 不会发权限请求；万一发了，就回答取消。
+        let instance: AgentSession | undefined
+        const app = client({ name: 'agent-home' }).onRequest(methods.client.session.requestPermission, ({ params }) =>
+            instance ? instance.askPermission(params) : CANCELLED,
+        )
 
         // 用 connect 而不是 M0 的 connectWith：connectWith 的回调一结束连接就关了，
         // 而会话要一直开着，等用户发下一条消息。connect 返回的连接会保持到 close() 为止。
@@ -101,7 +131,8 @@ export class AgentSession {
                 clientInfo: { name: 'agent-home', version: '0.1.0' },
             })
             const session = await connection.agent.buildSession(cwd).start()
-            return new AgentSession(child, connection, session, onEvent)
+            instance = new AgentSession(child, connection, session, onEvent)
+            return instance
         } catch (error) {
             connection.close()
             child.kill()
@@ -151,16 +182,61 @@ export class AgentSession {
             }
         } finally {
             this.running = false
+            // 一轮结束了，还挂着的权限请求已经没有意义（正常情况下这里是空的）
+            this.cancelPendingPermissions()
         }
     }
 
     /**
+     * 回答一个权限请求。由界面上用户点选项后调用（经过主进程转过来）。
+     * requestId 来自 permission_request 事件，optionId 是其中某个选项的 id。
+     * 找不到这个请求时直接忽略：用户连点两下，或者这一轮刚好已经取消，都会出现这种情况。
+     */
+    respondPermission(requestId: string, optionId: string): void {
+        const request = this.pendingPermissions.get(requestId)
+        if (!request) return
+        if (!request.optionIds.includes(optionId)) {
+            // agent 没给过这个选项，转给它结果不可预测；不回答，请求继续等着
+            console.warn(`[agent-session] 权限请求 ${requestId} 没有选项 ${optionId}，已忽略`)
+            return
+        }
+        this.pendingPermissions.delete(requestId)
+        request.resolve({ outcome: { outcome: 'selected', optionId } })
+    }
+
+    /**
+     * agent 发来权限请求时由 start() 里登记的处理函数调用。
+     * 发出 permission_request 事件让界面显示卡片，返回一个暂时不兑现的 Promise：
+     * agent 会一直等它，直到 respondPermission 或取消时才兑现。
+     */
+    private askPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> | RequestPermissionResponse {
+        if (this.closed) return CANCELLED
+        const requestId = randomUUID()
+        const options: PermissionOption[] = params.options.map((option) => ({ id: option.optionId, label: option.name, kind: option.kind }))
+        return new Promise((resolve) => {
+            // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
+            this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
+            this.onEvent({ type: 'permission_request', requestId, title: params.toolCall.title ?? 'agent 请求执行一个操作', options })
+        })
+    }
+
+    /** 把所有还在等的权限请求都回答为"取消"。ACP 规定：客户端取消一轮时必须这样做，否则 agent 会一直等 */
+    private cancelPendingPermissions(): void {
+        for (const request of this.pendingPermissions.values()) {
+            request.resolve(CANCELLED)
+        }
+        this.pendingPermissions.clear()
+    }
+
+    /**
      * 请 agent 停止当前这一轮。只是"请求"：agent 收尾后会以 reason 为 'cancelled' 的 turn_end 结束这一轮，
-     * 那个事件仍然由 prompt() 发出。没有进行中的对话时什么也不做。
+     * 那个事件仍然由 prompt() 发出。还在等用户回答的权限请求会一并回答为"取消"。
+     * 没有进行中的对话时什么也不做。
      */
     cancel(): void {
         if (!this.running) return
         void this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.session.sessionId })
+        this.cancelPendingPermissions()
     }
 
     /**
@@ -170,6 +246,7 @@ export class AgentSession {
     close(): void {
         if (this.closed) return
         this.closed = true
+        this.cancelPendingPermissions()
         this.session.dispose()
         this.connection.close()
         this.child.kill()
