@@ -4,6 +4,7 @@ import type { ChatItem, SessionView } from '../chat/chatState'
 import { Composer } from './Composer'
 import { SpinnerIcon } from './icons'
 import { PermissionCard } from './PermissionCard'
+import { ThoughtBlock } from './ThoughtBlock'
 import { ToolCallRow } from './ToolCallRow'
 
 type ChatViewProps = {
@@ -44,7 +45,7 @@ export function ChatView({ session, onSend, onStop, onChoosePermission }: ChatVi
                     // pb-28 给底部悬浮的输入框留出位置，避免最后一条消息被挡住
                     <div className="mx-auto flex max-w-3xl flex-col gap-3.5 pt-5 pb-28">
                         {session.items.map((item) => (
-                            <ChatItemView key={item.id} item={item} running={session.running} onChoosePermission={onChoosePermission} />
+                            <ChatItemView key={item.id} item={item} running={session.running} isLast={item === last} onChoosePermission={onChoosePermission} />
                         ))}
                         {session.running && (
                             <div className="flex items-center gap-2 text-xs text-black/40 dark:text-white/40">
@@ -66,11 +67,13 @@ type ChatItemViewProps = {
     item: ChatItem
     /** 所在会话是否正在进行一轮对话 */
     running: boolean
+    /** 是否是聊天记录的最后一项；思考块靠它和 running 判断"还在思考" */
+    isLast: boolean
     onChoosePermission: (requestId: string, option: PermissionOption) => void
 }
 
 /** 按聊天记录的种类选择对应的画法 */
-function ChatItemView({ item, running, onChoosePermission }: ChatItemViewProps) {
+function ChatItemView({ item, running, isLast, onChoosePermission }: ChatItemViewProps) {
     switch (item.kind) {
         case 'user':
             return (
@@ -80,15 +83,26 @@ function ChatItemView({ item, running, onChoosePermission }: ChatItemViewProps) 
             )
         case 'agent':
             return <div className="leading-relaxed whitespace-pre-wrap select-text">{item.text}</div>
+        case 'thought':
+            return <ThoughtBlock item={item} thinking={running && isLast} />
         case 'tool':
             return <ToolCallRow item={item} />
         case 'permission':
             return <PermissionCard item={item} active={running} onChoose={(option) => onChoosePermission(item.id, option)} />
         case 'notice':
-            return <div className="text-center text-xs text-black/40 dark:text-white/40">{item.reason === 'cancelled' ? '这一轮已取消' : '出错了，这一轮已结束'}</div>
+            return <div className="text-center text-xs text-black/40 dark:text-white/40">{NOTICE_TEXT[item.reason]}</div>
         default: {
             const unreachable: never = item
             return unreachable
         }
     }
+}
+
+/** 一轮对话没有正常结束时，聊天记录里显示的提示 */
+const NOTICE_TEXT: Record<Extract<ChatItem, { kind: 'notice' }>['reason'], string> = {
+    cancelled: '这一轮已取消',
+    error: '出错了，这一轮已结束',
+    max_tokens: '回复太长，被截断了',
+    max_turn_requests: '调用次数达到上限，这一轮已结束',
+    refusal: '模型拒绝了这个请求',
 }

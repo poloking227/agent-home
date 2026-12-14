@@ -4,7 +4,7 @@ import { makeId, type SessionView } from './chatState'
 /**
  * 假的 agent，用来在没接 core 之前调界面。
  * 它按 M0 里观察到的真实顺序，用定时器一条条发出 SessionEvent：
- * 文字片段 → 工具调用 → 权限请求 → 等用户选择 → 继续或取消。
+ * 思考 → 文字片段 → 工具调用 → 权限请求 → 等用户选择 → 继续或取消。
  * 接上 core 以后整个文件删掉，换成从 window.agentHome 收事件。
  */
 
@@ -22,11 +22,11 @@ const PERMISSION_OPTIONS: PermissionOption[] = [
     { id: 'abort', label: 'No', kind: 'reject_once' },
 ]
 
-/** 把一段文字切成几个字一段，模拟流式到达的 message_delta */
-function textDeltas(messageId: string, text: string): AgentEvent[] {
+/** 把一段文字切成几个字一段，模拟流式到达的 message_delta（回复）或 thought_delta（思考） */
+function textDeltas(type: 'message_delta' | 'thought_delta', messageId: string, text: string): AgentEvent[] {
     const chunks: AgentEvent[] = []
     for (let i = 0; i < text.length; i += 3) {
-        chunks.push({ type: 'message_delta', messageId, text: text.slice(i, i + 3) })
+        chunks.push({ type, messageId, text: text.slice(i, i + 3) })
     }
     return chunks
 }
@@ -55,11 +55,12 @@ export function startFakeTurn(sessionId: string, prompt: string, emit: (event: S
     const fileName = 'hello.txt'
 
     play([
-        ...textDeltas(makeId('msg'), `收到：「${prompt}」。我先看一下当前目录的文件。`).map((event) => ({ gap: 35, event })),
+        ...textDeltas('thought_delta', makeId('thought'), `用户想要「${prompt}」。先看看目录里有什么，再决定要不要新建文件。`).map((event) => ({ gap: 25, event })),
+        ...textDeltas('message_delta', makeId('msg'), `收到：「${prompt}」。我先看一下当前目录的文件。`).map((event) => ({ gap: 35, event })),
         { gap: 300, event: { type: 'tool_call', toolCallId: listCall, title: 'ls -la', status: 'pending' } },
-        { gap: 250, event: { type: 'tool_call', toolCallId: listCall, title: 'ls -la', status: 'in_progress' } },
-        { gap: 700, event: { type: 'tool_call', toolCallId: listCall, title: 'ls -la', status: 'completed' } },
-        ...textDeltas(makeId('msg'), `目录里还没有 ${fileName}，我来创建它。`).map((event) => ({ gap: 35, event })),
+        { gap: 250, event: { type: 'tool_call_update', toolCallId: listCall, status: 'in_progress' } },
+        { gap: 700, event: { type: 'tool_call_update', toolCallId: listCall, status: 'completed' } },
+        ...textDeltas('message_delta', makeId('msg'), `目录里还没有 ${fileName}，我来创建它。`).map((event) => ({ gap: 35, event })),
         { gap: 300, event: { type: 'tool_call', toolCallId: writeCall, title: `printf hello > ${fileName}`, status: 'pending' } },
         {
             gap: 200,
@@ -73,15 +74,15 @@ export function startFakeTurn(sessionId: string, prompt: string, emit: (event: S
             if (option.kind === 'reject_once' || option.kind === 'reject_always') {
                 // M0 实测：拒绝后 Codex 直接以 cancelled 结束这一轮
                 play([
-                    { gap: 200, event: { type: 'tool_call', toolCallId: writeCall, title: `printf hello > ${fileName}`, status: 'failed' } },
+                    { gap: 200, event: { type: 'tool_call_update', toolCallId: writeCall, status: 'failed' } },
                     { gap: 100, event: { type: 'turn_end', reason: 'cancelled' } },
                 ])
                 return
             }
             play([
-                { gap: 200, event: { type: 'tool_call', toolCallId: writeCall, title: `printf hello > ${fileName}`, status: 'in_progress' } },
-                { gap: 600, event: { type: 'tool_call', toolCallId: writeCall, title: `printf hello > ${fileName}`, status: 'completed' } },
-                ...textDeltas(makeId('msg'), `已经创建好 ${fileName}，内容是 hello。`).map((event) => ({ gap: 35, event })),
+                { gap: 200, event: { type: 'tool_call_update', toolCallId: writeCall, status: 'in_progress' } },
+                { gap: 600, event: { type: 'tool_call_update', toolCallId: writeCall, status: 'completed' } },
+                ...textDeltas('message_delta', makeId('msg'), `已经创建好 ${fileName}，内容是 hello。`).map((event) => ({ gap: 35, event })),
                 { gap: 200, event: { type: 'turn_end', reason: 'end_turn' } },
             ])
         },

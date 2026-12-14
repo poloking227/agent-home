@@ -11,6 +11,9 @@ export type PermissionOption = {
     kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always'
 }
 
+/** 工具调用的进度：等待执行 → 执行中 → 完成 / 失败。tool_call 和 tool_call_update 共用 */
+type ToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
+
 /**
  * agent 在一轮对话中发出的事件。
  * core 把 ACP 的各种消息翻译成这几种格式，界面只认这几种。
@@ -18,19 +21,40 @@ export type PermissionOption = {
 export type AgentEvent =
     /**
      * agent 回复的一小段文字，不是完整消息。
-     * 同一条回复会分成很多段陆续到达，它们的 messageId 相同，界面按顺序拼接。
+     * 同一条回复会分成很多段陆续到达，界面按顺序拼接。
+     * messageId 可选：ACP 里它就是可选的，codex-acp 有时不给。
+     * 有 messageId 时，同一条回复的各段 messageId 相同；没有时，界面把它接到紧挨着的上一段 agent 回复后面。
      */
-    | { type: 'message_delta'; messageId: string; text: string }
+    | { type: 'message_delta'; messageId?: string; text: string }
     /**
-     * agent 调用了一个工具（读文件、运行命令等）。
-     * 同一个 toolCallId 会出现多次，每次只是 status 变了，界面更新已有的那一条，不新增。
+     * agent 思考过程（推理）的一小段文字，Codex 的 reasoning 就从这里来。
+     * 拼接规则和 message_delta 相同，但它不是给用户的回复：界面把它显示成可折叠的灰色文字，和回复气泡分开。
+     */
+    | { type: 'thought_delta'; messageId?: string; text: string }
+    /**
+     * agent 开始一次新的工具调用（读文件、运行命令等），界面新增一行。
+     * 之后这次调用的进度变化走 tool_call_update，不再发 tool_call。
      */
     | {
           type: 'tool_call'
           toolCallId: string
           /** 给人看的描述，比如要运行的命令 */
           title: string
-          status: 'pending' | 'in_progress' | 'completed' | 'failed'
+          status: ToolCallStatus
+      }
+    /**
+     * 已有的工具调用有了变化，通常是 status 变了。
+     * 界面按 toolCallId 找到那一行去更新；没给的字段保持原样，不要清空。
+     * 如果找不到对应的那一行（比如 tool_call 被漏掉了），界面直接忽略这条更新。
+     */
+    | {
+          type: 'tool_call_update'
+          /** 对应之前那条 tool_call 的 toolCallId */
+          toolCallId: string
+          /** 新的描述；没变就不给。ACP 里的 null 在翻译时转成不给 */
+          title?: string
+          /** 新的进度；没变就不给。ACP 里的 null 在翻译时转成不给 */
+          status?: ToolCallStatus
       }
     /**
      * agent 要做某件事之前先征求用户同意，等用户选择后才会继续。
@@ -46,8 +70,14 @@ export type AgentEvent =
     /**
      * 这一轮对话结束，界面可以让用户发下一条消息了。
      * 用户拒绝权限请求时，这一轮会直接以 'cancelled' 结束。
+     *
+     * reason 的来源：
+     * - 'error'：core 自己产生，表示 agent 启动失败、进程崩溃等，ACP 里没有这个值
+     * - 其余 5 个和 ACP 的 StopReason 一一对应：
+     *   'end_turn' 正常结束；'cancelled' 被取消；'max_tokens' 回复太长被截断；
+     *   'max_turn_requests' 来回调用次数超过上限；'refusal' 模型拒绝回答
      */
-    | { type: 'turn_end'; reason: 'end_turn' | 'cancelled' | 'error' }
+    | { type: 'turn_end'; reason: 'end_turn' | 'cancelled' | 'error' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
 
 /**
  * core 发给界面的事件：在 AgentEvent 外面包一层，标明它属于哪个会话。

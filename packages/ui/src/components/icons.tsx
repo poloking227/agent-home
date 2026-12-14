@@ -81,3 +81,12 @@ export function ShieldIcon(props: IconProps) {
         </Svg>
     )
 }
+
+/** 向右的小箭头，展开时由调用方加 rotate-90 转成向下 */
+export function ChevronRightIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="m6 3.5 4.5 4.5L6 12.5" />
+        </Svg>
+    )
+}

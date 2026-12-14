@@ -7,14 +7,19 @@ import type { AgentEvent, PermissionOption, SessionEvent } from '@agent-home/cor
 export type ChatItem =
     /** 用户发出的消息 */
     | { kind: 'user'; id: string; text: string }
-    /** agent 的一条回复，id 就是 messageId，text 是到目前为止拼起来的全部片段 */
-    | { kind: 'agent'; id: string; text: string }
+    /**
+     * agent 的一条回复，text 是到目前为止拼起来的全部片段。
+     * id 由界面生成，用作 React 的 key；messageId 是 agent 给的，可能没有，只用来判断片段该接到哪条回复上。
+     */
+    | { kind: 'agent'; id: string; messageId?: string; text: string }
+    /** agent 的一段思考过程，字段含义和 agent 相同，界面显示成可折叠的灰色文字 */
+    | { kind: 'thought'; id: string; messageId?: string; text: string }
     /** 一次工具调用，id 就是 toolCallId */
     | { kind: 'tool'; id: string; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
     /** 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值 */
     | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string }
-    /** 一轮对话没有正常结束时的提示 */
-    | { kind: 'notice'; id: string; reason: 'cancelled' | 'error' }
+    /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因 */
+    | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> }
 
 /** 左侧列表里的一个会话，以及它的全部聊天记录 */
 export type SessionView = {
@@ -46,28 +51,32 @@ export function applyEvent(sessions: SessionView[], { sessionId, event }: Sessio
 
 function applyToSession(session: SessionView, event: AgentEvent): SessionView {
     switch (event.type) {
-        case 'message_delta': {
-            const exists = session.items.some((item) => item.kind === 'agent' && item.id === event.messageId)
-            if (!exists) {
-                return { ...session, items: [...session.items, { kind: 'agent', id: event.messageId, text: event.text }] }
-            }
-            // 已有这条回复：把新片段接在末尾
-            return {
-                ...session,
-                items: session.items.map((item) => (item.kind === 'agent' && item.id === event.messageId ? { ...item, text: item.text + event.text } : item)),
-            }
-        }
+        case 'message_delta':
+            return appendText(session, 'agent', event.messageId, event.text)
+        case 'thought_delta':
+            return appendText(session, 'thought', event.messageId, event.text)
         case 'tool_call': {
             const exists = session.items.some((item) => item.kind === 'tool' && item.id === event.toolCallId)
             if (!exists) {
                 return { ...session, items: [...session.items, { kind: 'tool', id: event.toolCallId, title: event.title, status: event.status }] }
             }
-            // 已有这次调用：原地更新标题和状态，不新增一行
+            // 按约定同一个 toolCallId 只会发一次 tool_call；万一重复了，原地覆盖，不新增一行
             return {
                 ...session,
                 items: session.items.map((item) => (item.kind === 'tool' && item.id === event.toolCallId ? { ...item, title: event.title, status: event.status } : item)),
             }
         }
+        case 'tool_call_update':
+            // 找不到对应的那一行时 map 不会改动任何一项，相当于忽略这条更新
+            return {
+                ...session,
+                items: session.items.map((item) =>
+                    item.kind === 'tool' && item.id === event.toolCallId
+                        ? // 只覆盖给了的字段：直接展开 event 的话，值为 undefined 的字段会把旧值冲掉
+                          { ...item, title: event.title ?? item.title, status: event.status ?? item.status }
+                        : item,
+                ),
+            }
         case 'permission_request':
             return {
                 ...session,
@@ -82,6 +91,21 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
             return unreachable
         }
     }
+}
+
+/**
+ * 把一段文字片段（回复或思考）接到聊天记录上。
+ * 只看最后一项：它和片段是同一种（kind 相同），并且两边的 messageId 不冲突，就接在它后面；否则新开一项。
+ * "不冲突"指两边相同，或至少一边没有 messageId（codex-acp 有时不给）。
+ * 所以回复被工具调用、思考等隔开后，后面的片段会成为新的一项，显示成新的一段。
+ */
+function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: string | undefined, text: string): SessionView {
+    const last = session.items.at(-1)
+    const sameMessage = last !== undefined && last.kind === kind && (messageId === undefined || last.messageId === undefined || last.messageId === messageId)
+    if (sameMessage) {
+        return { ...session, items: [...session.items.slice(0, -1), { ...last, text: last.text + text }] }
+    }
+    return { ...session, items: [...session.items, { kind, id: makeId(kind), messageId, text }] }
 }
 
 /** 用户发出一条消息：加进聊天记录，并标记这一轮开始 */
