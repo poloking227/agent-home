@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron'
+import { registerSessionHandlers } from './sessions'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -62,6 +63,9 @@ app.whenReady().then(() => {
         }
         return filePaths[0] ?? null
     })
+
+    /** 会话相关的频道（创建会话、发消息、回答权限请求等）都在 sessions.ts 里登记 */
+    registerSessionHandlers()
 
     createWindow()
     app.on('activate', () => {
