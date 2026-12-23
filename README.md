@@ -20,6 +20,7 @@ packages/
 ```bash
 corepack enable
 pnpm install
+pnpm exec install-electron   # 下载 Electron，第一次安装和升级 Electron 后需要
 pnpm dev          # 开发模式，热更新
 pnpm typecheck    # 类型检查
 pnpm test         # 运行测试
