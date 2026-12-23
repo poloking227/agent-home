@@ -32,7 +32,7 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBo
             {projectMenu && (
                 <>
                     <div className="px-3">{projectMenu}</div>
-                    <div className="flex h-10.5 items-center justify-between pt-4 pr-4.5 pb-0.5 pl-5.5 text-[13px] text-ink-3">
+                    <div className="flex h-10.5 items-center justify-between pt-4 pr-4.5 pb-0.5 pl-5.5 text-control text-ink-3">
                         Bots
                         {/* 正常时至少有 General。一个都没有说明没读出来，这时先不让新建，否则侧栏会只剩新建的那个 */}
                         {bots.length > 0 && (
@@ -97,7 +97,7 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession,
                     <button
                         type="button"
                         aria-expanded={open}
-                        title={`${open ? 'Hide' : 'Show'} sessions with ${bot.name}`}
+                        title={`${open ? 'Hide' : 'Show'} chats with ${bot.name}`}
                         onClick={() => setOpen(!open)}
                         className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
                     >
@@ -145,7 +145,7 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession,
 }
 
 /** 会话这一层的行，左边缩进到和 bot 的名字对齐 */
-const SESSION_ROW = 'flex h-7.5 w-full items-center gap-2 rounded-lg pr-2.5 pl-9.5 text-left text-[13px] transition-colors duration-150'
+const SESSION_ROW = 'flex h-7.5 w-full items-center gap-2 rounded-lg pr-2.5 pl-9.5 text-left text-control transition-colors duration-150'
 
 /** 会话右边的状态。写出文字而不是只用颜色，分不清红绿的人也能看懂；空闲时不显示 */
 function SessionStatus({ session }: { session: SessionView }) {

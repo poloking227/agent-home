@@ -17,9 +17,9 @@ export function PermissionCard({ item, botName, onChoose }: PermissionCardProps)
 
     if (chosen || item.expired) {
         return (
-            <div className="flex min-h-9 items-center gap-2.5 rounded-xl border border-line px-3.5 py-1.5 text-[13px] text-ink-3">
+            <div className="flex min-h-9 items-center gap-2.5 rounded-xl border border-line px-3.5 py-1.5 text-control text-ink-3">
                 <ShieldIcon className="size-4 shrink-0" />
-                <span title={item.title} className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-ink-2 select-text">
+                <span title={item.title} className="min-w-0 flex-1 truncate font-mono text-code text-ink-2 select-text">
                     {item.title}
                 </span>
                 <span title={chosen?.label} className="max-w-1/2 shrink-0 truncate">
@@ -38,14 +38,14 @@ export function PermissionCard({ item, botName, onChoose }: PermissionCardProps)
                 <span className="size-[7px] shrink-0 rounded-full bg-warn" />
                 {botName} needs your approval
             </div>
-            <div className="mt-2.5 mb-3.5 max-h-40 overflow-y-auto rounded-lg bg-card px-3 py-2 font-mono text-[12.5px] wrap-anywhere whitespace-pre-wrap select-text">{item.title}</div>
+            <div className="mt-2.5 mb-3.5 max-h-40 overflow-y-auto rounded-lg bg-card px-3 py-2 font-mono text-code wrap-anywhere whitespace-pre-wrap select-text">{item.title}</div>
             <div className="flex flex-wrap gap-2">
                 {item.options.map((option) => (
                     <button
                         key={option.id}
                         type="button"
                         onClick={() => onChoose(option)}
-                        className={`min-h-8 max-w-full rounded-lg border px-3.5 py-1.5 text-left text-[13px] wrap-anywhere transition-colors duration-150 ${
+                        className={`min-h-8 max-w-full rounded-lg border px-3.5 py-[5px] text-left text-control wrap-anywhere transition-colors duration-150 ${
                             option.id === primaryId ? 'border-transparent bg-ink text-on-ink hover:bg-ink/85' : 'border-line hover:bg-hover'
                         }`}
                     >

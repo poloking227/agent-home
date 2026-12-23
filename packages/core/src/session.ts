@@ -240,7 +240,7 @@ export class AgentSession {
             // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
-                throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
+                throw new Error('Could not set the permission mode, so the chat was not started. The codex-acp version may be incompatible.', { cause: error })
             })
             await instance.readEfforts()
             if (modelId !== undefined) await instance.useModel(modelId, effortId)
@@ -414,13 +414,13 @@ export class AgentSession {
     private async useModel(modelId: string, effortId?: string): Promise<void> {
         const available = this.modelSettings?.models.some((model) => model.id === modelId)
         if (!available) {
-            this.notice = `${modelId} is no longer available. This session uses the default model.`
+            this.notice = `${modelId} is no longer available. This chat uses the default model.`
             return
         }
         const settings = await this.setModel(modelId)
         if (effortId === undefined || effortId === settings.effortId) return
         if (settings.efforts.some((effort) => effort.id === effortId)) await this.setEffort(effortId)
-        else this.notice = `${modelId} does not support ${effortId} reasoning effort, so this session started with ${settings.effortId ?? 'its default'}.`
+        else this.notice = `${modelId} does not support ${effortId} reasoning effort, so this chat started with ${settings.effortId ?? 'its default'}.`
     }
 
     /** category 是 ACP 规定的分类。各家 agent 给设置起的 id 可能不同，所以按分类找，不写死 id */

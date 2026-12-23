@@ -80,7 +80,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
 
     return (
         <Dialog title={project ? 'Project settings' : 'New project'} width="max-w-130" onClose={() => !saving && onClose()}>
-            <label className="mt-4 block text-[13px] text-ink-2">
+            <label className="mt-4 block text-control text-ink-2">
                 Name
                 <input
                     value={name}
@@ -90,7 +90,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
                 />
             </label>
 
-            <div className="mt-4 mb-1.5 text-[13px] text-ink-2">Folders</div>
+            <div className="mt-4 mb-1.5 text-control text-ink-2">Folders</div>
             {folders.length > 0 && (
                 <div className="rounded-xl border border-line">
                     {folders.map((folder, index) => (
@@ -124,17 +124,17 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
                 {[...(problems ?? []), failure].map(
                     (problem, index) =>
                         problem && (
-                            <p key={index} className="mt-2 text-[13px] text-bad">
+                            <p key={index} className="mt-2 text-control text-bad">
                                 {problem}
                             </p>
                         ),
                 )}
             </div>
-            <button type="button" onClick={() => void handleAdd()} className="mt-1.5 flex h-8 items-center gap-2 rounded-lg px-2.5 text-[13px] text-ink-2 hover:bg-hover">
+            <button type="button" onClick={() => void handleAdd()} className="mt-1.5 flex h-8 items-center gap-2 rounded-lg px-2.5 text-control text-ink-2 hover:bg-hover">
                 <PlusIcon />
                 Add folder
             </button>
-            <p className="mt-2 text-xs text-ink-3">Commands run in the main folder.{project && ' Changes apply to new sessions.'}</p>
+            <p className="mt-2 text-xs text-ink-3">Commands run in the main folder.{project && ' Changes apply to new chats.'}</p>
 
             <div className="mt-5 flex justify-end gap-2">
                 {onDelete && (

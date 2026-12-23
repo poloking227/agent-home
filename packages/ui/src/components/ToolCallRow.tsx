@@ -29,7 +29,7 @@ export function ToolCallGroup({ items, active, paused }: ToolCallGroupProps) {
         <div className="flex flex-col gap-2">
             {/* 进行中不显示这一行，结束后才需要收起和展开 */}
             {(!active || userOpen !== null) && (
-                <button type="button" aria-expanded={open} onClick={() => setUserOpen(!open)} className="flex items-center gap-2 self-start rounded-lg text-[13px] text-ink-3 transition-colors duration-150 hover:text-ink">
+                <button type="button" aria-expanded={open} onClick={() => setUserOpen(!open)} className="flex items-center gap-2 self-start rounded-lg text-control text-ink-3 transition-colors duration-150 hover:text-ink">
                     <ChevronRightIcon className={`size-4 ${open ? 'rotate-90' : ''}`} />
                     {items.length === 1 ? '1 step' : `${items.length} steps`}
                 </button>
@@ -37,11 +37,11 @@ export function ToolCallGroup({ items, active, paused }: ToolCallGroupProps) {
             {open && (
                 <div className="overflow-hidden rounded-xl border border-line">
                     {items.map((item) => (
-                        <div key={item.id} className="flex min-h-9 items-center gap-2.5 border-line px-3.5 py-1.5 text-[13px] text-ink-2 not-first:border-t">
+                        <div key={item.id} className="flex min-h-9 items-center gap-2.5 border-line px-3.5 py-1.5 text-control text-ink-2 not-first:border-t">
                             <StatusIcon status={item.status} stopped={paused || !active} />
                             {item.action && <span className="shrink-0">{ACTION_TEXT[item.action]}</span>}
                             {/* 命令和文件名用等宽字体；没有 action 时 title 是一句话，用普通字体 */}
-                            <span title={item.title} className={`truncate select-text ${item.action ? 'font-mono text-[12.5px] text-ink' : ''}`}>
+                            <span title={item.title} className={`truncate select-text ${item.action ? 'font-mono text-code text-ink' : ''}`}>
                                 {item.title}
                             </span>
                         </div>

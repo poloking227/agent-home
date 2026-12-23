@@ -92,8 +92,8 @@ table { border-collapse: collapse; }
 .app .bad { color: var(--color-bad); }
 .app .link { color: var(--color-link); }
 .app .xs { font-size: 12px; line-height: 16px; }
-.app .s13 { font-size: 13px; }
-.app .mono { font-family: var(--mono); font-size: 12.5px; }
+.app .s13 { font-size: 13px; line-height: 20px; }
+.app .mono { font-family: var(--mono); font-size: 12.5px; line-height: 20px; }
 .app .keep { flex: none; }
 .app .hidden { visibility: hidden; }
 .app .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-warn); }
@@ -123,7 +123,7 @@ table { border-collapse: collapse; }
 .btn.plain { border: 0; }
 .icon-btn { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--color-ink-3); }
 .text-btn { padding: 4px 8px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--color-ink-2); }
-.add-btn { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 6px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--color-ink-2); }
+.add-btn { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 6px; padding: 0 10px; border-radius: 8px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
 :is(.icon-btn, .text-btn, .add-btn):is(:hover, .is-hover) { background: var(--color-hover); }
 .send { display: flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; margin-left: auto; border-radius: 8px; background: var(--color-selected); color: var(--color-ink-3); transition: background-color .15s; }
 .send.on { background: var(--color-ink); color: var(--color-on-ink); }
@@ -135,7 +135,7 @@ table { border-collapse: collapse; }
 .side-project { position: relative; margin: 0 12px; }
 .project-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; text-align: left; font-weight: 500; transition: background-color .15s; }
 .project-btn:is(:hover, .is-hover) { background: var(--color-hover); }
-.side-label { display: flex; flex: none; align-items: center; justify-content: space-between; height: 42px; padding: 16px 18px 2px 22px; font-size: 13px; color: var(--color-ink-3); }
+.side-label { display: flex; flex: none; align-items: center; justify-content: space-between; height: 42px; padding: 16px 18px 2px 22px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .side-label .icon-btn { color: inherit; }
 .side-list { flex: 1; overflow-y: auto; padding: 0 12px 12px; }
 .bot-row { display: flex; align-items: center; padding-right: 6px; border-radius: 8px; transition: background-color .15s; }
@@ -144,7 +144,7 @@ table { border-collapse: collapse; }
 .bot-row > button:first-child { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 34px; padding-left: 10px; border-radius: 8px; text-align: left; }
 .bot-row .icon-btn { margin-left: 6px; }
 .chat-row { position: relative; }
-.chat-row > button:first-child, .more-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px 0 38px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--color-ink-2); transition: background-color .15s; }
+.chat-row > button:first-child, .more-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px 0 38px; border-radius: 8px; text-align: left; font-size: 13px; line-height: 20px; color: var(--color-ink-2); transition: background-color .15s; }
 .more-row { color: var(--color-ink-3); }
 .more-row:hover { background: var(--color-hover); }
 /* 平时显示状态，鼠标移上来或者用键盘切过来时，换成删除按钮 */
@@ -207,12 +207,12 @@ table { border-collapse: collapse; }
 .dialog > h2 { font-size: 16px; line-height: 24px; font-weight: 500; }
 .dialog .say { margin-top: 6px; color: var(--color-ink-2); overflow-wrap: anywhere; }
 .dialog .tip { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
-.dialog .problem { margin-top: 8px; font-size: 13px; color: var(--color-bad); }
-.dialog .help { margin-top: 8px; font-size: 13px; color: var(--color-ink-2); }
-.dialog .help code { font-size: 12.5px; }
+.dialog .problem { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--color-bad); }
+.dialog .help { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.dialog .help code { font-size: 12.5px; line-height: 20px; }
 .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .foot .left { margin-right: auto; color: var(--color-bad); }
-.field { display: block; min-width: 0; margin-top: 16px; font-size: 13px; color: var(--color-ink-2); }
+.field { display: block; min-width: 0; margin-top: 16px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
 .input { display: block; width: 100%; margin-top: 6px; padding: 6px 12px; border: 1px solid var(--color-line); border-radius: 8px; outline: none; background: var(--color-page); font-size: 14px; line-height: 20px; color: var(--color-ink); }
 .input::placeholder { color: var(--color-ink-3); }
 .input:is(:focus, .is-focus) { outline: none; border-color: color-mix(in oklab, var(--color-ink) 45%, transparent); }
@@ -229,30 +229,30 @@ textarea.input { min-height: 96px; resize: vertical; }
 .folder .main-tag { padding: 0 8px; }
 
 /* ---------- 聊天记录 ---------- */
-.user { align-self: flex-end; max-width: 560px; padding: 10px 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-card); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
-.fold { display: flex; align-items: center; align-self: flex-start; gap: 8px; border-radius: 8px; font-size: 13px; color: var(--color-ink-3); transition: color .15s; }
+.user { align-self: flex-end; max-width: 560px; padding: 10px 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-card); line-height: 22px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.fold { display: flex; align-items: center; align-self: flex-start; gap: 8px; border-radius: 8px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); transition: color .15s; }
 .fold:is(:hover, .is-hover) { color: var(--color-ink); }
 .steps { display: flex; flex-direction: column; gap: 8px; }
 .steps .rows { overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; }
-.step { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px; border-color: var(--color-line); font-size: 13px; color: var(--color-ink-2); }
+.step { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px; border-color: var(--color-line); font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
 .step + .step { border-top-width: 1px; }
 .step .mono { color: var(--color-ink); }
-.thought { font-size: 13px; color: var(--color-ink-3); }
+.thought { font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .thought .inside { margin: 8px 0 0 8px; padding-left: 16px; border-left: 1px solid var(--color-line); color: var(--color-ink-2); }
 .card { padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; }
 .card .ask { display: flex; align-items: center; gap: 8px; }
 .card .command { max-height: 160px; margin: 10px 0 14px; padding: 8px 12px; overflow-y: auto; border-radius: 8px; background: var(--color-card); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .card .options { display: flex; flex-wrap: wrap; gap: 8px; }
-.card .options .btn { max-width: 100%; padding: 6px 14px; text-align: left; font-size: 13px; }
+.card .options .btn { max-width: 100%; padding: 5px 14px; text-align: left; font-size: 13px; line-height: 20px; }
 .card .why { margin-top: 4px; color: var(--color-ink-2); }
-.card .btn.plain { margin-top: 14px; font-size: 13px; }
-.answered { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--color-line); border-radius: 12px; font-size: 13px; color: var(--color-ink-3); }
+.card .btn.plain { margin-top: 14px; font-size: 13px; line-height: 20px; }
+.answered { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--color-line); border-radius: 12px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .answered .mono { flex: 1; min-width: 0; color: var(--color-ink-2); }
 .answered .choice { max-width: 50%; flex: none; }
 .notice { text-align: center; font-size: 12px; line-height: 16px; }
-.wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-ink-3); }
+.wait { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .why span { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
-.why code { padding: 2px 4px; border-radius: 4px; background: var(--color-hover); font-size: 12.5px; }
+.why code { padding: 2px 4px; border-radius: 4px; background: var(--color-hover); font-size: 12.5px; line-height: 20px; }
 .empty .why code { white-space: nowrap; }
 
 .fill { display: flex; flex-direction: column; min-height: 100%; }
@@ -287,14 +287,14 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* ---------- 输入框 ---------- */
 .composer { padding: 0 24px 20px; }
 .composer > div { max-width: 720px; margin: 0 auto; }
-.composer .say { margin-bottom: 8px; padding: 0 14px; font-size: 13px; }
+.composer .say { margin-bottom: 8px; padding: 0 14px; font-size: 13px; line-height: 20px; }
 .composer .edge { padding: 8px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-page); box-shadow: 0 8px 24px #0000000f; transition: border-color .15s; }
 .composer .edge:is(:has(textarea:focus), .is-focus) { outline: none; border-color: color-mix(in oklab, var(--color-ink) 45%, transparent); }
 .composer textarea { display: block; field-sizing: content; width: 100%; min-height: 28px; max-height: 160px; padding: 4px 6px; resize: none; outline: none; line-height: 20px; }
 .composer textarea::placeholder { color: var(--color-ink-3); }
 .composer .tools { display: flex; align-items: center; gap: 2px; min-height: 30px; margin-top: 8px; }
 .composer .pick { position: relative; min-width: 0; }
-.composer .pick > button { display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--color-ink-2); transition: background-color .15s; }
+.composer .pick > button { display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); transition: background-color .15s; }
 .composer .pick > button:is(:hover, .is-hover, [aria-expanded=true]) { background: var(--color-hover); }
 .composer .pick > button.bad { color: var(--color-bad); }
 
@@ -511,7 +511,7 @@ const projectButton = (name, { dot = false, open = false, cls = '' } = {}) =>
     `<button class="project-btn ${cls}" aria-haspopup="menu" aria-expanded="${open}" ${act('menu', 'project')}><span class="grow cut">${esc(name)}</span>${dot ? '<span class="dot" role="img" aria-label="Another project needs you" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>`
 
 function botRow(bot, { at = 0, selected = false, status = '', cls = '' } = {}) {
-    const toggle = bot.chats.length ? `<button class="icon-btn" title="${bot.closed ? 'Show' : 'Hide'} sessions with ${esc(bot.name)}" aria-expanded="${!bot.closed}" ${act('toggle', at)}>${icon('right', bot.closed ? 's14' : 's14 turn')}</button>` : ''
+    const toggle = bot.chats.length ? `<button class="icon-btn" title="${bot.closed ? 'Show' : 'Hide'} chats with ${esc(bot.name)}" aria-expanded="${!bot.closed}" ${act('toggle', at)}>${icon('right', bot.closed ? 's14' : 's14 turn')}</button>` : ''
     return `<div class="bot-row ${selected ? 'sel' : ''} ${cls}"><button ${act('bot', at)}>${character(bot.icon)}<span class="grow cut">${esc(bot.name)}</span>${status}</button>${toggle}</div>`
 }
 const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
@@ -545,7 +545,7 @@ function sidebar(s) {
 /* ---------- 菜单 ---------- */
 /** 一项：左边的勾只在选中时出现，没选中的也占着位置，文字才能对齐 */
 const menuChoice = ({ name, about, selected, end = '', red = false, action }) =>
-    `<button class="menu-item" role="menuitemradio" aria-checked="${selected}" ${action}>${icon('check', selected ? 'link' : 'hidden')}<span class="grow"><span class="cut ${red ? 'bad' : ''}">${esc(name)}</span><span class="xs t3">${esc(about)}</span></span>${end}</button>`
+    `<button class="menu-item" role="menuitemradio" aria-checked="${selected}" ${action}>${icon('check', selected ? 'link' : 'hidden')}<span class="grow"><span class="cut ${red ? 'bad' : ''}">${esc(name)}</span><span class="xs ${selected ? 't2' : 't3'}">${esc(about)}</span></span>${end}</button>`
 const menuAction = (iconName, text, action) => `<button class="menu-item" role="menuitem" ${action}>${icon(iconName, 't3')}${text}</button>`
 const NEXT_TURN = '<div class="menu-tip">Takes effect from the next turn. The current turn is not affected.</div>'
 
@@ -632,7 +632,7 @@ function composer({ bot, text = '', running = false, disabled = false, mode, mod
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
-    const damaged = 'They are still on this computer. Check that you can open the .agent-home folder in your home folder.'
+    const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .agent-home folder in your home folder.`
     if (s.load) return blank(empty({ title: s.load === 'projects' ? 'Your projects could not be loaded' : 'This project could not be loaded', text: damaged, button: 'Try again', action: act('reload') }))
     if (!project) return blank(empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project', action: act('newProject') }))
 
@@ -675,7 +675,7 @@ function projectDialog(d) {
         <div class="field">Folders</div>${d.folders.length ? `<div class="box">${d.folders.map((folder, i) => folderRow(folder, i, problems[i])).join('')}</div>` : ''}
         ${[...problems, d.failure].filter(Boolean).map((text) => `<p class="problem">${esc(text)}</p>`).join('')}
         <button class="add-btn" ${act('addFolder')}>${icon('plus')}Add folder</button>
-        <p class="tip">Commands run in the main folder.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <p class="tip">Commands run in the main folder.${d.isNew ? '' : ' Changes apply to new chats.'}</p>
         ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'project')}>Delete project</button>`, main: `<button class="btn primary" ${ready ? '' : 'disabled'} ${act('saveProject')}>${d.isNew ? 'Create project' : 'Save'}</button>` })}</div>`
 }
 
@@ -710,7 +710,7 @@ function botDialog(d, found, menu) {
         ${field('Effort', select('effort', [['', 'Default'], ...efforts.map((name) => [name, name])], d.effort, efforts.length ? '' : 'disabled'))}
         ${field('Permission', select('mode', MODES.map(({ name }) => [name, name]), d.mode))}</div>
         ${d.mode === 'Full access' ? '<p class="problem">With full access, this bot runs any command and edits any file without asking you.</p>' : ''}${d.failure ? `<p class="problem">${d.failure}</p>` : ''}
-        <p class="tip">You can still switch the model, effort and permission in a session.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <p class="tip">You can still switch the model, effort and permission in a chat.${d.isNew ? '' : ' Changes apply to new chats.'}</p>
         ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'bot')}>Delete bot</button>`, main: `<button class="btn primary" ${d.name.trim() ? '' : 'disabled'} ${act('saveBot')}>${d.isNew ? 'Create bot' : 'Save'}</button>` })}</div>`
 }
 
@@ -784,7 +784,7 @@ function state(more = {}, change) {
 function currentChat(s) {
     const bot = s.projects[s.p].bots[s.b]
     if (s.c >= 0) return bot.chats[s.c]
-    return (bot.page ??= { title: 'New session', items: [], status: 'ready', ...settingsOf(bot) })
+    return (bot.page ??= { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot) })
 }
 const run = (item) => Object.assign(item, { status: 'ready', running: true })
 const shop = (s) => s.projects[0].bots
@@ -844,15 +844,15 @@ const SCREENS = [
     { id: 'project-not-loaded', title: '某个项目读不出来', code: ['EmptyState', 'Sidebar'], note: '照样进入这个项目，这样还能打开它的设置，或者换到别的项目。这时不能新建 Bot。', make: () => state({ load: 'project' }) },
 
     /* ---------- Bot ---------- */
-    { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New session 按钮。', make: () => state({ c: -1 }) },
+    { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New chat 按钮。', make: () => state({ c: -1 }) },
     { id: 'bot-new', title: '新建 Bot', code: ['BotDialog', 'AgentPicker'], note: '点 Bots 旁边的加号。只有名字必填，其余都有默认值。图标自动给一个这个项目里还没用过的，12 个都用过了才会重复。不同模型支持的强度不同，所以选了模型才能选强度。agent 下面是它在本机的位置，右边是版本。', make: () => state({ c: -1, dialog: newBot() }) },
     { id: 'bot-finding', title: '正在查找 agent', code: ['AgentPicker'], note: '每次打开窗口都重新查，要几百毫秒。这期间可以先填别的。', make: () => state({ c: -1, agent: 'finding', dialog: newBot() }) },
     { id: 'bot-no-agent', title: '找不到 agent', code: ['AgentPicker'], note: '写明怎么安装，装好后重新打开窗口就能认出来。照样可以先把 Bot 建好。Windows 上没有 Homebrew，只写 npm 那条命令。', make: () => state({ c: -1, agent: 'missing', dialog: newBot({ name: 'Docs' }) }) },
     { id: 'bot-full-access', title: 'Bot 用 Full access', code: ['BotDialog'], note: '可以选，但用红字写明后果：它的每个新会话都不会再来问你。', make: () => state({ c: -1, dialog: newBot({ name: 'Release', does: 'Runs the release script and publishes the notes.', mode: 'Full access' }) }) },
     { id: 'bot-edit', title: '编辑 Bot', code: ['BotDialog'], note: '在 Bot 的页面点右上角的 Edit bot。改动只对之后新建的会话生效。General 没有这个按钮，不能改也不能删。', make: () => state({ c: -1 }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
     { id: 'bot-delete', title: '删除 Bot', code: ['DeleteDialog'], note: '在编辑窗口的左下角点 Delete bot。写清楚会一起删掉几个会话。', make: () => state({ c: -1, dialog: { kind: 'delete', what: 'bot' } }) },
-    { id: 'bot-model-gone', title: '设定的模型没有了', code: ['Composer'], note: '改用默认模型，在输入框上面说明。换了模型或发出消息后，这句话消失。编辑窗口里原来的模型标着 not available。', make: () => state({ c: -1 }, (s) => { const bot = Object.assign(shop(s)[1], { model: 'gpt-5-sol', effort: '' }); bot.page = { title: 'New session', items: [], status: 'ready', ...settingsOf(bot), notice: 'gpt-5-sol is no longer available. This session uses the default model.' } }) },
-    { id: 'bot-not-started', title: 'agent 启动失败', code: ['ChatView', 'EmptyState'], note: '进入 Bot 的页面时就在后台启动 Codex。还没发消息就失败了，原因直接写在正中，不能输入。', make: () => state({ c: -1 }, (s) => { shop(s)[1].page = { title: 'New session', items: [], status: 'failed', error: NOT_SIGNED_IN } }) },
+    { id: 'bot-model-gone', title: '设定的模型没有了', code: ['Composer'], note: '改用默认模型，在输入框上面说明。换了模型或发出消息后，这句话消失。编辑窗口里原来的模型标着 not available。', make: () => state({ c: -1 }, (s) => { const bot = Object.assign(shop(s)[1], { model: 'gpt-5-sol', effort: '' }); bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'gpt-5-sol is no longer available. This chat uses the default model.' } }) },
+    { id: 'bot-not-started', title: 'agent 启动失败', code: ['ChatView', 'EmptyState'], note: '进入 Bot 的页面时就在后台启动 Codex。还没发消息就失败了，原因直接写在正中，不能输入。', make: () => state({ c: -1 }, (s) => { shop(s)[1].page = { title: 'New chat', items: [], status: 'failed', error: NOT_SIGNED_IN } }) },
 
     { id: 'bot-icon', title: '换图标', code: ['BotIconPicker', 'BotAvatar'], note: '点名字左边的图标打开，新建和编辑时都能换，点 Create bot 或 Save 才生效。General 用的那个不在里面，免得认错。选别的 Bot 用过的也可以。按 Esc 只关菜单，不关窗口。', make: () => state({ c: -1, menu: 'icon' }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
 
@@ -1034,19 +1034,21 @@ const settings = { mode: 'Ask me', model: '6.3 Astra', effort: 'High' }
 const PAGES = [
     { id: 'color', group: '基础', title: '颜色', note: '大面积只用灰阶，彩色只用来传达意思，不做装饰。组件里只用下面这些名字，不直接写颜色的数值。', body: () => `
         ${table(['名字', '浅色', '深色', '用途'], TOKENS.map(([name, use]) => [name, swatch('light', name), swatch('dark', name), use]))}
-        <section class="doc-group"><h2>文字和底色的对比度</h2><p>不能低于 4.5:1。每种文字取它最不清楚的情况，包括页面和侧栏上悬停、选中的行。数值是打开页面时算的，不够的标红。</p>
+        <section class="doc-group"><h2>文字和底色的对比度</h2><p>不能低于 4.5:1。每种文字取它最不清楚的情况，包括页面和侧栏上悬停、选中的行。菜单里选中的那一项底色更深，说明文字改用 ink-2，所以 ink-3 不算这一种。不能点的按钮不受这个限制。数值是打开页面时算的，不够的标红。</p>
         ${table(['文字', '浅色', '深色'], ['ink', 'ink-2', 'ink-3', 'ok', 'warn', 'bad', 'link'].map((name) => [`<span style="color:var(--color-${name})">${name}</span>`, `<span class="num" data-contrast="light ${name}"></span>`, `<span class="num" data-contrast="dark ${name}"></span>`]))}</section>` },
-    { id: 'type', group: '基础', title: '文字', note: '用系统自带的字体：macOS 是 SF Pro，Windows 是 Segoe UI；命令、路径和代码用系统的等宽字体。只用 400 和 500 两种粗细，靠字号和深浅区分主次。英文只有句首大写。', body: () => table(['样子', '字号', '粗细', '用在哪里'], [
-        [sample('font-size:20px;line-height:28px;font-weight:500', 'Create your first project'), '20', '500', '空白页的标题'],
-        [sample('font-size:16px;line-height:24px;font-weight:500', 'Project settings'), '16', '500', '对话框的标题'],
-        [sample('font-weight:500', 'Add a coupon page to the shop'), '14', '500', '顶栏的标题、项目名、选中的 Bot'],
-        [sample('', 'Expired codes now show an error under the field.'), '14', '400', '消息正文、对话框里的文字和按钮'],
-        [sample('font-size:13px', 'Edit bot'), '13', '400', '侧栏里的会话、步骤、输入框里的按钮、顶栏和卡片里的按钮'],
-        [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '400', '状态、说明'],
-        [sample('font-family:var(--mono);font-size:12.5px', 'pnpm test'), '12.5 等宽', '400', '命令、路径、代码'],
-    ].map(([look, ...rest]) => [look, ...rest.map((text) => `<span class="num">${text}</span>`)])) },
+    { id: 'type', group: '基础', title: '文字', note: '用系统自带的字体：macOS 是 SF Pro，Windows 是 Segoe UI；命令、路径和代码用系统的等宽字体。只用 400 和 500 两种粗细，靠字号和深浅区分主次。英文只有句首大写。', body: () => table(['样子', '字号', '行高', '粗细', '用在哪里'], [
+        [sample('font-size:20px;line-height:28px;font-weight:500', 'Create your first project'), '20', '28', '500', '空白页的标题'],
+        [sample('font-size:16px;line-height:24px;font-weight:500', 'Project settings'), '16', '24', '500', '对话框的标题'],
+        [sample('line-height:22px', 'Expired codes now show an error under the field.'), '14', '22', '400', '消息正文，包括用户自己发的'],
+        [sample('line-height:20px;font-weight:500', 'Add a coupon page to the shop'), '14', '20', '500', '顶栏的标题、项目名、选中的 Bot'],
+        [sample('line-height:20px', 'Create project'), '14', '20', '400', 'Bot 的名字、菜单项、输入框，对话框和空白页里的文字和按钮'],
+        [sample('font-size:13px;line-height:20px', 'Edit bot'), '13', '20', '400', '侧栏里的 Bots 和会话、步骤、思考过程；输入框、顶栏和卡片里的按钮，以及 Add folder；表单里的名字、报错和安装提示；聊天里的进展，输入框上面的提示。选中的会话 500'],
+        [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '16', '400', '侧栏和菜单里的状态；菜单里的小标题和说明；表单里的说明；一轮结束的提示；推理强度和 Make main 按钮'],
+        [sample('font-family:var(--mono);font-size:12.5px;line-height:20px', 'pnpm test'), '12.5 等宽', '20', '400', '命令、路径、代码'],
+        [sample('font-family:var(--mono);font-size:12px;line-height:16px', '~/code/shop-web'), '12 等宽', '16', '400', '对话框里，名字下面的路径'],
+    ].map(([look, ...rest]) => [look, ...rest.map((text, i) => (i < 3 ? `<span class="num">${text}</span>` : text))])) },
     { id: 'shape', group: '基础', title: '形状和间距', note: '间距用 4 的倍数，同一类东西用同样的高度和间距。不用胶囊形按钮。靠细线和深浅区分层次，只有浮在内容上面的东西才有很淡的阴影。', body: () => `
-        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
+        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮、文字按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
         <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
         <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
     { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。Bot 用的小机器人见“Bot 的图标”。', body: () => `
@@ -1093,7 +1095,7 @@ const PAGES = [
         specs('批准请求', '', [spec('等你选', permissionCard(INSTALL, { bot: 'Frontend' }), 'wide'), spec('选过了', permissionCard({ ...INSTALL, chosen: 0 }, {}), 'wide'), spec('没选就结束了', permissionCard({ ...INSTALL, expired: true }, {}), 'wide')]),
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
     ].join('') },
-    { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This session uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
+    { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This chat uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
     { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: character('browser', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
 ]
 
@@ -1188,7 +1190,7 @@ function measure() {
     for (const el of page.querySelectorAll('[data-value]')) el.textContent = read(...el.dataset.value.split(' '))
     for (const el of page.querySelectorAll('[data-contrast]')) {
         const [mode, name] = el.dataset.contrast.split(' ')
-        const grounds = [['page', ''], ['page', 'hover'], ['page', 'selected'], ['sidebar', ''], ['sidebar', 'hover'], ['sidebar', 'selected'], ['card', '']].map(([ground, mark]) => [ground, mark, mark ? over(read(mode, mark), read(mode, ground)) : read(mode, ground)])
+        const grounds = [['page', ''], ['page', 'hover'], ['page', 'selected'], ['sidebar', ''], ['sidebar', 'hover'], ['sidebar', 'selected'], ['card', '']].filter(([ground, mark]) => !(name === 'ink-3' && ground === 'page' && mark === 'selected')).map(([ground, mark]) => [ground, mark, mark ? over(read(mode, mark), read(mode, ground)) : read(mode, ground)])
         const [value, ground, mark] = grounds.map(([ground, mark, color]) => [contrast(read(mode, name), color), ground, mark]).sort((a, b) => a[0] - b[0])[0]
         el.style.color = value < 4.5 ? 'var(--color-bad)' : ''
         el.textContent = `${(Math.floor(value * 100) / 100).toFixed(2)}，在 ${ground}${mark ? ` 加 ${mark}` : ''} 上`

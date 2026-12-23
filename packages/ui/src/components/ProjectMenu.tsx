@@ -38,23 +38,26 @@ export function ProjectMenu({ projects, current, waiting, onSelect, onSettings, 
             {open && (
                 <div role="menu" className="absolute top-full left-0 z-10 mt-1 w-70 animate-menu-in rounded-xl border border-line bg-page p-1 shadow-[0_8px_24px_#00000018] motion-reduce:animate-none">
                     <div className="max-h-[50vh] overflow-y-auto">
-                        {projects.map((project) => (
-                            <button
-                                key={project.id}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={project.id === current.id}
-                                onClick={() => run(() => onSelect(project.id))}
-                                className={`${ITEM} ${project.id === current.id ? 'bg-selected' : 'hover:bg-hover'}`}
-                            >
-                                <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${project.id === current.id ? '' : 'invisible'}`} />
-                                <span className="min-w-0 flex-1">
-                                    <span className="block truncate">{project.name}</span>
-                                    <span className="mt-0.5 block truncate text-xs text-ink-3">{project.folders.map(folderName).join(', ')}</span>
-                                </span>
-                                {waiting.has(project.id) && <span className="mt-0.5 shrink-0 text-xs text-warn">Needs you</span>}
-                            </button>
-                        ))}
+                        {projects.map((project) => {
+                            const selected = project.id === current.id
+                            return (
+                                <button
+                                    key={project.id}
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={selected}
+                                    onClick={() => run(() => onSelect(project.id))}
+                                    className={`${ITEM} ${selected ? 'bg-selected' : 'hover:bg-hover'}`}
+                                >
+                                    <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${selected ? '' : 'invisible'}`} />
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block truncate">{project.name}</span>
+                                        <span className={`mt-0.5 block truncate text-xs ${selected ? 'text-ink-2' : 'text-ink-3'}`}>{project.folders.map(folderName).join(', ')}</span>
+                                    </span>
+                                    {waiting.has(project.id) && <span className="mt-0.5 shrink-0 text-xs text-warn">Needs you</span>}
+                                </button>
+                            )
+                        })}
                     </div>
                     <div className="my-1 border-t border-line" />
                     <button type="button" role="menuitem" onClick={() => run(onSettings)} className={`${ITEM} hover:bg-hover`}>

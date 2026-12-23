@@ -76,7 +76,7 @@ export type SessionView = {
 }
 
 /** 还没发过消息的会话显示的名字 */
-const NEW_SESSION_TITLE = 'New session'
+const NEW_SESSION_TITLE = 'New chat'
 
 let idCounter = 0
 /** 生成界面内部用的 id（用户消息、提示等没有 agent 给的 id） */

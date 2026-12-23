@@ -32,7 +32,7 @@ export function AgentPicker() {
 
     return (
         <>
-            <div className="mt-4 text-[13px] text-ink-2">Runs on</div>
+            <div className="mt-4 text-control text-ink-2">Runs on</div>
             <div role="radiogroup" aria-label="Runs on" className="mt-1.5 overflow-hidden rounded-xl border border-line">
                 <button type="button" role="radio" aria-checked="true" className="flex w-full items-center gap-2.5 bg-selected px-3 py-2 text-left focus-visible:-outline-offset-2">
                     <img src={codexLogo} alt="" className="size-5 shrink-0" />
@@ -50,7 +50,7 @@ export function AgentPicker() {
                 </button>
             </div>
             {missing && (
-                <p role="status" className="mt-2 text-[13px] text-ink-2 [&_code]:font-mono [&_code]:text-[12.5px] [&_code]:select-text">
+                <p role="status" className="mt-2 text-control text-ink-2 [&_code]:font-mono [&_code]:text-code [&_code]:select-text">
                     Install it with{' '}
                     {/* Windows 上没有 Homebrew */}
                     {window.agentHome?.platform !== 'win32' && (

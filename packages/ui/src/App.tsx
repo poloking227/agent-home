@@ -247,7 +247,7 @@ export function App() {
                     )}
                     {loadFailed?.kind === 'project' && project && (
                         <EmptyState title="This project could not be loaded" action="Try again" onAction={() => void openProject(project, loadFailed.botId)}>
-                            They are still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            It is still on this computer. Check that you can open the .agent-home folder in your home folder.
                         </EmptyState>
                     )}
                     {projects?.length === 0 && (

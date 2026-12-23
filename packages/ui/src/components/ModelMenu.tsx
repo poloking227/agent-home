@@ -32,7 +32,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                 title="Model and reasoning effort"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className={`flex h-7 max-w-full items-center rounded-lg px-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''}`}
+                className={`flex h-7 max-w-full items-center rounded-lg px-2 text-control text-ink-2 transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''}`}
             >
                 <span className="truncate">{modelLabel(settings)}</span>
             </button>
@@ -42,23 +42,26 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                     <div className="px-2 pt-2 pb-1 text-xs text-ink-3">Model</div>
                     {/* 模型可能很多，只让这一段滚动，下面的推理强度始终看得到 */}
                     <div className="min-h-0 overflow-y-auto">
-                        {settings.models.map((model) => (
-                            <button
-                                key={model.id}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={model.id === settings.modelId}
-                                onClick={() => model.id !== settings.modelId && onChangeModel(model.id)}
-                                className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${model.id === settings.modelId ? 'bg-selected' : 'hover:bg-hover'}`}
-                            >
-                                {/* 没选中的也占着位置，文字才能对齐 */}
-                                <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${model.id === settings.modelId ? '' : 'invisible'}`} />
-                                <span>
-                                    <span className="block">{model.label}</span>
-                                    {model.description && <span className="mt-0.5 block text-xs text-ink-3">{model.description}</span>}
-                                </span>
-                            </button>
-                        ))}
+                        {settings.models.map((model) => {
+                            const selected = model.id === settings.modelId
+                            return (
+                                <button
+                                    key={model.id}
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={selected}
+                                    onClick={() => !selected && onChangeModel(model.id)}
+                                    className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${selected ? 'bg-selected' : 'hover:bg-hover'}`}
+                                >
+                                    {/* 没选中的也占着位置，文字才能对齐 */}
+                                    <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${selected ? '' : 'invisible'}`} />
+                                    <span>
+                                        <span className="block">{model.label}</span>
+                                        {model.description && <span className={`mt-0.5 block text-xs ${selected ? 'text-ink-2' : 'text-ink-3'}`}>{model.description}</span>}
+                                    </span>
+                                </button>
+                            )
+                        })}
                     </div>
 
                     {settings.efforts.length > 0 && (

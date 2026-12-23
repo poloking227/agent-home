@@ -39,7 +39,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                 title="Permission mode"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''} ${mode === 'full-access' ? 'text-bad' : 'text-ink-2'}`}
+                className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-control transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''} ${mode === 'full-access' ? 'text-bad' : 'text-ink-2'}`}
             >
                 <ShieldIcon />
                 {permissionModeLabel(mode)}
@@ -47,23 +47,26 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
 
             {open && (
                 <div role="menu" className="absolute bottom-full left-0 z-10 mb-2 w-80 animate-menu-in rounded-xl border border-line bg-page p-1 shadow-[0_8px_24px_#00000018] motion-reduce:animate-none">
-                    {PERMISSION_MODES.map((item) => (
-                        <button
-                            key={item.mode}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={item.mode === mode}
-                            onClick={() => choose(item.mode)}
-                            className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${item.mode === mode ? 'bg-selected' : 'hover:bg-hover'}`}
-                        >
-                            {/* 没选中的也占着位置，三项的文字才能对齐 */}
-                            <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${item.mode === mode ? '' : 'invisible'}`} />
-                            <span>
-                                <span className={`block ${item.mode === 'full-access' ? 'text-bad' : ''}`}>{item.label}</span>
-                                <span className="mt-0.5 block text-xs text-ink-3">{item.description}</span>
-                            </span>
-                        </button>
-                    ))}
+                    {PERMISSION_MODES.map((item) => {
+                        const selected = item.mode === mode
+                        return (
+                            <button
+                                key={item.mode}
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={selected}
+                                onClick={() => choose(item.mode)}
+                                className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${selected ? 'bg-selected' : 'hover:bg-hover'}`}
+                            >
+                                {/* 没选中的也占着位置，三项的文字才能对齐 */}
+                                <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${selected ? '' : 'invisible'}`} />
+                                <span>
+                                    <span className={`block ${item.mode === 'full-access' ? 'text-bad' : ''}`}>{item.label}</span>
+                                    <span className={`mt-0.5 block text-xs ${selected ? 'text-ink-2' : 'text-ink-3'}`}>{item.description}</span>
+                                </span>
+                            </button>
+                        )
+                    })}
                     {running && <div className="mt-1 border-t border-line px-2 py-2 text-xs text-ink-3">Takes effect from the next turn. The current turn is not affected.</div>}
                 </div>
             )}
