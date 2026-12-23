@@ -27,6 +27,12 @@ function createWindow(): void {
         return { action: 'deny' }
     })
 
+    // 不允许窗口跳转到别的页面：preload 会给新页面也装上 window.agentHome，它就能启动 agent 了。
+    // 地址不变的是刷新（开发时的热更新也会这样做），放行
+    win.webContents.on('will-navigate', (event) => {
+        if (event.url !== win.webContents.getURL()) event.preventDefault()
+    })
+
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     if (!app.isPackaged && devUrl) {
         void win.loadURL(devUrl)

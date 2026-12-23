@@ -24,6 +24,12 @@ export type AgentEventListener = (event: AgentEvent) => void
 /** codex-acp 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
 const STDERR_LIMIT = 8_000
 
+/**
+ * 启动 codex-acp 后，最多等这么久（正常约 6 秒）。
+ * ACP 的请求没有自带超时，不限时的话，对方卡住时会话会永远停在"启动中"。
+ */
+const START_TIMEOUT_MS = 30_000
+
 /** 回答"取消"：用户停止了这一轮、关闭了会话，或者这一轮已经结束时，都这样回答还在等的权限请求 */
 const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } }
 
@@ -33,6 +39,18 @@ type PendingPermission = {
     optionIds: string[]
     /** 调用它，agent 那边等着的请求就得到了答案 */
     resolve: (response: RequestPermissionResponse) => void
+}
+
+/**
+ * 收集进程的错误输出，返回一个函数，调用它得到目前收集到的内容（只保留最后一段）。
+ * 要在进程启动后马上调用：启动失败时最需要这些内容；而且没人读的话，输出多了会把进程堵住。
+ */
+function collectStderr(child: ChildProcessWithoutNullStreams): () => string {
+    let output = ''
+    child.stderr.on('data', (chunk: Buffer) => {
+        output = (output + chunk.toString()).slice(-STDERR_LIMIT)
+    })
+    return () => output
 }
 
 /**
@@ -52,12 +70,12 @@ export class AgentSession {
     private readonly connection: ClientConnection
     private readonly session: ActiveSession
     private readonly onEvent: AgentEventListener
+    /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
+    private readonly stderr: () => string
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
     private running = false
     /** close() 之后为 true，用来区分"被关掉"和"出错" */
     private closed = false
-    /** codex-acp 最近的错误输出，出错时打印出来 */
-    private stderr = ''
     /**
      * 还在等用户回答的权限请求，键是我们生成的 requestId（也就是 permission_request 事件里的那个）。
      * 存的是 Promise 的 resolve：agent 的请求一直挂着，直到 respondPermission 或取消时调用它。
@@ -68,14 +86,12 @@ export class AgentSession {
      * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
      * 因为启动要 await 好几步，而 constructor 不能是 async 的。
      */
-    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, onEvent: AgentEventListener) {
+    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, onEvent: AgentEventListener, stderr: () => string) {
         this.child = child
         this.connection = connection
         this.session = session
         this.onEvent = onEvent
-        child.stderr.on('data', (chunk: Buffer) => {
-            this.stderr = (this.stderr + chunk.toString()).slice(-STDERR_LIMIT)
-        })
+        this.stderr = stderr
     }
 
     /**
@@ -84,8 +100,9 @@ export class AgentSession {
      *
      * @param cwd agent 的工作目录，agent 在这里读写文件
      * @param onEvent 之后每一轮对话的事件都交给它
+     * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start(cwd: string, onEvent: AgentEventListener): Promise<AgentSession> {
+    static async start(cwd: string, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
         // 先检查工作目录：目录不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示
         const isDirectory = await stat(cwd).then(
             (info) => info.isDirectory(),
@@ -99,6 +116,8 @@ export class AgentSession {
         if (!codexPath) {
             throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
         }
+        // 查找 codex 要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
+        signal?.throwIfAborted()
 
         // codex-acp 是个 Node 程序，用当前正在运行的程序（process.execPath）来启动它，用户不需要另装 Node。
         // 在 Electron 主进程里，process.execPath 是 Electron 本身，直接运行会再打开一个 App；
@@ -111,6 +130,7 @@ export class AgentSession {
         // 进程启动失败时会触发 error 事件。没人监听的 error 事件会让整个主进程崩溃，
         // 所以这里一定要监听。具体的失败会表现为下面的连接请求出错，在 catch 里统一处理。
         child.on('error', () => {})
+        const stderr = collectStderr(child)
 
         // ACP 的消息格式是每行一个 JSON；toWeb 把 Node 的流转成 SDK 要求的 Web 标准流
         const stream = ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>)
@@ -125,27 +145,48 @@ export class AgentSession {
         // 用 connect 而不是 M0 的 connectWith：connectWith 的回调一结束连接就关了，
         // 而会话要一直开着，等用户发下一条消息。connect 返回的连接会保持到 close() 为止。
         const connection = app.connect(stream)
-        try {
+
+        /** 和 agent 握手的几步，全部成功才算启动完成 */
+        const handshake = async (): Promise<AgentSession> => {
             await connection.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
                 clientCapabilities: {},
                 clientInfo: { name: 'agent-home', version: '0.1.0' },
             })
             const session = await connection.agent.buildSession(cwd).start()
-            instance = new AgentSession(child, connection, session, onEvent)
+            instance = new AgentSession(child, connection, session, onEvent, stderr)
             // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
                 throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
             })
             return instance
+        }
+
+        // 一个永远不会成功、只会失败的 Promise：超时或者外部放弃启动时失败。
+        // 下面用 Promise.race 让它和握手赛跑，谁先有结果就用谁的，这样握手卡住时也能走进 catch 去清理
+        let giveUp: (reason: unknown) => void = () => {}
+        const gaveUp = new Promise<never>((_resolve, reject) => {
+            giveUp = reject
+        })
+        const timer = setTimeout(() => giveUp(new Error(`Codex did not start within ${START_TIMEOUT_MS / 1000} seconds. Try again.`)), START_TIMEOUT_MS)
+        const handleAbort = (): void => giveUp(signal?.reason)
+        signal?.addEventListener('abort', handleAbort)
+
+        try {
+            return await Promise.race([handshake(), gaveUp])
         } catch (error) {
+            // 主动放弃不是故障，不用记日志
+            if (!signal?.aborted) console.error('[agent-session] start failed:', error, stderr())
             connection.close()
             child.kill()
             if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
                 throw new Error('Codex needs you to sign in. Run `codex login` in a terminal, then try again.')
             }
             throw error
+        } finally {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', handleAbort)
         }
     }
 
@@ -183,7 +224,7 @@ export class AgentSession {
             if (this.closed) {
                 this.onEvent({ type: 'turn_end', reason: 'cancelled' })
             } else {
-                console.error('[agent-session] turn failed:', error, this.stderr)
+                console.error('[agent-session] turn failed:', error, this.stderr())
                 this.onEvent({ type: 'turn_end', reason: 'error' })
             }
         } finally {

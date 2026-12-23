@@ -22,7 +22,13 @@ type OpenSession = {
 /** 所有开着的会话，键是主进程生成的 sessionId */
 const sessions = new Map<string, OpenSession>()
 
-/** 已经监听过关闭事件的窗口，避免同一个窗口重复监听 */
+/**
+ * 正在启动、还没有放进 sessions 的会话。值是发起它的窗口，键用来中途放弃启动。
+ * 启动要几秒，这期间窗口可能关闭或刷新，要能找到它们并结束进程。
+ */
+const startingSessions = new Map<AbortController, WebContents>()
+
+/** 已经监听过的窗口，避免同一个窗口重复监听 */
 const watchedOwners = new WeakSet<WebContents>()
 
 /**
@@ -44,20 +50,19 @@ export function registerSessionHandlers(): void {
             owner.send(SESSION_EVENT_CHANNEL, message)
         }
 
-        let session: AgentSession
+        // 监听要在启动之前就装好，启动过程中窗口关闭或刷新也能处理
+        closeSessionsWhenPageGone(owner)
+        const starting = new AbortController()
+        startingSessions.set(starting, owner)
         try {
-            session = await AgentSession.start(cwd, send)
+            const session = await AgentSession.start(cwd, send, starting.signal)
+            sessions.set(sessionId, { session, owner })
+            return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE }
         } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        } finally {
+            startingSessions.delete(starting)
         }
-        // 启动要几秒，这期间窗口可能已经关了：没人要这个会话了，直接关掉
-        if (owner.isDestroyed()) {
-            session.close()
-            return { ok: false, error: 'The window was closed' }
-        }
-        sessions.set(sessionId, { session, owner })
-        closeSessionsWhenDestroyed(owner)
-        return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE }
     })
 
     ipcMain.handle('agent-home:send-prompt', (event, sessionId: unknown, text: unknown) => {
@@ -103,6 +108,9 @@ export function registerSessionHandlers(): void {
 
     // 退出 App 时结束所有 agent 进程，不留在后台
     app.on('will-quit', () => {
+        for (const starting of startingSessions.keys()) {
+            starting.abort(new Error('The app is quitting'))
+        }
         for (const sessionId of [...sessions.keys()]) {
             closeSession(sessionId)
         }
@@ -126,15 +134,24 @@ function closeSession(sessionId: string): void {
 }
 
 /**
- * 窗口关闭时，关掉它发起的所有会话。
- * macOS 上关掉窗口 App 不会退出，不这样做的话，agent 进程会一直留在后台。
+ * 发起会话的页面不在了，就关掉它的所有会话，包括正在启动的。有三种情况：
+ * - destroyed：窗口关闭。macOS 上关掉窗口 App 不会退出，不处理的话 agent 进程会一直留在后台
+ * - did-navigate：页面刷新。窗口还在，但新页面不知道旧的 sessionId，没法再操作这些会话。
+ *   不要换成 did-start-navigation：跳转被 will-navigate 拦下时它也会触发，会误关正在用的会话
+ * - render-process-gone：网页进程崩溃
  */
-function closeSessionsWhenDestroyed(owner: WebContents): void {
+function closeSessionsWhenPageGone(owner: WebContents): void {
     if (watchedOwners.has(owner)) return
     watchedOwners.add(owner)
-    owner.once('destroyed', () => {
+    const closeAll = (): void => {
+        for (const [starting, startingOwner] of startingSessions) {
+            if (startingOwner === owner) starting.abort(new Error('The page was closed'))
+        }
         for (const [sessionId, open] of sessions) {
             if (open.owner === owner) closeSession(sessionId)
         }
-    })
+    }
+    owner.on('destroyed', closeAll)
+    owner.on('did-navigate', closeAll)
+    owner.on('render-process-gone', closeAll)
 }

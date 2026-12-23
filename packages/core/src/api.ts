@@ -32,8 +32,8 @@ export type AgentHomeApi = {
     pickFolder: () => Promise<string | null>
 
     /**
-     * 在 cwd 目录里启动一个 agent 会话（目前固定是 Codex），要等几秒。
-     * sessionId 由主进程生成；会话在发起它的窗口关闭时、或 App 退出时自动关闭。
+     * 在 cwd 目录里启动一个 agent 会话（目前固定是 Codex），要等几秒；太久没启动好会返回失败。
+     * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
      */
     createSession: (cwd: string) => Promise<CreateSessionResult>
     /**
