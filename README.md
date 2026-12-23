@@ -27,3 +27,11 @@ pnpm build        # 构建到 packages/desktop/out
 pnpm dist:mac     # 打包 macOS（.dmg）
 pnpm dist:win     # 打包 Windows（.exe 安装包）
 ```
+
+## 参与贡献
+
+见 [CONTRIBUTING.md](CONTRIBUTING.md)。代码从 `dev` 分支拉，PR 也开到 `dev`；`main` 是发版用的。
+
+## 许可证
+
+[MIT](LICENSE)。agent 的图标和名称是各自公司的商标，不在这个许可范围内，图标来源见 [packages/ui/src/assets/agents](packages/ui/src/assets/agents)。

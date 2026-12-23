@@ -2,6 +2,7 @@
   "name": "agent-home",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "description": "A desktop home for your local coding agents (Claude Code, Codex, Gemini CLI...)",
   "packageManager": "pnpm@12.23.0",
   "engines": {
