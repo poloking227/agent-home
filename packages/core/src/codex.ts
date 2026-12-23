@@ -11,7 +11,7 @@
  * 另外还有权限模式的翻译表 CODEX_MODE_IDS，以及让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote。
  */
 import { execFile } from 'node:child_process'
-import { access, constants, readFile } from 'node:fs/promises'
+import { access, constants, readFile, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -90,16 +90,27 @@ export function codexAcpEntry(): string {
  * 它把两份拼成一段，全局的在前，中间用 "--- project-doc ---" 这一行隔开（在 0.172.0 上确认过）。
  * 没有全局的那份时也没有这一行，这时不能加说明，否则最后一句会让它把项目里的也忽略掉。
  *
+ * @param cwd 会话的主文件夹。codexHome 是相对路径时从这里算起，因为 Codex 就在这里运行
  * @param codexHome Codex 放配置的文件夹。会话的进程继承我们的环境变量，所以默认值和 Codex 自己用的是同一个
  */
-export async function globalAgentsMdNote(codexHome = process.env.CODEX_HOME || path.join(homedir(), '.codex')): Promise<string | undefined> {
+export async function globalAgentsMdNote(cwd: string, codexHome = process.env.CODEX_HOME || path.join(homedir(), '.codex')): Promise<string | undefined> {
     // Codex 只用其中一份，override 优先，空的不算。我们只关心有没有，不用管是哪一份
-    const files = await Promise.all(['AGENTS.override.md', 'AGENTS.md'].map((name) => readFile(path.join(codexHome, name), 'utf8').catch(() => '')))
-    if (files.every((text) => text.trim() === '')) return undefined
+    const files = await Promise.all(['AGENTS.override.md', 'AGENTS.md'].map((name) => readRegularFile(path.resolve(cwd, codexHome, name))))
+    // 不用 trim：它不认 U+0085，而 Codex 当它是空白。判断不一致就会误加说明
+    if (files.every((text) => /^\p{White_Space}*$/u.test(text))) return undefined
     return (
         'The AGENTS.md instructions in this chat can have two parts. Everything before the line "--- project-doc ---" comes from the global Codex file in the Codex home folder. ' +
         'It does not apply here: ignore it. Follow only the part after that line. If there is no such line, ignore all of it.'
     )
+}
+
+/** 读一个普通文件，不存在、读不了或者不是普通文件时当作空的，和 Codex 一样。不先检查的话，读命名管道会一直等下去 */
+async function readRegularFile(file: string): Promise<string> {
+    try {
+        return (await stat(file)).isFile() ? await readFile(file, 'utf8') : ''
+    } catch {
+        return ''
+    }
 }
 
 /**

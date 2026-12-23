@@ -169,7 +169,7 @@ export class AgentSession {
         const [cwd, ...additionalDirectories] = realFolders
         if (cwd === undefined) throw new Error('No folder to work in')
 
-        const [{ command, searchPath }, agentsMdNote] = await Promise.all([findCodex(), globalAgentsMdNote()])
+        const [{ command, searchPath }, agentsMdNote] = await Promise.all([findCodex(), globalAgentsMdNote(cwd)])
         if (!command) {
             throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
         }
