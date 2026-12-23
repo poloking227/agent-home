@@ -632,7 +632,7 @@ function composer({ bot, text = '', running = false, disabled = false, mode, mod
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
-    const damaged = 'They are still on this computer. Check that you can open the .agent-home folder in your home folder.'
+    const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .agent-home folder in your home folder.`
     if (s.load) return blank(empty({ title: s.load === 'projects' ? 'Your projects could not be loaded' : 'This project could not be loaded', text: damaged, button: 'Try again', action: act('reload') }))
     if (!project) return blank(empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project', action: act('newProject') }))
 
