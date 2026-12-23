@@ -5,7 +5,7 @@ import { isDraft, isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
 import { ChevronRightIcon } from './icons'
 
-/** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示 */
+/** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
 
 type SidebarProps = {
@@ -63,7 +63,7 @@ type BotItemProps = {
 function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession }: BotItemProps) {
     const [open, setOpen] = useState(true)
     const [showAll, setShowAll] = useState(false)
-    const shown = showAll ? sessions : sessions.slice(0, RECENT_COUNT)
+    const shown = sessions.filter((session, index) => showAll || index < RECENT_COUNT || session.running || session.id === sessionId)
     // 收起时看不到会话，把最要紧的状态提到 bot 这一行：等用户处理的优先，其次是正在运行的
     const urgent = open ? undefined : (sessions.find(isWaitingForUser) ?? sessions.find((session) => session.running))
 
@@ -111,7 +111,7 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession 
                         <SessionStatus session={session} />
                     </button>
                 ))}
-            {open && sessions.length > RECENT_COUNT && (
+            {open && (showAll ? sessions.length > RECENT_COUNT : shown.length < sessions.length) && (
                 <button type="button" onClick={() => setShowAll(!showAll)} className={`${SESSION_ROW} text-ink-3 hover:bg-hover`}>
                     {showAll ? 'Show fewer' : `Show all ${sessions.length}`}
                 </button>

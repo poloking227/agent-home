@@ -38,7 +38,7 @@ export async function createSession(projectId: string): Promise<CreateSessionRes
 /** 保存项目。在浏览器里预览时不真的保存，直接当作成功，方便调界面 */
 export async function saveProject(draft: ProjectDraft): Promise<SaveProjectResult> {
     if (!window.agentHome) {
-        return { ok: true, project: { id: draft.id ?? 'preview', name: draft.name || 'Preview', folders: draft.folders } }
+        return { ok: true, project: { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders } }
     }
     return window.agentHome.saveProject(draft)
 }
@@ -48,7 +48,7 @@ export function folderName(path: string): string {
     return path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 }
 
-/** 把 macOS 用户目录的部分换成 ~，路径短一些。只用来显示 */
+/** 把 macOS 用户目录的部分换成 ~，路径短一些，只用来显示。/Users/Shared 是公用的文件夹，不是某个用户的目录，不缩短 */
 export function shortPath(path: string): string {
-    return window.agentHome?.platform === 'darwin' ? path.replace(/^\/Users\/[^/]+/, '~') : path
+    return window.agentHome?.platform === 'darwin' ? path.replace(/^\/Users\/(?!Shared(?:\/|$))[^/]+/, '~') : path
 }

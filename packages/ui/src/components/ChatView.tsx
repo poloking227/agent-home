@@ -16,8 +16,6 @@ type ChatViewProps = {
     session: SessionView
     /** 和哪个 bot 聊 */
     bot: Bot
-    /** 项目的文件夹，在 bot 的页面上提醒用户它能改哪些地方 */
-    folders: string[]
     onSend: (text: string) => void
     onStop: () => void
     /** 启动失败后再试一次 */
@@ -32,7 +30,7 @@ type ChatViewProps = {
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, folders, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     const followRef = useRef(true)
@@ -52,7 +50,7 @@ export function ChatView({ session, bot, folders, onSend, onStop, onRetry, onCho
         if (last?.kind === 'user') followRef.current = true
         const box = scrollRef.current
         if (box && followRef.current) box.scrollTop = box.scrollHeight
-    }, [session.items, session.running, last])
+    }, [session.items, session.running, session.status, last])
 
     // 输入框变高（打了好几行字、出现提示）时，聊天区会变矮，最后几行就露不出来了，要重新贴到底部。
     // 这种变化没有对应的数据，只能让浏览器在尺寸变化时通知
@@ -72,8 +70,8 @@ export function ChatView({ session, bot, folders, onSend, onStop, onRetry, onCho
         <main className="flex min-w-0 flex-1 flex-col">
             <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-6 [-webkit-app-region:drag]">
                 <span className="min-w-0 truncate font-medium">{isDraft(session) ? bot.name : session.title}</span>
-                <span title={folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
-                    {isDraft(session) ? folders.map(folderName).join(', ') : bot.name}
+                <span title={session.folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
+                    {isDraft(session) ? session.folders.map(folderName).join(', ') : bot.name}
                 </span>
             </header>
 

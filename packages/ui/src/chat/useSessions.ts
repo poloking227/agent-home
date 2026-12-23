@@ -1,4 +1,4 @@
-import type { CreateSessionResult, ModelSettings, PermissionMode, PermissionOption } from '@agent-home/core'
+import type { CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { createSession } from '../bridge'
 import {
@@ -23,6 +23,8 @@ import {
  * 发第一条消息也不用等。它不出现在侧栏里，发了消息才算正式的会话。每个项目的每个 bot 最多一个。
  *
  * 下面的参数 id 都是界面自己的 id（SessionView.id），不是主进程给的 sessionId。
+ * send、stop、retry 只收 id，自己去 latest 里找最新的会话：画面上那份可能慢一步，
+ * 比如刚启动完、消息已经发出去了，按钮拿到的还是"启动中"的旧数据，会以为不用通知 agent 停下。
  */
 export function useSessions() {
     const [sessions, setSessions] = useState<SessionView[]>([])
@@ -42,6 +44,10 @@ export function useSessions() {
         return window.agentHome?.onSessionEvent((event) => update((prev) => applyEvent(prev, event)))
     }, [])
 
+    function find(id: string): SessionView | undefined {
+        return latest.current.find((session) => session.id === id)
+    }
+
     /** 启动 agent，把结果记到会话上。会话在等待期间可能已经被丢弃 */
     async function launch(id: string, projectId: string) {
         // 正常的失败会返回 ok: false；catch 防的是调用本身出错，不处理的话会一直停在"启动中"
@@ -49,14 +55,14 @@ export function useSessions() {
             console.error('[sessions] createSession failed:', error)
             return { ok: false, error: 'The session could not be started.' }
         })
-        if (!latest.current.some((session) => session.id === id)) {
+        if (!find(id)) {
             // 没人要这个会话了，不关掉的话 agent 进程会一直留着
             if (result.ok) void window.agentHome?.closeSession(result.sessionId)
             return
         }
         update((prev) => finishStarting(prev, id, result))
         // 启动期间用户已经发了消息，现在补发。读最新的数据：用户可能又点了停止
-        const session = latest.current.find((item) => item.id === id)
+        const session = find(id)
         if (result.ok && session?.running) deliver(result.sessionId, session)
     }
 
@@ -72,11 +78,11 @@ export function useSessions() {
     }
 
     /** 保证这个 bot 有一个草稿，没有就新建并启动 */
-    function openDraft(projectId: string, botId: string) {
-        if (latest.current.some((session) => isDraft(session) && session.projectId === projectId && session.botId === botId)) return
-        const session = startingSession(projectId, botId)
+    function openDraft(project: Project, botId: string) {
+        if (latest.current.some((session) => isDraft(session) && session.projectId === project.id && session.botId === botId)) return
+        const session = startingSession(project, botId)
         update((prev) => [...prev, session])
-        void launch(session.id, projectId)
+        void launch(session.id, project.id)
     }
 
     /** 从界面上去掉符合条件的会话，并结束它们的 agent */
@@ -89,21 +95,27 @@ export function useSessions() {
     }
 
     function send(id: string, text: string) {
+        // 上一轮还没结束时不能发，agent 不会收
+        if (find(id)?.running !== false) return
         update((prev) => addUserMessage(prev, id, text))
-        const session = latest.current.find((item) => item.id === id)
+        const session = find(id)
         // 还在启动时先不发，launch 等启动好以后会补发
         if (session?.sessionId) deliver(session.sessionId, session)
     }
 
-    function stop(session: SessionView) {
+    function stop(id: string) {
+        const session = find(id)
         // 还在启动，消息没有发出去，直接在界面上结束。其他时候不改界面：真正停下来以后，主进程会发来 turn_end
-        if (session.sessionId) void window.agentHome?.cancelTurn(session.sessionId)
-        else update((prev) => endTurnLocally(prev, session.id, 'cancelled'))
+        if (session?.sessionId) void window.agentHome?.cancelTurn(session.sessionId)
+        else update((prev) => endTurnLocally(prev, id, 'cancelled'))
     }
 
-    function retry(session: SessionView) {
-        update((prev) => retryStarting(prev, session.id))
-        void launch(session.id, session.projectId)
+    /** @param project 现在的项目：启动失败可能就是文件夹的问题，用户改好以后要用新的 */
+    function retry(id: string, project: Project) {
+        // 连点两下只算一次，否则会启动两个 agent，其中一个没人管
+        if (find(id)?.status !== 'failed') return
+        update((prev) => retryStarting(prev, id, project.folders))
+        void launch(id, project.id)
     }
 
     function answerPermission(session: SessionView, requestId: string, option: PermissionOption) {

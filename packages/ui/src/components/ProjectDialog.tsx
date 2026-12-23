@@ -1,5 +1,5 @@
-import type { Project } from '@agent-home/core'
-import { useEffect, useState } from 'react'
+import type { Project, SaveProjectResult } from '@agent-home/core'
+import { useEffect, useRef, useState } from 'react'
 import { folderName, pickFolder, saveProject, shortPath } from '../bridge'
 import { Dialog, DialogButton } from './Dialog'
 import { FolderIcon, PlusIcon, XIcon } from './icons'
@@ -8,8 +8,8 @@ type ProjectDialogProps = {
     /** 要修改的项目；没有就是新建 */
     project?: Project
     onSaved: (project: Project) => void
-    /** 点了左下角的删除，还没有确认 */
-    onDelete: () => void
+    /** 点了左下角的删除，还没有确认。新建时没有 */
+    onDelete?: () => void
     onClose: () => void
 }
 
@@ -19,37 +19,67 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
     const [folders, setFolders] = useState<string[]>(project?.folders ?? [])
     /** 每个文件夹的问题，和 folders 一一对应，没问题的是 null。整个是 null 表示正在检查 */
     const [problems, setProblems] = useState<(string | null)[] | null>(null)
-    const [saveError, setSaveError] = useState<string | null>(null)
+    /** 选文件夹或保存时出的错，和某个文件夹本身的问题无关 */
+    const [failure, setFailure] = useState<string | null>(null)
+    const [saving, setSaving] = useState(false)
+    /** 和 saving 一样，但立刻生效。saving 要等下次渲染才变，两次点击挨得很近时拦不住第二次 */
+    const savingRef = useRef(false)
 
     // 文件夹一变就重新检查。检查要问主进程，结果晚一点才到；
     // 如果这期间文件夹又变了，ignore 会让旧的结果作废，否则说明会对不上
     useEffect(() => {
         let ignore = false
         setProblems(null)
-        void (window.agentHome?.checkFolders(folders) ?? Promise.resolve(folders.map(() => null))).then((result) => {
-            if (!ignore) setProblems(result)
-        })
+        const noProblems = folders.map(() => null)
+        void (window.agentHome?.checkFolders(folders) ?? Promise.resolve(noProblems))
+            .catch((error: unknown) => {
+                // 检查本身失败时不拦着用户，保存时主进程还会再检查一遍
+                console.error('[projects] checking folders failed:', error)
+                return noProblems
+            })
+            .then((result) => {
+                if (!ignore) setProblems(result)
+            })
         return () => {
             ignore = true
         }
     }, [folders])
 
-    const canSave = folders.length > 0 && problems !== null && problems.every((problem) => problem === null)
+    const canSave = !saving && folders.length > 0 && problems !== null && problems.every((problem) => problem === null)
 
     async function handleAdd() {
-        const folder = await pickFolder()
-        // 用"在最新的基础上加"的写法：系统面板开着的时候，folders 可能已经变了
-        if (folder !== null) setFolders((prev) => [...prev, folder])
+        setFailure(null)
+        try {
+            const folder = await pickFolder()
+            // 用"在最新的基础上加"的写法：系统面板开着的时候，folders 可能已经变了
+            if (folder !== null) setFolders((prev) => [...prev, folder])
+        } catch (error) {
+            console.error('[projects] picking a folder failed:', error)
+            setFailure('The folder picker could not be opened. Try again.')
+        }
     }
 
     async function handleSave() {
-        const result = await saveProject({ id: project?.id, name, folders })
-        if (result.ok) onSaved(result.project)
-        else setSaveError(result.error)
+        // 保存期间不能再点，窗口也不能关：连点会建出好几个项目
+        if (savingRef.current) return
+        savingRef.current = true
+        setFailure(null)
+        setSaving(true)
+        const result = await saveProject({ id: project?.id, name, folders }).catch((error: unknown): SaveProjectResult => {
+            console.error('[projects] saving failed:', error)
+            return { ok: false, error: 'The project could not be saved. Try again.' }
+        })
+        if (result.ok) {
+            onSaved(result.project)
+        } else {
+            savingRef.current = false
+            setSaving(false)
+            setFailure(result.error)
+        }
     }
 
     return (
-        <Dialog title={project ? 'Project settings' : 'New project'} width="max-w-130" onClose={onClose}>
+        <Dialog title={project ? 'Project settings' : 'New project'} width="max-w-130" onClose={() => !saving && onClose()}>
             <label className="mt-4 block text-[13px] text-ink-2">
                 Name
                 <input
@@ -91,7 +121,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
                 </div>
             )}
             <div role="alert">
-                {[...(problems ?? []), saveError].map(
+                {[...(problems ?? []), failure].map(
                     (problem, index) =>
                         problem && (
                             <p key={index} className="mt-2 text-[13px] text-bad">
@@ -107,12 +137,12 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
             <p className="mt-2 text-xs text-ink-3">Commands run in the main folder.{project && ' Changes apply to new sessions.'}</p>
 
             <div className="mt-5 flex justify-end gap-2">
-                {project && (
-                    <DialogButton className="mr-auto text-bad" onClick={onDelete}>
+                {onDelete && (
+                    <DialogButton className="mr-auto text-bad" disabled={saving} onClick={onDelete}>
                         Delete project
                     </DialogButton>
                 )}
-                <DialogButton onClick={onClose}>Cancel</DialogButton>
+                <DialogButton disabled={saving} onClick={onClose}>Cancel</DialogButton>
                 <DialogButton kind="primary" disabled={!canSave} onClick={() => void handleSave()}>
                     {project ? 'Save' : 'Create project'}
                 </DialogButton>

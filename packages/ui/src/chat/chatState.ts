@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent, ToolCallKind } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -47,6 +47,8 @@ export type SessionView = {
     /** 属于哪个项目、和哪个 bot 聊，新建后不变 */
     projectId: string
     botId: string
+    /** 启动时项目的文件夹。之后修改项目不影响已经启动的会话，所以要自己记一份，不能用项目现在的 */
+    folders: string[]
     /** 这一轮对话是否还没结束；为 true 时输入框不能发送，显示停止按钮 */
     running: boolean
     items: ChatItem[]
@@ -147,8 +149,8 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
 }
 
 /** 新建一个还在启动的会话，等主进程返回结果后再用 finishStarting 更新 */
-export function startingSession(projectId: string, botId: string): SessionView {
-    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', projectId, botId, running: false, items: [] }
+export function startingSession(project: Project, botId: string): SessionView {
+    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
 }
 
 /** 是不是草稿：还没发过消息，不出现在侧栏里 */
@@ -156,9 +158,17 @@ export function isDraft(session: SessionView): boolean {
     return session.items.length === 0
 }
 
-/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。已经有消息等着发的，这一轮重新开始 */
-export function retryStarting(sessions: SessionView[], id: string): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, running: !isDraft(session) } : session))
+/**
+ * 是否有消息还没交给 agent。只在启动完成之前有意义：那时最后一项是用户消息，就是在等着发；
+ * 用户点过停止的话，最后一项是停止的提示，那条消息不该再发出去。
+ */
+function hasUnsentMessage(session: SessionView): boolean {
+    return session.items.at(-1)?.kind === 'user'
+}
+
+/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。有消息等着发的，这一轮重新开始 */
+export function retryStarting(sessions: SessionView[], id: string, folders: string[]): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, folders, running: hasUnsentMessage(session) } : session))
 }
 
 /** 会话是否在等用户批准。只要还有没回答的请求就算，不能只看最后一项：请求之后可能又来了别的消息，或者同时有两个请求 */

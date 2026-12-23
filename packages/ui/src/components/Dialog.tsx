@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 type DialogProps = {
     title: string
@@ -16,7 +16,8 @@ type DialogProps = {
 export function Dialog({ title, width, onClose, children }: DialogProps) {
     const ref = useRef<HTMLDialogElement>(null)
 
-    useEffect(() => {
+    // 用 useLayoutEffect：它的清理在元素从页面上去掉之前执行，这样关闭时浏览器才能把焦点还给原来的按钮
+    useLayoutEffect(() => {
         const dialog = ref.current
         dialog?.showModal()
         return () => dialog?.close()
@@ -48,7 +49,7 @@ type DialogButtonProps = {
 }
 
 const KIND_CLASS = {
-    normal: 'border-line hover:bg-hover',
+    normal: 'border-line enabled:hover:bg-hover disabled:text-ink-3',
     primary: 'border-transparent bg-ink text-on-ink enabled:hover:bg-ink/85 disabled:bg-selected disabled:text-ink-3',
     danger: 'border-transparent bg-bad text-on-ink hover:bg-bad/85',
 }
