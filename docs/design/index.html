@@ -173,7 +173,8 @@ table { border-collapse: collapse; }
 .menu.icons { top: 100%; display: grid; grid-template-columns: repeat(6, 40px); gap: 2px; margin-top: 4px; }
 .menu.icons button { display: flex; align-items: center; justify-content: center; height: 40px; border-radius: 8px; }
 .menu.icons button:is(:hover, .is-hover) { background: var(--color-hover); }
-.menu.icons button[aria-checked=true] { background: var(--color-selected); }
+/* 只靠底色看不出选了哪个，再加一圈细边 */
+.menu.icons button[aria-checked=true] { background: var(--color-selected); box-shadow: inset 0 0 0 1.5px var(--color-ink); }
 
 /* ---------- 菜单 ---------- */
 .menu { position: absolute; z-index: 10; left: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-page); box-shadow: 0 8px 24px #00000018; text-align: left; font-weight: 400; animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); }
@@ -1074,7 +1075,7 @@ const PAGES = [
         specs('全部', 'Classic 只给 General 用，其余的可以选。', Object.keys(CHARACTERS).map((id) => spec(CHARACTERS[id].label, character(id, 'large')))),
         specs('三种大小', '', [spec('20，侧栏和名字旁边', character('rocket')), spec('28，选图标的菜单', character('rocket', 'medium')), spec('56，Bot 的页面', character('rocket', 'large'))]),
         specs('在侧栏里', '状态仍然要最显眼。', [['默认', {}, 'browser'], ['悬停', { cls: 'is-hover' }, 'server'], ['选中', { selected: true }, 'glasses'], ['等你处理', { status: '<span class="status warn">Needs you</span>' }, 'page'], ['正在运行', { status: '<span class="status ok">Running</span>' }, 'chart']].map(([label, opts, icon]) => spec(label, inSide(botRow(demoBot({ icon, closed: true }), opts)), 'side-wide'))),
-        specs('换图标的按钮和菜单', '和名字的输入框一样高。', [spec('默认', iconButton('browser')), spec('悬停', iconButton('browser', { cls: 'is-hover' })), spec('键盘焦点', iconButton('browser', { cls: 'is-focus' })), spec('菜单', iconMenu('browser'))]),
+        specs('换图标的按钮和菜单', '按钮和名字的输入框一样高。菜单里放不下勾，选中的加一圈细边。', [spec('默认', iconButton('browser')), spec('悬停', iconButton('browser', { cls: 'is-hover' })), spec('键盘焦点', iconButton('browser', { cls: 'is-focus' })), spec('菜单', iconMenu('browser'))]),
     ].join('') },
     { id: 'menu', group: '组件', title: '菜单', code: ['ProjectMenu', 'ModelMenu', 'PermissionModeMenu'], note: '点外面、按 Esc 或者切到别处就关掉。当前选中的一项左边打勾，没选中的也空出这个位置，文字才能对齐。', body: () => [
         specs('项目菜单', '向下打开，除了切换项目，还有设置和新建。', [spec('有项目在等你', projectMenu({ projects: samples(), p: 0 }, [false, true, false]))]),

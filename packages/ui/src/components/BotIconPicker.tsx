@@ -58,7 +58,8 @@ export function BotIconPicker({ icon, onChange }: BotIconPickerProps) {
                                 onChange(item)
                                 close()
                             }}
-                            className={`flex h-10 items-center justify-center rounded-lg focus-visible:-outline-offset-2 ${item === icon ? 'bg-selected' : 'hover:bg-hover'}`}
+                            // 别的菜单用勾标出选中的，这里放不下，而只靠底色又看不出来，所以加一圈细边
+                            className={`flex h-10 items-center justify-center rounded-lg focus-visible:-outline-offset-2 ${item === icon ? 'bg-selected shadow-[inset_0_0_0_1.5px_var(--color-ink)]' : 'hover:bg-hover'}`}
                         >
                             <BotAvatar icon={item} size="medium" />
                         </button>
