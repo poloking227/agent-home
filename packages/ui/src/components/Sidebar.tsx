@@ -31,11 +31,14 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBo
             {projectMenu && (
                 <>
                     <div className="px-3">{projectMenu}</div>
-                    <div className="flex items-center justify-between pt-4 pr-4.5 pb-0.5 pl-5.5 text-[13px] text-ink-3">
+                    <div className="flex h-10.5 items-center justify-between pt-4 pr-4.5 pb-0.5 pl-5.5 text-[13px] text-ink-3">
                         Bots
-                        <button type="button" title="New bot" onClick={onNewBot} className="flex size-6 items-center justify-center rounded-md hover:bg-hover">
-                            <PlusIcon className="size-3.5" />
-                        </button>
+                        {/* 正常时至少有 General。一个都没有说明没读出来，这时先不让新建，否则侧栏会只剩新建的那个 */}
+                        {bots.length > 0 && (
+                            <button type="button" title="New bot" onClick={onNewBot} className="flex size-6 items-center justify-center rounded-md hover:bg-hover">
+                                <PlusIcon className="size-3.5" />
+                            </button>
+                        )}
                     </div>
                     <nav className="flex-1 overflow-y-auto px-3 pb-3">
                         {bots.map((bot) => (

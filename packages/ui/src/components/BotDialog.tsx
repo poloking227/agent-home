@@ -9,7 +9,7 @@ type BotDialogProps = {
     projectId: string
     /** 要修改的 bot；没有就是新建 */
     bot?: Bot
-    /** 可选的模型，来自已经启动的会话。agent 还没启动好时没有，这时只能用默认的 */
+    /** 可选的模型。agent 一次都还没启动好时没有，这时只能用默认的 */
     models?: AgentModel[]
     onSaved: (bot: Bot) => void
     /** 点了左下角的删除，还没有确认。新建时没有 */
@@ -62,62 +62,65 @@ export function BotDialog({ projectId, bot, models, onSaved, onDelete, onClose }
 
     return (
         <Dialog title={bot ? 'Edit bot' : 'New bot'} width="max-w-130" onClose={() => !saving && onClose()}>
-            <Field label="Name">
-                <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Frontend" className={FIELD} />
-            </Field>
-            <Field label="What it does">
-                <textarea
-                    value={instructions}
-                    onChange={(event) => setInstructions(event.target.value)}
-                    placeholder="Builds pages in shop-web. Follows the design guide."
-                    className={`${FIELD} min-h-24 resize-y`}
-                />
-            </Field>
+            {/* 保存期间不能再改：保存的是点按钮那一刻的内容，之后改的会丢。contents 让它不影响布局 */}
+            <fieldset disabled={saving} className="contents">
+                <Field label="Name">
+                    <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Frontend" className={FIELD} />
+                </Field>
+                <Field label="What it does">
+                    <textarea
+                        value={instructions}
+                        onChange={(event) => setInstructions(event.target.value)}
+                        placeholder="Builds pages in shop-web. Follows the design guide."
+                        className={`${FIELD} min-h-24 resize-y`}
+                    />
+                </Field>
 
-            {/* 目前只支持 Codex。以后有多个时，每个一格，点了切换 */}
-            <div className="mt-4 text-[13px] text-ink-2">Runs on</div>
-            <div role="radiogroup" aria-label="Runs on" className="mt-1.5 grid grid-cols-3 gap-2">
-                <button type="button" role="radio" aria-checked="true" className="flex min-h-10 items-center gap-2.5 rounded-lg border border-ink/45 bg-selected px-3 text-left font-medium">
-                    <img src={codexLogo} alt="" className="size-4.5 shrink-0" />
-                    Codex
-                </button>
-            </div>
+                {/* 目前只支持 Codex。以后有多个时，每个一格，点了切换 */}
+                <div className="mt-4 text-[13px] text-ink-2">Runs on</div>
+                <div role="radiogroup" aria-label="Runs on" className="mt-1.5 grid grid-cols-3 gap-2">
+                    <button type="button" role="radio" aria-checked="true" className="flex min-h-10 items-center gap-2.5 rounded-lg border border-ink/45 bg-selected px-3 text-left font-medium">
+                        <img src={codexLogo} alt="" className="size-4.5 shrink-0" />
+                        Codex
+                    </button>
+                </div>
 
-            <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-x-3">
-                <Field label="Model">
-                    <select value={modelId} onChange={(event) => handleModelChange(event.target.value)} className={FIELD}>
-                        <option value="">Default</option>
-                        {/* 设定的模型不在列表里：可能下线了，也可能是列表还没拿到。都要列出来，不然会显示成别的 */}
-                        {modelId && !model && <option value={modelId}>{models ? `${modelId} (not available)` : modelId}</option>}
-                        {models?.map((item) => (
-                            <option key={item.id} value={item.id}>
-                                {item.label}
-                            </option>
-                        ))}
-                    </select>
-                </Field>
-                <Field label="Effort">
-                    <select value={effortId} disabled={efforts.length === 0} onChange={(event) => setEffortId(event.target.value)} className={FIELD}>
-                        <option value="">Default</option>
-                        {effortId && !efforts.some((effort) => effort.id === effortId) && <option value={effortId}>{model ? `${effortId} (not available)` : effortId}</option>}
-                        {efforts.map((effort) => (
-                            <option key={effort.id} value={effort.id}>
-                                {effort.label}
-                            </option>
-                        ))}
-                    </select>
-                </Field>
-                <Field label="Permission">
-                    {/* 选项只来自下面这几个，值一定是 PermissionMode */}
-                    <select value={permissionMode} onChange={(event) => setPermissionMode(event.target.value as PermissionMode)} className={FIELD}>
-                        {PERMISSION_MODES.map((item) => (
-                            <option key={item.mode} value={item.mode}>
-                                {item.label}
-                            </option>
-                        ))}
-                    </select>
-                </Field>
-            </div>
+                <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-x-3">
+                    <Field label="Model">
+                        <select value={modelId} onChange={(event) => handleModelChange(event.target.value)} className={FIELD}>
+                            <option value="">Default</option>
+                            {/* 设定的模型不在列表里：可能下线了，也可能是列表还没拿到。都要列出来，不然会显示成别的 */}
+                            {modelId && !model && <option value={modelId}>{models ? `${modelId} (not available)` : modelId}</option>}
+                            {models?.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                    {item.label}
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field label="Effort">
+                        <select value={effortId} disabled={efforts.length === 0 && effortId === ''} onChange={(event) => setEffortId(event.target.value)} className={FIELD}>
+                            <option value="">Default</option>
+                            {effortId && !efforts.some((effort) => effort.id === effortId) && <option value={effortId}>{model ? `${effortId} (not available)` : effortId}</option>}
+                            {efforts.map((effort) => (
+                                <option key={effort.id} value={effort.id}>
+                                    {effort.label}
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                    <Field label="Permission">
+                        {/* 选项只来自下面这几个，值一定是 PermissionMode */}
+                        <select value={permissionMode} onChange={(event) => setPermissionMode(event.target.value as PermissionMode)} className={FIELD}>
+                            {PERMISSION_MODES.map((item) => (
+                                <option key={item.mode} value={item.mode}>
+                                    {item.label}
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                </div>
+            </fieldset>
 
             <div role="alert">
                 {permissionMode === 'full-access' && <p className="mt-2 text-[13px] text-bad">With full access, this bot runs any command and edits any file without asking you.</p>}

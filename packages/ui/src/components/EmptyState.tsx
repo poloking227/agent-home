@@ -14,7 +14,7 @@ type EmptyStateProps = {
 /** 没有内容可显示时，放在区域正中的标题、说明和按钮 */
 export function EmptyState({ icon, title, children, action, onAction }: EmptyStateProps) {
     return (
-        <div className="flex min-h-full flex-1 flex-col items-center justify-center gap-2 px-6 pt-10 pb-10 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 pt-10 pb-10 text-center">
             {icon}
             <h2 className="text-xl font-medium">{title}</h2>
             <div className="max-w-100 text-balance text-ink-2 [&_code]:whitespace-nowrap">{children}</div>

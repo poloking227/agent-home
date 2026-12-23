@@ -1,4 +1,4 @@
-import type { CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project } from '@agent-home/core'
+import type { AgentModel, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { createSession } from '../bridge'
 import {
@@ -20,7 +20,8 @@ import {
  * 所有会话的数据，以及对它们的操作。App 用它，自己只管项目和当前显示哪个画面。
  *
  * "草稿"是还没发过消息的会话：打开 bot 的页面时就在后台启动好，这样模型菜单有内容可选，
- * 发第一条消息也不用等。它不出现在侧栏里，发了消息才算正式的会话。每个项目的每个 bot 最多一个。
+ * 发第一条消息也不用等。它不出现在侧栏里，发了消息才算正式的会话。每个草稿背后都有一个占两三百 MB 内存的 agent，
+ * 所以离开 bot 的页面就要关掉（App 负责），同时最多只有一个。
  *
  * 下面的参数 id 都是界面自己的 id（SessionView.id），不是主进程给的 sessionId。
  * send、stop、retry 只收 id，自己去 latest 里找最新的会话：画面上那份可能慢一步，
@@ -28,6 +29,8 @@ import {
  */
 export function useSessions() {
     const [sessions, setSessions] = useState<SessionView[]>([])
+    /** agent 最近一次给出的模型列表，编辑 bot 时用。单独记下来：会话关掉以后还能用，不用等新的启动好 */
+    const [models, setModels] = useState<AgentModel[]>()
     /**
      * 和 state 一样的内容，但随时能读到最新的。启动会话要等几秒，等完以后函数里的 sessions 还是几秒前的旧数据。
      * 所以改数据一律用 update，不要直接用 setSessions，两份才不会不一致。
@@ -55,6 +58,7 @@ export function useSessions() {
             console.error('[sessions] createSession failed:', error)
             return { ok: false, error: 'The session could not be started.' }
         })
+        if (result.ok && result.modelSettings) setModels(result.modelSettings.models)
         if (!find(id)) {
             // 没人要这个会话了，不关掉的话 agent 进程会一直留着
             if (result.ok) void window.agentHome?.closeSession(result.sessionId)
@@ -142,12 +146,14 @@ export function useSessions() {
         if (!session.sessionId) return
         try {
             const settings = await change(session.sessionId)
-            if (settings) update((prev) => changeModelSettings(prev, session.id, settings))
+            if (!settings) return
+            setModels(settings.models)
+            update((prev) => changeModelSettings(prev, session.id, settings))
         } catch (error) {
             console.error('[sessions] switching model failed:', error)
             update((prev) => failSwitch(prev, session.id, 'model'))
         }
     }
 
-    return { sessions, openDraft, remove, send, stop, retry, answerPermission, switchPermissionMode, switchModel }
+    return { sessions, models, openDraft, remove, send, stop, retry, answerPermission, switchPermissionMode, switchModel }
 }

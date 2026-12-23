@@ -1,7 +1,7 @@
 import type { Bot, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { listBots } from './bridge'
-import { isDraft, isWaitingForUser } from './chat/chatState'
+import { isDraft, isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
 import { ChatView } from './components/ChatView'
@@ -24,8 +24,10 @@ export function App() {
     /** 当前项目的 bot，自带的 General 在最前 */
     const [bots, setBots] = useState<Bot[]>([])
     const [botId, setBotId] = useState('')
-    /** 最近一次要打开的项目。读 bot 要等一下，这期间用户可能又换了项目，靠它判断结果还要不要 */
-    const openingRef = useRef<string | null>(null)
+    /** 第几次打开项目。读 bot 要等一下，结果回来时号码变了，就说明不要了。不能只记项目的 id：来回点时同一个项目会读好几次 */
+    const openingRef = useRef(0)
+    /** 每个 bot 的页面和每个会话里没发出去的文字，键见 textKey。只在切换画面时读，不影响显示，所以不用 state。关掉 App 就没了 */
+    const unsentRef = useRef(new Map<string, string>())
     /** 打开的会话（SessionView.id）；null 表示停在 bot 自己的页面，那里用的是草稿会话 */
     const [openSessionId, setOpenSessionId] = useState<string | null>(null)
     const [dialog, setDialog] = useState<'new' | 'settings' | 'delete' | 'new-bot' | 'edit-bot' | 'delete-bot' | null>(null)
@@ -59,18 +61,30 @@ export function App() {
         }
     }
 
+    /** 放弃正在打开的项目，留在现在这个 */
+    function cancelOpening() {
+        openingRef.current += 1
+    }
+
+    /** 打开窗口。窗口操作的是现在这个项目和 bot，所以先放弃正在打开的，否则窗口开着时目标会变，可能删错 */
+    function openDialog(next: typeof dialog) {
+        cancelOpening()
+        setDialog(next)
+    }
+
     /** 进入某个项目：读出它的 bot，停在 General 的页面 */
     async function openProject(next: Project) {
-        openingRef.current = next.id
+        cancelOpening()
+        const opening = openingRef.current
         setLoadFailed(null)
         try {
             const loaded = await listBots(next.id)
-            if (openingRef.current !== next.id) return
+            if (openingRef.current !== opening) return
             setBots(loaded)
             if (loaded[0]) showBot(next, loaded[0].id)
         } catch (error) {
             console.error('[bots] loading failed:', error)
-            if (openingRef.current !== next.id) return
+            if (openingRef.current !== opening) return
             // 照样进入这个项目，这样还能打开它的设置，或者换到别的项目
             chat.remove(isDraft)
             setBots([])
@@ -81,8 +95,8 @@ export function App() {
 
     /** 进入某个项目里某个 bot 的页面 */
     function showBot(next: Project, nextBotId: string) {
-        // 别的项目的草稿不留着：每个草稿背后都是一个 agent 进程
-        chat.remove((item) => isDraft(item) && item.projectId !== next.id)
+        // 别的 bot 的草稿不留着：每个草稿背后都是一个 agent 进程
+        chat.remove((item) => isDraft(item) && !(item.projectId === next.id && item.botId === nextBotId))
         setProjectId(next.id)
         setBotId(nextBotId)
         setOpenSessionId(null)
@@ -100,7 +114,7 @@ export function App() {
         setProjects((prev) => (prev ?? []).map((item) => (item.id === changed.id ? changed : item)))
         // 草稿是用原来的文件夹启动的，文件夹变了就换一个新的；已经聊过的会话不受影响
         chat.remove((item) => isDraft(item) && item.projectId === changed.id && !sameFolders(item.folders, changed.folders))
-        if (bot) chat.openDraft(changed, bot.id)
+        if (bot && openSessionId === null) chat.openDraft(changed, bot.id)
     }
 
     function handleDeleted(deleted: Project) {
@@ -144,10 +158,11 @@ export function App() {
                             waiting={new Set(chat.sessions.filter(isWaitingForUser).map((item) => item.projectId))}
                             onSelect={(id) => {
                                 const next = projects.find((item) => item.id === id)
-                                if (next && id !== projectId) void openProject(next)
+                                if (id === projectId) cancelOpening()
+                                else if (next) void openProject(next)
                             }}
-                            onSettings={() => setDialog('settings')}
-                            onNew={() => setDialog('new')}
+                            onSettings={() => openDialog('settings')}
+                            onNew={() => openDialog('new')}
                         />
                     )
                 }
@@ -155,9 +170,14 @@ export function App() {
                 sessions={ownSessions}
                 botId={botId}
                 sessionId={openSessionId}
-                onNewBot={() => setDialog('new-bot')}
-                onOpenBot={(id) => project && showBot(project, id)}
+                onNewBot={() => openDialog('new-bot')}
+                onOpenBot={(id) => {
+                    cancelOpening()
+                    if (project) showBot(project, id)
+                }}
                 onOpenSession={(item) => {
+                    cancelOpening()
+                    chat.remove(isDraft)
                     setBotId(item.botId)
                     setOpenSessionId(item.id)
                 }}
@@ -168,7 +188,9 @@ export function App() {
                     key={session.id}
                     session={session}
                     bot={bot}
-                    onEditBot={() => setDialog('edit-bot')}
+                    onEditBot={() => openDialog('edit-bot')}
+                    initialText={unsentRef.current.get(textKey(session)) ?? ''}
+                    onTextChange={(text) => unsentRef.current.set(textKey(session), text)}
                     onSend={(text) => {
                         chat.send(session.id, text)
                         // 草稿发了第一条消息，就成了正式的会话，画面从 bot 的页面变成这个会话
@@ -195,7 +217,7 @@ export function App() {
                         </EmptyState>
                     )}
                     {projects?.length === 0 && (
-                        <EmptyState title="Create your first project" action="New project" onAction={() => setDialog('new')}>
+                        <EmptyState title="Create your first project" action="New project" onAction={() => openDialog('new')}>
                             A project keeps its folders and chats in one place. It can hold more than one folder.
                         </EmptyState>
                     )}
@@ -213,8 +235,7 @@ export function App() {
                 <BotDialog
                     projectId={project.id}
                     bot={dialog === 'edit-bot' ? bot : undefined}
-                    // 每个会话拿到的模型列表都一样，用最近启动的那个
-                    models={[...chat.sessions].reverse().find((item) => item.modelSettings)?.modelSettings?.models}
+                    models={chat.models}
                     onSaved={(saved) => handleBotSaved(project, saved)}
                     onDelete={dialog === 'edit-bot' ? () => setDialog('delete-bot') : undefined}
                     onClose={() => setDialog(null)}
@@ -232,4 +253,9 @@ export function App() {
 /** 逐个比较，顺序不同也算不同：第一个是主文件夹 */
 function sameFolders(a: string[], b: string[]): boolean {
     return a.length === b.length && a.every((folder, index) => folder === b[index])
+}
+
+/** 没发出去的文字按什么来记。草稿会换（改了 bot、离开又回来），所以 bot 的页面按 bot 记，不按会话记 */
+function textKey(session: SessionView): string {
+    return isDraft(session) ? `bot:${session.projectId}:${session.botId}` : `session:${session.id}`
 }
