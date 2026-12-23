@@ -1,4 +1,5 @@
 import type { SessionEvent } from './event.ts'
+import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 
 /**
@@ -6,8 +7,8 @@ import type { PermissionMode } from './permission.ts'
  * "Error invoking remote method ..." 前缀，界面拿到的文字没法直接给用户看。
  */
 export type CreateSessionResult =
-    /** 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式 */
-    | { ok: true; sessionId: string; permissionMode: PermissionMode }
+    /** 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式；agent 不支持选模型时没有 modelSettings */
+    | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings }
     /** 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found */
     | { ok: false; error: string }
 
@@ -49,6 +50,14 @@ export type AgentHomeApi = {
      * agent 确认后才返回；会话不存在或切换失败时抛出错误，模式保持不变。
      */
     setPermissionMode: (sessionId: string, mode: PermissionMode) => Promise<void>
+    /**
+     * 切换会话的模型，从下一轮开始生效。modelId 来自 ModelSettings.models。
+     * 返回切换后的整份设置，界面要整份替换：换模型会改变可选的推理强度。
+     * 会话不存在或 agent 不接受时抛出错误，设置保持不变。
+     */
+    setModel: (sessionId: string, modelId: string) => Promise<ModelSettings>
+    /** 切换推理强度，规则和 setModel 相同。effortId 来自 ModelSettings.efforts */
+    setEffort: (sessionId: string, effortId: string) => Promise<ModelSettings>
     /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */
     cancelTurn: (sessionId: string) => Promise<void>
     /** 关闭会话，结束背后的 agent 进程。之后这个 sessionId 不能再用。会话不存在时忽略 */

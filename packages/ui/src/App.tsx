@@ -1,7 +1,7 @@
-import type { PermissionMode, PermissionOption } from '@agent-home/core'
+import type { ModelSettings, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useState } from 'react'
 import { createSession, folderName, pickFolder } from './bridge'
-import { addUserMessage, applyEvent, changePermissionMode, choosePermission, failPermissionModeChange, finishStarting, startingSession, type SessionView } from './chat/chatState'
+import { addUserMessage, applyEvent, changeModelSettings, changePermissionMode, choosePermission, failSwitch, finishStarting, startingSession, type SessionView } from './chat/chatState'
 import { ChatView } from './components/ChatView'
 import { Sidebar } from './components/Sidebar'
 
@@ -57,7 +57,20 @@ export function App() {
             setSessions((prev) => changePermissionMode(prev, id, mode))
         } catch (error) {
             console.error('[App] setPermissionMode failed:', error)
-            setSessions((prev) => failPermissionModeChange(prev, id))
+            setSessions((prev) => failSwitch(prev, id, 'permissionMode'))
+        }
+    }
+
+    // 模型和推理强度的切换只差调用哪个方法，共用这一段；同样等确认成功才更新界面
+    async function switchModel(change: (sessionId: string) => Promise<ModelSettings> | undefined) {
+        if (!selected?.sessionId) return
+        const { id, sessionId } = selected
+        try {
+            const settings = await change(sessionId)
+            if (settings) setSessions((prev) => changeModelSettings(prev, id, settings))
+        } catch (error) {
+            console.error('[App] switching model failed:', error)
+            setSessions((prev) => failSwitch(prev, id, 'model'))
         }
     }
 
@@ -84,6 +97,8 @@ export function App() {
                     onStop={handleStop}
                     onChoosePermission={handleChoosePermission}
                     onChangePermissionMode={handleChangePermissionMode}
+                    onChangeModel={(modelId) => void switchModel((sessionId) => window.agentHome?.setModel(sessionId, modelId))}
+                    onChangeEffort={(effortId) => void switchModel((sessionId) => window.agentHome?.setEffort(sessionId, effortId))}
                 />
             ) : (
                 <main className="flex flex-1 items-center justify-center bg-content text-black/45 dark:text-white/45">Click + at the top left to start a session</main>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentEvent, CreateSessionResult, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, ModelSettings, SessionEvent } from '@agent-home/core'
 import { AgentSession, DEFAULT_PERMISSION_MODE, isPermissionMode } from '@agent-home/core/node'
 
 /**
@@ -57,7 +57,7 @@ export function registerSessionHandlers(): void {
         try {
             const session = await AgentSession.start(cwd, send, starting.signal)
             sessions.set(sessionId, { session, owner })
-            return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE }
+            return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE, modelSettings: session.modelSettings }
         } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) }
         } finally {
@@ -66,10 +66,7 @@ export function registerSessionHandlers(): void {
     })
 
     ipcMain.handle('agent-home:send-prompt', (event, sessionId: unknown, text: unknown) => {
-        const session = findSession(event, sessionId)
-        if (!session) {
-            throw new Error(`Session not found: ${String(sessionId)}`)
-        }
+        const session = requireSession(event, sessionId)
         if (typeof text !== 'string') {
             throw new Error('Invalid message text')
         }
@@ -86,14 +83,28 @@ export function registerSessionHandlers(): void {
     })
 
     ipcMain.handle('agent-home:set-permission-mode', async (event, sessionId: unknown, mode: unknown) => {
-        const session = findSession(event, sessionId)
-        if (!session) {
-            throw new Error(`Session not found: ${String(sessionId)}`)
-        }
+        const session = requireSession(event, sessionId)
         if (!isPermissionMode(mode)) {
             throw new Error(`Invalid permission mode: ${String(mode)}`)
         }
         await session.setPermissionMode(mode)
+    })
+
+    // 只检查类型：有哪些模型只有 agent 知道，不认识的值它会拒绝
+    ipcMain.handle('agent-home:set-model', async (event, sessionId: unknown, modelId: unknown): Promise<ModelSettings> => {
+        const session = requireSession(event, sessionId)
+        if (typeof modelId !== 'string') {
+            throw new Error('Invalid model')
+        }
+        return session.setModel(modelId)
+    })
+
+    ipcMain.handle('agent-home:set-effort', async (event, sessionId: unknown, effortId: unknown): Promise<ModelSettings> => {
+        const session = requireSession(event, sessionId)
+        if (typeof effortId !== 'string') {
+            throw new Error('Invalid reasoning effort')
+        }
+        return session.setEffort(effortId)
     })
 
     ipcMain.handle('agent-home:cancel-turn', (event, sessionId: unknown) => {
@@ -126,6 +137,13 @@ function findSession(event: IpcMainInvokeEvent, sessionId: unknown): AgentSessio
     const open = sessions.get(sessionId)
     if (!open || open.owner !== event.sender) return undefined
     return open.session
+}
+
+/** 和 findSession 相同，但找不到时抛出错误。用于"没做成必须让网页知道"的操作 */
+function requireSession(event: IpcMainInvokeEvent, sessionId: unknown): AgentSession {
+    const session = findSession(event, sessionId)
+    if (!session) throw new Error(`Session not found: ${String(sessionId)}`)
+    return session
 }
 
 function closeSession(sessionId: string): void {
