@@ -1,17 +1,22 @@
+import type { PermissionMode } from '@agent-home/core'
 import { useState, type KeyboardEvent } from 'react'
 import { ArrowUpIcon, StopIcon } from './icons'
+import { PermissionModeMenu } from './PermissionModeMenu'
 
 type ComposerProps = {
     agentName: string
     running: boolean
     /** 会话还不能用（正在启动或启动失败），此时不能输入 */
     disabled: boolean
+    /** 会话还没启动好时没有值，此时不显示权限模式按钮 */
+    permissionMode?: PermissionMode
     onSend: (text: string) => void
     onStop: () => void
+    onChangePermissionMode: (mode: PermissionMode) => void
 }
 
 /** 底部悬浮的玻璃输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
-export function Composer({ agentName, running, disabled, onSend, onStop }: ComposerProps) {
+export function Composer({ agentName, running, disabled, permissionMode, onSend, onStop, onChangePermissionMode }: ComposerProps) {
     const [text, setText] = useState('')
     const canSend = text.trim() !== '' && !running && !disabled
 
@@ -42,6 +47,7 @@ export function Composer({ agentName, running, disabled, onSend, onStop }: Compo
                     placeholder={`给 ${agentName} 发消息`}
                     className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-1 leading-5 outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
                 />
+                {permissionMode && <PermissionModeMenu mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
                 {running ? (
                     <button type="button" onClick={onStop} title="停止" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
                         <StopIcon />

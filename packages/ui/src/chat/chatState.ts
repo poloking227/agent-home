@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, PermissionOption, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, PermissionMode, PermissionOption, SessionEvent } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -31,6 +31,8 @@ export type SessionView = {
     status: 'starting' | 'ready' | 'failed'
     /** 启动失败的原因，可以直接显示给用户；只在 status 为 failed 时有值 */
     error?: string
+    /** 当前的权限模式，启动成功以后才有。只在主进程确认切换成功后才更新，保证显示的就是实际的 */
+    permissionMode?: PermissionMode
     /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
     title: string
     agentName: string
@@ -121,12 +123,19 @@ export function startingSession(title: string, cwd: string): SessionView {
     return { id: makeId('session'), status: 'starting', title, agentName: 'Codex', cwd, running: false, items: [] }
 }
 
-/** 会话启动有结果了：成功就记下主进程给的 sessionId，失败就记下原因 */
+/** 会话启动有结果了：成功就记下主进程给的 sessionId 和权限模式，失败就记下原因 */
 export function finishStarting(sessions: SessionView[], id: string, result: CreateSessionResult): SessionView[] {
     return sessions.map((session) => {
         if (session.id !== id) return session
-        return result.ok ? { ...session, status: 'ready', sessionId: result.sessionId } : { ...session, status: 'failed', error: result.error }
+        return result.ok
+            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode }
+            : { ...session, status: 'failed', error: result.error }
     })
+}
+
+/** 权限模式已经切换成功，更新显示。id 是界面自己的 id */
+export function changePermissionMode(sessions: SessionView[], id: string, mode: PermissionMode): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode } : session))
 }
 
 /** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */

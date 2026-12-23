@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { AgentEvent, CreateSessionResult, SessionEvent } from '@agent-home/core'
-import { AgentSession } from '@agent-home/core/node'
+import { AgentSession, DEFAULT_PERMISSION_MODE, isPermissionMode } from '@agent-home/core/node'
 
 /**
  * 主进程里的会话管理：把 core 的 AgentSession 接到 IPC 上。
@@ -57,7 +57,7 @@ export function registerSessionHandlers(): void {
         }
         sessions.set(sessionId, { session, owner })
         closeSessionsWhenDestroyed(owner)
-        return { ok: true, sessionId }
+        return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE }
     })
 
     ipcMain.handle('agent-home:send-prompt', (event, sessionId: unknown, text: unknown) => {
@@ -78,6 +78,17 @@ export function registerSessionHandlers(): void {
     ipcMain.handle('agent-home:respond-permission', (event, sessionId: unknown, requestId: unknown, optionId: unknown) => {
         if (typeof requestId !== 'string' || typeof optionId !== 'string') return
         findSession(event, sessionId)?.respondPermission(requestId, optionId)
+    })
+
+    ipcMain.handle('agent-home:set-permission-mode', async (event, sessionId: unknown, mode: unknown) => {
+        const session = findSession(event, sessionId)
+        if (!session) {
+            throw new Error(`会话不存在：${String(sessionId)}`)
+        }
+        if (!isPermissionMode(mode)) {
+            throw new Error(`权限模式无效：${String(mode)}`)
+        }
+        await session.setPermissionMode(mode)
     })
 
     ipcMain.handle('agent-home:cancel-turn', (event, sessionId: unknown) => {

@@ -1,19 +1,35 @@
 /**
- * 找到启动 Codex 会话需要的两样东西：
+ * 和 Codex 有关、换成别的 agent 就不适用的东西。
+ *
+ * 启动会话需要的两样东西：
  * - 用户自己安装的 codex 命令（真正干活的程序）
  * - 项目依赖里 codex-acp 的入口文件（把 codex 包装成 ACP 协议的 Node 程序）
  *
  * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
  * 由 session.ts 在启动会话时调用。
+ *
+ * 另外还有权限模式的翻译表 CODEX_MODE_IDS。
  */
 import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import type { PermissionMode } from './permission.ts'
 
 const execFileAsync = promisify(execFile)
 const isWin = process.platform === 'win32'
+
+/**
+ * 我们的权限模式对应 codex-acp 的哪个 mode（切换时发给它的 modeId）。
+ * codex-acp 还有一个 'read-only'：改每个文件都要问用户，太打扰，没有提供。
+ * 注意 codex-acp 自己的默认值是 'agent'，不是 'workspace-write'，所以会话启动后要主动切换一次。
+ */
+export const CODEX_MODE_IDS: Record<PermissionMode, string> = {
+    ask: 'workspace-write',
+    auto: 'agent',
+    'full-access': 'agent-full-access',
+}
 
 /**
  * 返回 codex 命令的完整路径，找不到时返回 undefined。

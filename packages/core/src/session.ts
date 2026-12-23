@@ -13,8 +13,9 @@ import {
     type RequestPermissionRequest,
     type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk'
-import { codexAcpEntry, findCodex } from './codex.ts'
+import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
+import { DEFAULT_PERMISSION_MODE, type PermissionMode } from './permission.ts'
 import { toAgentEvent, toTurnEnd } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
@@ -78,7 +79,7 @@ export class AgentSession {
     }
 
     /**
-     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话。
+     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话 → 设置权限模式。
      * 任何一步失败都会关掉已经启动的进程，然后抛出错误，错误信息可以直接给用户看。
      *
      * @param cwd agent 的工作目录，agent 在这里读写文件
@@ -132,6 +133,11 @@ export class AgentSession {
             })
             const session = await connection.agent.buildSession(cwd).start()
             instance = new AgentSession(child, connection, session, onEvent)
+            // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
+            // 失败时必须算启动失败：继续下去的话，界面写着"由我审批"，实际却没有人来问用户
+            await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
+                throw new Error('设置权限模式失败，会话没有启动。可能是 codex-acp 的版本不兼容。', { cause: error })
+            })
             return instance
         } catch (error) {
             connection.close()
@@ -226,6 +232,14 @@ export class AgentSession {
             request.resolve(CANCELLED)
         }
         this.pendingPermissions.clear()
+    }
+
+    /**
+     * 切换权限模式，agent 确认后才返回；agent 不接受时抛出错误，模式保持不变。
+     * 从下一轮开始生效：正在进行的这一轮仍按原来的模式走完，想马上拦住它只能 cancel()。
+     */
+    async setPermissionMode(mode: PermissionMode): Promise<void> {
+        await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.session.sessionId, modeId: CODEX_MODE_IDS[mode] })
     }
 
     /**

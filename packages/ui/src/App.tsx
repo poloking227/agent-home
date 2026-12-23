@@ -1,7 +1,7 @@
-import type { PermissionOption } from '@agent-home/core'
+import type { PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useState } from 'react'
 import { createSession, folderName, pickFolder } from './bridge'
-import { addUserMessage, applyEvent, choosePermission, finishStarting, startingSession, type SessionView } from './chat/chatState'
+import { addUserMessage, applyEvent, changePermissionMode, choosePermission, finishStarting, startingSession, type SessionView } from './chat/chatState'
 import { ChatView } from './components/ChatView'
 import { Sidebar } from './components/Sidebar'
 
@@ -48,6 +48,18 @@ export function App() {
         void window.agentHome?.respondPermission(sessionId, requestId, option.id)
     }
 
+    // 等主进程确认切换成功才更新界面。失败时按钮仍显示原来的模式，不会让用户误以为已经换了
+    async function handleChangePermissionMode(mode: PermissionMode) {
+        if (!selected?.sessionId) return
+        const { id, sessionId } = selected
+        try {
+            await window.agentHome?.setPermissionMode(sessionId, mode)
+            setSessions((prev) => changePermissionMode(prev, id, mode))
+        } catch (error) {
+            console.error('[App] setPermissionMode failed:', error)
+        }
+    }
+
     // 先让用户选工作目录；点了取消就什么都不做。
     // 选好后会话立刻出现在列表里，不等 agent 启动完（要几秒），否则用户会以为没点上
     async function handleNewSession() {
@@ -64,7 +76,14 @@ export function App() {
         <div className="flex h-full text-[13px] text-neutral-900 antialiased select-none dark:text-neutral-100">
             <Sidebar sessions={sessions} selectedId={selectedId} onSelect={setSelectedId} onNewSession={handleNewSession} />
             {selected ? (
-                <ChatView key={selected.id} session={selected} onSend={handleSend} onStop={handleStop} onChoosePermission={handleChoosePermission} />
+                <ChatView
+                    key={selected.id}
+                    session={selected}
+                    onSend={handleSend}
+                    onStop={handleStop}
+                    onChoosePermission={handleChoosePermission}
+                    onChangePermissionMode={handleChangePermissionMode}
+                />
             ) : (
                 <main className="flex flex-1 items-center justify-center bg-content text-black/45 dark:text-white/45">点左上角的 + 新建一个会话</main>
             )}

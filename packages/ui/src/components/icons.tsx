@@ -90,3 +90,12 @@ export function ChevronRightIcon(props: IconProps) {
         </Svg>
     )
 }
+
+/** 对勾，用来标出菜单里当前选中的一项 */
+export function CheckIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="m3 8.5 3.2 3.2L13 5" />
+        </Svg>
+    )
+}

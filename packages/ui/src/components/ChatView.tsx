@@ -1,4 +1,4 @@
-import type { PermissionOption } from '@agent-home/core'
+import type { PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useRef } from 'react'
 import type { ChatItem, SessionView } from '../chat/chatState'
 import { Composer } from './Composer'
@@ -12,10 +12,11 @@ type ChatViewProps = {
     onSend: (text: string) => void
     onStop: () => void
     onChoosePermission: (requestId: string, option: PermissionOption) => void
+    onChangePermissionMode: (mode: PermissionMode) => void
 }
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, onSend, onStop, onChoosePermission }: ChatViewProps) {
+export function ChatView({ session, onSend, onStop, onChoosePermission, onChangePermissionMode }: ChatViewProps) {
     const bottomRef = useRef<HTMLDivElement>(null)
 
     // 聊天记录一变（新消息、新片段），就滚到最底部
@@ -55,7 +56,15 @@ export function ChatView({ session, onSend, onStop, onChoosePermission }: ChatVi
                 )}
             </div>
 
-            <Composer agentName={session.agentName} running={session.running} disabled={session.status !== 'ready'} onSend={onSend} onStop={onStop} />
+            <Composer
+                agentName={session.agentName}
+                running={session.running}
+                disabled={session.status !== 'ready'}
+                permissionMode={session.permissionMode}
+                onSend={onSend}
+                onStop={onStop}
+                onChangePermissionMode={onChangePermissionMode}
+            />
         </main>
     )
 }

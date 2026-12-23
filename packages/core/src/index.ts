@@ -6,4 +6,6 @@ export const CORE_VERSION = '0.1.0'
 
 export type { PermissionOption, AgentEvent, SessionEvent } from './event'
 
+export type { PermissionMode } from './permission'
+
 export type { AgentHomeApi, CreateSessionResult } from './api'
