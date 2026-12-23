@@ -134,6 +134,7 @@ test('saving leaves no temporary files behind', async (t) => {
     const { projects, app, dataDir } = workspace
     const id = await createProject(workspace)
     await Promise.all(['a', 'b', 'c'].map((name) => projects.save({ id, name, folders: [app] })))
-    assert.equal((await projects.get(id))?.name, 'c')
+    // 不检查最后留下的是哪个名字：save 先检查文件夹再排队，同时发起时谁先写入不一定
+    assert.ok(await projects.get(id))
     assert.deepEqual(await readdir(path.join(dataDir, 'projects', id)), ['project.json'])
 })
