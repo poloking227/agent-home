@@ -1,17 +1,17 @@
 packages:
   - packages/*
 
-# Flat node_modules: electron-builder resolves dependencies more reliably this way.
+# 把依赖平铺在根目录的 node_modules 里，electron-builder 这样查找依赖更可靠。
 nodeLinker: hoisted
 
-# Dependencies allowed to run install scripts (electron downloads its binary).
+# 允许运行安装脚本的依赖（electron 靠它下载程序本体）。
 allowBuilds:
   electron: true
   electron-winstaller: false
   esbuild: true
 
-# codex-acp bundles a ~380MB Codex binary as optional dependencies. Agent Home uses the
-# Codex already installed on the user's machine (via CODEX_PATH), so skip downloading it.
+# codex-acp 的可选依赖里带了一份约 380MB 的 Codex 程序。Agent Home 用的是用户自己
+# 安装的 Codex（通过 CODEX_PATH 指定），所以不下载它。
 ignoredOptionalDependencies:
   - "@openai/codex-*"
 

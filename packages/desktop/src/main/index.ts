@@ -10,7 +10,7 @@ function createWindow(): void {
         minHeight: 500,
         show: false,
         backgroundColor: '#0a0a0a',
-        // macOS: hide the title bar but keep the traffic lights.
+        // macOS 上隐藏标题栏，保留左上角的红绿灯按钮
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         webPreferences: {
             preload: join(__dirname, '../preload/index.js'),
@@ -21,7 +21,7 @@ function createWindow(): void {
 
     win.once('ready-to-show', () => win.show())
 
-    // Open external links in the system browser instead of inside the app.
+    // 外部链接用系统浏览器打开，不在 App 里打开
     win.webContents.setWindowOpenHandler(({ url }) => {
         void shell.openExternal(url)
         return { action: 'deny' }
@@ -53,7 +53,7 @@ app.whenReady().then(() => {
         const win = BrowserWindow.fromWebContents(event.sender)
         // 正常使用时不会找不到窗口，真出现了说明程序有问题，报错让网页那边的 await 抛出
         if (!win) {
-            throw new Error('Cannot find the window that sent the IPC message.')
+            throw new Error('找不到发出请求的窗口')
         }
         const { canceled, filePaths } = await dialog.showOpenDialog(win, {
             properties: ['openDirectory', 'createDirectory'],

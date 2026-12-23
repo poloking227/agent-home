@@ -2,8 +2,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'electron-vite'
 
-// All workspace packages and npm deps are devDependencies, so they get bundled
-// and the packaged app ships without node_modules.
+// workspace 里的包和 npm 依赖都放在 devDependencies，会被打包进产物，
+// 所以安装包里不带 node_modules。
 export default defineConfig({
     main: {},
     preload: {},

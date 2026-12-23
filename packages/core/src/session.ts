@@ -183,7 +183,7 @@ export class AgentSession {
             if (this.closed) {
                 this.onEvent({ type: 'turn_end', reason: 'cancelled' })
             } else {
-                console.error('[agent-session] prompt failed:', error, this.stderr)
+                console.error('[agent-session] 这一轮对话出错：', error, this.stderr)
                 this.onEvent({ type: 'turn_end', reason: 'error' })
             }
         } finally {

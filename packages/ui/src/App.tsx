@@ -30,7 +30,7 @@ export function App() {
         setSessions((prev) => addUserMessage(prev, id, text))
         window.agentHome?.sendPrompt(sessionId, text).catch((error: unknown) => {
             // 消息没发出去，主进程就不会发 turn_end，要自己补一个，否则界面会一直显示"正在处理"
-            console.error('[App] sendPrompt failed:', error)
+            console.error('[App] 发送消息失败：', error)
             setSessions((prev) => applyEvent(prev, { sessionId, event: { type: 'turn_end', reason: 'error' } }))
         })
     }
@@ -56,7 +56,7 @@ export function App() {
             await window.agentHome?.setPermissionMode(sessionId, mode)
             setSessions((prev) => changePermissionMode(prev, id, mode))
         } catch (error) {
-            console.error('[App] setPermissionMode failed:', error)
+            console.error('[App] 切换权限模式失败：', error)
         }
     }
 

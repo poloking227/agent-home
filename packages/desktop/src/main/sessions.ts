@@ -71,7 +71,7 @@ export function registerSessionHandlers(): void {
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
         session.prompt(text).catch((error: unknown) => {
-            console.error('[sessions] sendPrompt failed:', error)
+            console.error('[sessions] 发送消息失败：', error)
         })
     })
 

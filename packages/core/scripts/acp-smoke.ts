@@ -60,7 +60,7 @@ const { values, positionals } = parseArgs({
 const cwd = path.resolve(values.cwd ?? process.cwd())
 const permissionMode = values.permission
 if (permissionMode !== 'ask' && permissionMode !== 'allow' && permissionMode !== 'deny') {
-    throw new Error(`--permission must be ask, allow or deny, got: ${permissionMode}`)
+    throw new Error(`--permission 只能是 ask、allow 或 deny，收到的是：${permissionMode}`)
 }
 const promptText = positionals.join(' ') || DEFAULT_PROMPT
 const logFile = values.log ? path.resolve(values.log) : undefined
@@ -173,14 +173,14 @@ const acpEntry = path.join(path.dirname(acpPackageJsonPath), acpPackage.bin['cod
 // codex-acp 在自己的 dependencies 里写明了适配的 Codex 版本范围，拿来和用户装的版本对比
 const codexVersion = await readCodexVersion(codexPath)
 const supportedRange = acpPackage.dependencies['@openai/codex'] ?? ''
-info(`codex: ${codexPath} (${codexVersion ?? 'unknown version'})`)
+info(`codex: ${codexPath} (${codexVersion ?? '版本未知'})`)
 if (codexVersion && supportedRange && !satisfiesCaret(codexVersion, supportedRange)) {
-    info(`warning: codex-acp ${acpPackage.version} is built for Codex ${supportedRange}; continuing anyway`)
+    info(`注意：codex-acp ${acpPackage.version} 适配的 Codex 版本是 ${supportedRange}，仍然继续运行`)
 }
 
 // --- 第 2 部分：启动 codex-acp 进程，建立通信 ---------------------------------
 
-info(`starting codex-acp ${acpPackage.version} (cwd: ${cwd})`)
+info(`启动 codex-acp ${acpPackage.version}（工作目录：${cwd}）`)
 // codex-acp 是个 Node 程序，就用当前正在运行的 Node（process.execPath）来启动它。
 // App 里（src/session.ts）也是这样做，但那时 process.execPath 是 Electron 本身，还要加上 ELECTRON_RUN_AS_NODE=1，
 // 它才会像普通的 node 一样运行脚本。这样用户不需要另外装 Node，也不需要联网下载。
@@ -200,7 +200,7 @@ child.stderr.on('data', (chunk: Buffer) => {
 })
 child.on('exit', (code, signal) => {
     if (code !== 0 && code !== null) {
-        process.stderr.write(`\n[m0] agent exited with code ${code} ${signal ?? ''}\n${agentStderr}`)
+        process.stderr.write(`\n[m0] codex-acp 意外退出，退出码 ${code} ${signal ?? ''}\n${agentStderr}`)
     }
 })
 
@@ -303,15 +303,15 @@ try {
             clientInfo: { name: 'agent-home', version: '0.1.0' },
         })
         log('initialize', init)
-        info(`connected: ${init.agentInfo?.name ?? 'unknown'} ${init.agentInfo?.version ?? ''} (protocol v${init.protocolVersion})`)
-        info(`auth methods: ${init.authMethods?.map((m) => m.id).join(', ') || 'none'}`)
+        info(`已连接：${init.agentInfo?.name ?? '未知 agent'} ${init.agentInfo?.version ?? ''}（协议 v${init.protocolVersion}）`)
+        info(`登录方式：${init.authMethods?.map((m) => m.id).join(', ') || '无'}`)
 
         // 新建一个会话（相当于开一个新对话），cwd 是 agent 的工作目录
         const session = await ctx.buildSession(cwd).start()
         log('session_new', session.newSessionResponse)
-        info(`session: ${session.sessionId}`)
+        info(`会话 id：${session.sessionId}`)
         if (session.modes) {
-            info(`modes: ${session.modes.availableModes.map((m) => m.id).join(', ')} (current: ${session.modes.currentModeId})`)
+            info(`权限模式：${session.modes.availableModes.map((m) => m.id).join(', ')}（当前：${session.modes.currentModeId}）`)
         }
 
         process.stdout.write(`\n${bold('你:')} ${promptText}\n\n`)
@@ -324,7 +324,7 @@ try {
             const message = await session.nextUpdate()
             if (message.kind === 'stop') {
                 log('stop', message.response)
-                process.stdout.write(`\n\n${dim(`[m0] turn finished: ${message.stopReason}`)}\n`)
+                process.stdout.write(`\n\n${dim(`[m0] 这一轮结束：${message.stopReason}`)}\n`)
                 break
             }
             render(message.update)
@@ -337,7 +337,7 @@ try {
     if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
         process.stderr.write('\n[m0] Codex 需要登录：请先在终端运行 `codex login`，再重试。\n')
     } else {
-        process.stderr.write(`\n[m0] failed: ${error instanceof Error ? error.stack : String(error)}\n${agentStderr}`)
+        process.stderr.write(`\n[m0] 出错：${error instanceof Error ? error.stack : String(error)}\n${agentStderr}`)
     }
     process.exitCode = 1
 } finally {
@@ -345,6 +345,6 @@ try {
     child.kill()
 }
 
-info(`elapsed: ${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
-info(`updates: ${[...counts].map(([k, n]) => `${k}=${n}`).join(', ') || 'none'}`)
-if (logFile) info(`raw log: ${logFile}`)
+info(`用时：${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
+info(`收到的消息：${[...counts].map(([k, n]) => `${k}=${n}`).join(', ') || '无'}`)
+if (logFile) info(`完整记录：${logFile}`)

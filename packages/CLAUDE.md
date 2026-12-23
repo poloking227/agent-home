@@ -66,6 +66,7 @@ pnpm --filter @agent-home/desktop add -D <包名>
 - 开启了 `strict` 和 `noUncheckedIndexedAccess`：数组下标和 Record 取值的类型都可能是 `undefined`，要显式处理。
 - 开启了 `verbatimModuleSyntax`：只用作类型的导入必须写成 `import type`。
 - 开启了 `noUnusedLocals` / `noUnusedParameters`：不留未使用的变量和参数。
+- 注释、日志、报错文字统一用中文，界面文案也是。标识符、日志前缀（如 `[sessions]`）、专有名词和协议里的取值（如 `end_turn`）保留英文。
 - core 和 ui 直接以源码（`src/index.ts`）被引用，不单独编译，所以不需要写 build 脚本。
 
 ## 跨平台（macOS + Windows）
@@ -80,7 +81,6 @@ pnpm --filter @agent-home/desktop add -D <包名>
 
 - 样式用 Tailwind CSS v4，入口是 [ui/src/styles.css](ui/src/styles.css)。ui 包在渲染进程根目录之外，所以靠 `@source` 指令扫描类名，新增目录不用额外配置。
 - macOS 隐藏了标题栏：窗口顶部需要保留拖拽区（`[-webkit-app-region:drag]`），可点击的元素不要放在拖拽区里。
-- 界面文案目前用中文。
 
 ## 改完后验证
 
