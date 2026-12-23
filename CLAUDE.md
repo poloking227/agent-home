@@ -26,6 +26,10 @@ pnpm typecheck
 ```
 
 ```bash
+pnpm test
+```
+
+```bash
 pnpm build
 ```
 
@@ -75,7 +79,7 @@ pnpm build
 
 ### 验证与汇报
 
-- **说"完成"之前先验证**：至少跑通 `pnpm typecheck` 和 `pnpm build`；涉及界面的改动，用 `pnpm dev` 实际看一下。
+- **说"完成"之前先验证**：至少跑通 `pnpm typecheck`、`pnpm test` 和 `pnpm build`；涉及界面的改动，用 `pnpm dev` 实际看一下。
 - **如实汇报**：说清楚改了什么、为什么改、验证了什么、**没验证什么**。测试或构建失败就贴出报错，不要说"应该没问题"。
 - **说明遗留问题**：没做完的部分、已知的限制、需要人后续处理的事，都要明确列出来。
 

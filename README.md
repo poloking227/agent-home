@@ -15,13 +15,14 @@ packages/
 
 ## 开发
 
-需要 Node 22+。第一次使用先启用 corepack（会按 package.json 里固定的版本提供 pnpm）：
+需要 Node 22.18+。第一次使用先启用 corepack（会按 package.json 里固定的版本提供 pnpm）：
 
 ```bash
 corepack enable
 pnpm install
 pnpm dev          # 开发模式，热更新
 pnpm typecheck    # 类型检查
+pnpm test         # 运行测试
 pnpm build        # 构建到 packages/desktop/out
 pnpm dist:mac     # 打包 macOS（.dmg）
 pnpm dist:win     # 打包 Windows（.exe 安装包）

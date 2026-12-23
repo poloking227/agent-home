@@ -83,10 +83,24 @@ pnpm --filter @agent-home/desktop add -D <包名>
 - 样式用 Tailwind CSS v4，入口是 [ui/src/styles.css](ui/src/styles.css)。ui 包在渲染进程根目录之外，所以靠 `@source` 指令扫描类名，新增目录不用额外配置。
 - macOS 隐藏了标题栏：窗口顶部需要保留拖拽区（`[-webkit-app-region:drag]`），可点击的元素不要放在拖拽区里。
 
+## 测试
+
+用 Node 自带的 `node:test`，放在各子包的 `test/` 目录里，文件名是 `*.test.ts`。每个 PR 都会在 [CI](../.github/workflows/ci.yml) 里跑一遍，Windows 上也跑。
+
+- **改 core 或 [chatState.ts](ui/src/chat/chatState.ts) 的逻辑时，带上测试**；修 bug 时，先写一个能重现它的测试。React 组件和 agent 进程目前没有测试，要用 `pnpm dev` 看。
+- 读写文件的测试用 [helpers.ts](core/test/helpers.ts) 里的 `createWorkspace`，它给每个测试单独的临时目录。不要碰用户的 `~/.agent-home`，也不要启动真实的 agent。
+- 路径用 `path.join`、`path.resolve` 拼，不要写死 `/`，否则在 Windows 上会失败。
+- Node 直接运行 TypeScript 源码，所以被测试的文件里，除了 `import type`，引入别的文件都要写 `.ts` 后缀；也不能用 `enum`、构造函数参数属性这类要编译才能运行的语法。
+- IPC 频道名在 `ipcMain.handle` 和 `ipcRenderer.invoke` 里直接写成字符串，[测试](desktop/test/ipcChannels.test.mts)靠它核对两边是否一致。它只核对名字，参数和返回值的类型仍要自己对。
+
 ## 改完后验证
 
 ```bash
 pnpm typecheck
+```
+
+```bash
+pnpm test
 ```
 
 ```bash
