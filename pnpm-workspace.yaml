@@ -4,7 +4,8 @@ packages:
 # 把依赖平铺在根目录的 node_modules 里，electron-builder 这样查找依赖更可靠。
 nodeLinker: hoisted
 
-# 允许运行安装脚本的依赖（electron 靠它下载程序本体）。
+# 允许运行安装脚本的依赖。
+# electron 45 没有安装脚本了，程序本体要用 pnpm exec install-electron 下载，见 README。
 allowBuilds:
   electron: true
   electron-winstaller: false
