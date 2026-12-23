@@ -10,10 +10,11 @@ on:
 permissions:
   contents: read
 
-# 同一个 PR 推了新的提交时，取消还在跑的旧检查
+# 同一个 PR 推了新的提交时，取消还在跑的旧检查。
+# 合并到 main 的每次各算一组（run_id 不重复），否则连续合并时，排队中的那次会被后来的顶掉，没有检查到
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   # 检查时不会启动 App，不用下载 Electron 程序本体
