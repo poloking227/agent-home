@@ -22,7 +22,7 @@ export function ThoughtBlock({ item, thinking }: ThoughtBlockProps) {
         <div className="text-xs text-black/45 dark:text-white/45">
             <button type="button" onClick={() => setUserOpen(!open)} className="flex items-center gap-1 hover:text-black/70 dark:hover:text-white/70">
                 <ChevronRightIcon className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`} />
-                {thinking ? '正在思考…' : '思考过程'}
+                {thinking ? 'Thinking…' : 'Thoughts'}
             </button>
             {open && <div className="mt-1.5 ml-1.5 border-l border-black/10 pl-3 leading-relaxed whitespace-pre-wrap select-text dark:border-white/10">{item.text}</div>}
         </div>

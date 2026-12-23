@@ -8,7 +8,7 @@ import type { PermissionMode } from './permission.ts'
 export type CreateSessionResult =
     /** 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式 */
     | { ok: true; sessionId: string; permissionMode: PermissionMode }
-    /** 启动失败，error 是可以直接显示给用户的说明，比如"没有找到 Codex CLI" */
+    /** 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found */
     | { ok: false; error: string }
 
 /**

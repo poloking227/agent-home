@@ -92,12 +92,12 @@ export class AgentSession {
             () => false,
         )
         if (!isDirectory) {
-            throw new Error(`工作目录不存在：${cwd}`)
+            throw new Error(`Folder does not exist: ${cwd}`)
         }
 
         const codexPath = await findCodex()
         if (!codexPath) {
-            throw new Error('没有找到 Codex CLI。请先安装（例如 `brew install codex` 或 `npm install -g @openai/codex`）。')
+            throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
         }
 
         // codex-acp 是个 Node 程序，用当前正在运行的程序（process.execPath）来启动它，用户不需要另装 Node。
@@ -134,16 +134,16 @@ export class AgentSession {
             const session = await connection.agent.buildSession(cwd).start()
             instance = new AgentSession(child, connection, session, onEvent)
             // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
-            // 失败时必须算启动失败：继续下去的话，界面写着"由我审批"，实际却没有人来问用户
+            // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
-                throw new Error('设置权限模式失败，会话没有启动。可能是 codex-acp 的版本不兼容。', { cause: error })
+                throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
             })
             return instance
         } catch (error) {
             connection.close()
             child.kill()
             if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
-                throw new Error('Codex 需要登录：请先在终端运行 `codex login`，再重试。')
+                throw new Error('Codex needs you to sign in. Run `codex login` in a terminal, then try again.')
             }
             throw error
         }
@@ -162,7 +162,7 @@ export class AgentSession {
      */
     async prompt(text: string): Promise<void> {
         if (this.running) {
-            throw new Error('上一轮对话还没结束，不能发送新消息')
+            throw new Error('The previous turn is still running, cannot send a new message')
         }
         this.running = true
         try {
@@ -183,7 +183,7 @@ export class AgentSession {
             if (this.closed) {
                 this.onEvent({ type: 'turn_end', reason: 'cancelled' })
             } else {
-                console.error('[agent-session] 这一轮对话出错：', error, this.stderr)
+                console.error('[agent-session] turn failed:', error, this.stderr)
                 this.onEvent({ type: 'turn_end', reason: 'error' })
             }
         } finally {
@@ -203,7 +203,7 @@ export class AgentSession {
         if (!request) return
         if (!request.optionIds.includes(optionId)) {
             // agent 没给过这个选项，转给它结果不可预测；不回答，请求继续等着
-            console.warn(`[agent-session] 权限请求 ${requestId} 没有选项 ${optionId}，已忽略`)
+            console.warn(`[agent-session] permission request ${requestId} has no option ${optionId}, ignored`)
             return
         }
         this.pendingPermissions.delete(requestId)
@@ -222,7 +222,7 @@ export class AgentSession {
         return new Promise((resolve) => {
             // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
             this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
-            this.onEvent({ type: 'permission_request', requestId, title: params.toolCall.title ?? 'agent 请求执行一个操作', options })
+            this.onEvent({ type: 'permission_request', requestId, title: params.toolCall.title ?? 'The agent wants to perform an action', options })
         })
     }
 

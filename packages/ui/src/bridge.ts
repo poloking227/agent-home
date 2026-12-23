@@ -30,7 +30,7 @@ export async function pickFolder(): Promise<string | null> {
  */
 export async function createSession(cwd: string): Promise<CreateSessionResult> {
     if (!window.agentHome) {
-        return { ok: false, error: '浏览器预览无法连接 agent，请用 pnpm dev 打开桌面窗口' }
+        return { ok: false, error: 'The browser preview cannot connect to an agent. Run pnpm dev and use the desktop window.' }
     }
     return window.agentHome.createSession(cwd)
 }

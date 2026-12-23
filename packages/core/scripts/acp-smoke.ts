@@ -46,7 +46,7 @@ import {
     type SessionUpdate,
 } from '@agentclientprotocol/sdk'
 
-const DEFAULT_PROMPT = '列出当前目录下的文件，然后用一句话说明这个项目是做什么的。'
+const DEFAULT_PROMPT = 'List the files in the current directory, then say in one sentence what this project does.'
 
 const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -60,7 +60,7 @@ const { values, positionals } = parseArgs({
 const cwd = path.resolve(values.cwd ?? process.cwd())
 const permissionMode = values.permission
 if (permissionMode !== 'ask' && permissionMode !== 'allow' && permissionMode !== 'deny') {
-    throw new Error(`--permission 只能是 ask、allow 或 deny，收到的是：${permissionMode}`)
+    throw new Error(`--permission must be ask, allow or deny, got: ${permissionMode}`)
 }
 const promptText = positionals.join(' ') || DEFAULT_PROMPT
 const logFile = values.log ? path.resolve(values.log) : undefined
@@ -155,7 +155,7 @@ function satisfiesCaret(version: string, range: string): boolean {
 
 const codexPath = process.env.CODEX_PATH || (await findOnPath('codex', await loginShellPath()))
 if (!codexPath) {
-    process.stderr.write('[m0] 没有找到 Codex CLI。请先安装（例如 `brew install codex` 或 `npm install -g @openai/codex`），或用 CODEX_PATH 指定路径。\n')
+    process.stderr.write('[m0] Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`), or set CODEX_PATH.\n')
     process.exit(1)
 }
 
@@ -173,14 +173,14 @@ const acpEntry = path.join(path.dirname(acpPackageJsonPath), acpPackage.bin['cod
 // codex-acp 在自己的 dependencies 里写明了适配的 Codex 版本范围，拿来和用户装的版本对比
 const codexVersion = await readCodexVersion(codexPath)
 const supportedRange = acpPackage.dependencies['@openai/codex'] ?? ''
-info(`codex: ${codexPath} (${codexVersion ?? '版本未知'})`)
+info(`codex: ${codexPath} (${codexVersion ?? 'unknown version'})`)
 if (codexVersion && supportedRange && !satisfiesCaret(codexVersion, supportedRange)) {
-    info(`注意：codex-acp ${acpPackage.version} 适配的 Codex 版本是 ${supportedRange}，仍然继续运行`)
+    info(`warning: codex-acp ${acpPackage.version} is built for Codex ${supportedRange}; continuing anyway`)
 }
 
 // --- 第 2 部分：启动 codex-acp 进程，建立通信 ---------------------------------
 
-info(`启动 codex-acp ${acpPackage.version}（工作目录：${cwd}）`)
+info(`starting codex-acp ${acpPackage.version} (cwd: ${cwd})`)
 // codex-acp 是个 Node 程序，就用当前正在运行的 Node（process.execPath）来启动它。
 // App 里（src/session.ts）也是这样做，但那时 process.execPath 是 Electron 本身，还要加上 ELECTRON_RUN_AS_NODE=1，
 // 它才会像普通的 node 一样运行脚本。这样用户不需要另外装 Node，也不需要联网下载。
@@ -200,7 +200,7 @@ child.stderr.on('data', (chunk: Buffer) => {
 })
 child.on('exit', (code, signal) => {
     if (code !== 0 && code !== null) {
-        process.stderr.write(`\n[m0] codex-acp 意外退出，退出码 ${code} ${signal ?? ''}\n${agentStderr}`)
+        process.stderr.write(`\n[m0] codex-acp exited unexpectedly with code ${code} ${signal ?? ''}\n${agentStderr}`)
     }
 })
 
@@ -224,19 +224,19 @@ async function answerPermission(params: RequestPermissionRequest): Promise<Reque
     bump('permission_request')
     log('permission_request', params)
     const title = params.toolCall.title ?? params.toolCall.toolCallId
-    process.stdout.write(`\n${bold('[权限请求]')} ${title}\n`)
+    process.stdout.write(`\n${bold('[permission request]')} ${title}\n`)
     params.options.forEach((o, i) => process.stdout.write(`  ${i + 1}. ${o.name} ${dim(`(${o.kind})`)}\n`))
 
     let chosen: PermissionOption | undefined
     if (permissionMode === 'ask') {
         const rl = createInterface({ input: process.stdin, output: process.stdout })
-        const answer = await rl.question('选择编号（直接回车 = 取消）: ')
+        const answer = await rl.question('Choose a number (Enter = cancel): ')
         rl.close()
         chosen = params.options[Number(answer) - 1]
     } else {
         const wanted = permissionMode === 'allow' ? 'allow_once' : 'reject_once'
         chosen = params.options.find((o) => o.kind === wanted)
-        process.stdout.write(`${dim(`  自动选择: ${chosen?.name ?? '取消'}`)}\n`)
+        process.stdout.write(`${dim(`  auto-selected: ${chosen?.name ?? 'cancel'}`)}\n`)
     }
 
     const response: RequestPermissionResponse = chosen ? { outcome: { outcome: 'selected', optionId: chosen.optionId } } : { outcome: { outcome: 'cancelled' } }
@@ -272,13 +272,13 @@ function render(update: SessionUpdate): void {
             if (update.content.type === 'text') process.stdout.write(dim(update.content.text))
             break
         case 'tool_call':
-            process.stdout.write(`${bold('[工具调用]')} ${update.title} ${dim(`${update.kind ?? ''} ${update.status ?? ''}`)}\n`)
+            process.stdout.write(`${bold('[tool call]')} ${update.title} ${dim(`${update.kind ?? ''} ${update.status ?? ''}`)}\n`)
             break
         case 'tool_call_update':
-            if (update.status) process.stdout.write(`${dim(`  [工具状态] ${update.toolCallId} → ${update.status}`)}\n`)
+            if (update.status) process.stdout.write(`${dim(`  [tool status] ${update.toolCallId} → ${update.status}`)}\n`)
             break
         case 'plan':
-            process.stdout.write(`${bold('[计划]')}\n`)
+            process.stdout.write(`${bold('[plan]')}\n`)
             for (const entry of update.entries) process.stdout.write(`  - [${entry.status}] ${entry.content}\n`)
             break
         default:
@@ -303,18 +303,18 @@ try {
             clientInfo: { name: 'agent-home', version: '0.1.0' },
         })
         log('initialize', init)
-        info(`已连接：${init.agentInfo?.name ?? '未知 agent'} ${init.agentInfo?.version ?? ''}（协议 v${init.protocolVersion}）`)
-        info(`登录方式：${init.authMethods?.map((m) => m.id).join(', ') || '无'}`)
+        info(`connected: ${init.agentInfo?.name ?? 'unknown agent'} ${init.agentInfo?.version ?? ''} (protocol v${init.protocolVersion})`)
+        info(`auth methods: ${init.authMethods?.map((m) => m.id).join(', ') || 'none'}`)
 
         // 新建一个会话（相当于开一个新对话），cwd 是 agent 的工作目录
         const session = await ctx.buildSession(cwd).start()
         log('session_new', session.newSessionResponse)
-        info(`会话 id：${session.sessionId}`)
+        info(`session: ${session.sessionId}`)
         if (session.modes) {
-            info(`权限模式：${session.modes.availableModes.map((m) => m.id).join(', ')}（当前：${session.modes.currentModeId}）`)
+            info(`modes: ${session.modes.availableModes.map((m) => m.id).join(', ')} (current: ${session.modes.currentModeId})`)
         }
 
-        process.stdout.write(`\n${bold('你:')} ${promptText}\n\n`)
+        process.stdout.write(`\n${bold('You:')} ${promptText}\n\n`)
         // 发出消息。不 await：prompt 要等整轮结束才兑现，而我们要边等边处理中途的消息。
         // void 表示"故意不等它的结果"。这一轮的结束会以 kind === 'stop' 的形式出现在下面的循环里。
         void session.prompt(promptText)
@@ -324,7 +324,7 @@ try {
             const message = await session.nextUpdate()
             if (message.kind === 'stop') {
                 log('stop', message.response)
-                process.stdout.write(`\n\n${dim(`[m0] 这一轮结束：${message.stopReason}`)}\n`)
+                process.stdout.write(`\n\n${dim(`[m0] turn finished: ${message.stopReason}`)}\n`)
                 break
             }
             render(message.update)
@@ -335,9 +335,9 @@ try {
 } catch (error) {
     // Codex 没登录时，agent 会返回"需要认证"的错误，单独给出提示
     if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
-        process.stderr.write('\n[m0] Codex 需要登录：请先在终端运行 `codex login`，再重试。\n')
+        process.stderr.write('\n[m0] Codex needs you to sign in. Run `codex login` in a terminal, then try again.\n')
     } else {
-        process.stderr.write(`\n[m0] 出错：${error instanceof Error ? error.stack : String(error)}\n${agentStderr}`)
+        process.stderr.write(`\n[m0] failed: ${error instanceof Error ? error.stack : String(error)}\n${agentStderr}`)
     }
     process.exitCode = 1
 } finally {
@@ -345,6 +345,6 @@ try {
     child.kill()
 }
 
-info(`用时：${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
-info(`收到的消息：${[...counts].map(([k, n]) => `${k}=${n}`).join(', ') || '无'}`)
-if (logFile) info(`完整记录：${logFile}`)
+info(`elapsed: ${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
+info(`updates: ${[...counts].map(([k, n]) => `${k}=${n}`).join(', ') || 'none'}`)
+if (logFile) info(`raw log: ${logFile}`)

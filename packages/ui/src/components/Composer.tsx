@@ -44,19 +44,19 @@ export function Composer({ agentName, running, disabled, permissionMode, onSend,
                     disabled={disabled}
                     onChange={(event) => setText(event.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder={`给 ${agentName} 发消息`}
+                    placeholder={`Message ${agentName}`}
                     className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-1 leading-5 outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
                 />
                 {permissionMode && <PermissionModeMenu mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
                 {running ? (
-                    <button type="button" onClick={onStop} title="停止" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
+                    <button type="button" onClick={onStop} title="Stop" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
                         <StopIcon />
                     </button>
                 ) : (
                     <button
                         type="button"
                         onClick={send}
-                        title="发送"
+                        title="Send"
                         className={`flex size-7 shrink-0 items-center justify-center rounded-full text-white ${canSend ? 'bg-accent' : 'bg-black/15 dark:bg-white/15'}`}
                     >
                         <ArrowUpIcon />

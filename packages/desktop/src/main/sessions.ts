@@ -32,7 +32,7 @@ const watchedOwners = new WeakSet<WebContents>()
 export function registerSessionHandlers(): void {
     ipcMain.handle('agent-home:create-session', async (event, cwd: unknown): Promise<CreateSessionResult> => {
         if (typeof cwd !== 'string') {
-            return { ok: false, error: '工作目录无效' }
+            return { ok: false, error: 'Invalid folder' }
         }
         const owner = event.sender
         // 先生成 id：启动过程中还用不到，但回调里推事件要带上它
@@ -53,7 +53,7 @@ export function registerSessionHandlers(): void {
         // 启动要几秒，这期间窗口可能已经关了：没人要这个会话了，直接关掉
         if (owner.isDestroyed()) {
             session.close()
-            return { ok: false, error: '窗口已关闭' }
+            return { ok: false, error: 'The window was closed' }
         }
         sessions.set(sessionId, { session, owner })
         closeSessionsWhenDestroyed(owner)
@@ -63,15 +63,15 @@ export function registerSessionHandlers(): void {
     ipcMain.handle('agent-home:send-prompt', (event, sessionId: unknown, text: unknown) => {
         const session = findSession(event, sessionId)
         if (!session) {
-            throw new Error(`会话不存在：${String(sessionId)}`)
+            throw new Error(`Session not found: ${String(sessionId)}`)
         }
         if (typeof text !== 'string') {
-            throw new Error('消息内容无效')
+            throw new Error('Invalid message text')
         }
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
         session.prompt(text).catch((error: unknown) => {
-            console.error('[sessions] 发送消息失败：', error)
+            console.error('[sessions] sendPrompt failed:', error)
         })
     })
 
@@ -83,10 +83,10 @@ export function registerSessionHandlers(): void {
     ipcMain.handle('agent-home:set-permission-mode', async (event, sessionId: unknown, mode: unknown) => {
         const session = findSession(event, sessionId)
         if (!session) {
-            throw new Error(`会话不存在：${String(sessionId)}`)
+            throw new Error(`Session not found: ${String(sessionId)}`)
         }
         if (!isPermissionMode(mode)) {
-            throw new Error(`权限模式无效：${String(mode)}`)
+            throw new Error(`Invalid permission mode: ${String(mode)}`)
         }
         await session.setPermissionMode(mode)
     })

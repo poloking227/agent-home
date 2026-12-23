@@ -48,7 +48,7 @@ export function ChatView({ session, onSend, onStop, onChoosePermission, onChange
                         {session.running && (
                             <div className="flex items-center gap-2 text-xs text-black/40 dark:text-white/40">
                                 <SpinnerIcon />
-                                {waitingForUser ? '等待你的确认…' : `${session.agentName} 正在处理…`}
+                                {waitingForUser ? 'Waiting for your approval…' : `${session.agentName} is working…`}
                             </div>
                         )}
                         <div ref={bottomRef} />
@@ -77,17 +77,17 @@ function EmptyChat({ session }: { session: SessionView }) {
             {session.status === 'starting' && (
                 <div className={titleClass}>
                     <SpinnerIcon />
-                    正在启动 {session.agentName}…
+                    Starting {session.agentName}…
                 </div>
             )}
             {session.status === 'failed' && (
                 <>
-                    <div className={titleClass}>{session.agentName} 启动失败</div>
+                    <div className={titleClass}>{session.agentName} failed to start</div>
                     <div className="max-w-md whitespace-pre-wrap text-red-500 select-text">{session.error}</div>
                 </>
             )}
-            {session.status === 'ready' && <div className={titleClass}>给 {session.agentName} 发第一条消息</div>}
-            <div className="text-xs">工作目录：{session.cwd}</div>
+            {session.status === 'ready' && <div className={titleClass}>Send {session.agentName} your first message</div>}
+            <div className="text-xs">Folder: {session.cwd}</div>
         </div>
     )
 }
@@ -129,9 +129,9 @@ function ChatItemView({ item, running, isLast, onChoosePermission }: ChatItemVie
 
 /** 一轮对话没有正常结束时，聊天记录里显示的提示 */
 const NOTICE_TEXT: Record<Extract<ChatItem, { kind: 'notice' }>['reason'], string> = {
-    cancelled: '这一轮已取消',
-    error: '出错了，这一轮已结束',
-    max_tokens: '回复太长，被截断了',
-    max_turn_requests: '调用次数达到上限，这一轮已结束',
-    refusal: '模型拒绝了这个请求',
+    cancelled: 'Turn cancelled',
+    error: 'Something went wrong and the turn ended',
+    max_tokens: 'The reply was too long and was cut off',
+    max_turn_requests: 'The turn ended because it reached the request limit',
+    refusal: 'The model refused this request',
 }

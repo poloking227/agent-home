@@ -12,9 +12,9 @@ type PermissionModeMenuProps = {
 
 /** 菜单里的几项，按从严到宽排列 */
 const MODES: { mode: PermissionMode; label: string; description: string }[] = [
-    { mode: 'ask', label: '由我审批', description: '可以改工作目录里的文件；联网或改目录外的文件时来问你' },
-    { mode: 'auto', label: '自动审批', description: '联网或改目录外的文件时，由 agent 自己判断要不要放行' },
-    { mode: 'full-access', label: '完全权限', description: '运行任何命令、修改任何文件都不会问你' },
+    { mode: 'ask', label: 'Ask me', description: 'Can edit files in the folder. Asks before using the network or editing files elsewhere.' },
+    { mode: 'auto', label: 'Auto review', description: 'The agent decides whether to allow network use or edits outside the folder.' },
+    { mode: 'full-access', label: 'Full access', description: 'Runs any command and edits any file without asking.' },
 ]
 
 /** 输入框里的权限模式按钮，点开后向上弹出菜单。菜单是否打开只有它自己关心，所以用自己的 state */
@@ -50,7 +50,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
             <button
                 type="button"
                 onClick={() => setOpen(!open)}
-                title="权限模式"
+                title="Permission mode"
                 aria-haspopup="menu"
                 aria-expanded={open}
                 className={`flex h-7 items-center gap-1 rounded-full px-2 text-xs hover:bg-black/5 dark:hover:bg-white/10 ${
@@ -85,7 +85,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                     ))}
                     {running && (
                         <div className="mt-1 border-t border-black/10 px-2 py-1.5 text-xs text-black/50 dark:border-white/10 dark:text-white/50">
-                            从下一轮开始生效，正在进行的这一轮不受影响
+                            Takes effect from the next turn. The current turn is not affected.
                         </div>
                     )}
                 </div>

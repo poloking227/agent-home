@@ -66,7 +66,7 @@ pnpm --filter @agent-home/desktop add -D <包名>
 - 开启了 `strict` 和 `noUncheckedIndexedAccess`：数组下标和 Record 取值的类型都可能是 `undefined`，要显式处理。
 - 开启了 `verbatimModuleSyntax`：只用作类型的导入必须写成 `import type`。
 - 开启了 `noUnusedLocals` / `noUnusedParameters`：不留未使用的变量和参数。
-- 注释、日志、报错文字统一用中文，界面文案也是。标识符、日志前缀（如 `[sessions]`）、专有名词和协议里的取值（如 `end_turn`）保留英文。
+- 代码注释用中文（配置文件里的也是），其余一律用英文：界面文案、日志、报错、脚本输出。注释里提到界面上的字时，写它实际显示的英文。
 - core 和 ui 直接以源码（`src/index.ts`）被引用，不单独编译，所以不需要写 build 脚本。
 
 ## 跨平台（macOS + Windows）
