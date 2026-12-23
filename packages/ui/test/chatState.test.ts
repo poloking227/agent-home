@@ -78,6 +78,14 @@ test('pieces of a reply are joined until something else comes in between', () =>
     )
 })
 
+test('a message that brought new memory says so right below it', () => {
+    const session = only(applyEvent([say(ready(), 'hi')], { sessionId: SESSION_ID, event: { type: 'memory_updated' } }))
+    assert.deepEqual(withoutIds(session), [{ kind: 'user', text: 'hi' }, { kind: 'memory' }])
+
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    assert.deepEqual(withoutIds(only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, { type: 'memory_updated' }]))), withoutIds(session))
+})
+
 test('events only change the session they belong to', () => {
     const session = say(ready(), 'hi')
     assert.equal(applyEvent([session], { sessionId: 'another', event: TOOL })[0], session)

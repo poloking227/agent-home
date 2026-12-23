@@ -10,14 +10,19 @@ export function isNotFound(error: unknown): boolean {
     return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
+/** 把数据写成 JSON 文件，写法见 writeText */
+export async function writeJson(file: string, data: unknown): Promise<void> {
+    await writeText(file, `${JSON.stringify(data, null, 4)}\n`)
+}
+
 /**
- * 把数据写成 JSON 文件。先写到临时文件，写完再改名：改名是一步完成的，写到一半被强制结束时，
+ * 写一个文件。先写到临时文件，写完再改名：改名是一步完成的，写到一半被强制结束时，
  * 原来的文件还是完整的；直接写的话会留下半截内容，以后就打不开了。
  */
-export async function writeJson(file: string, data: unknown): Promise<void> {
+export async function writeText(file: string, text: string): Promise<void> {
     const temporary = `${file}.${randomUUID()}.tmp`
     try {
-        await writeFile(temporary, `${JSON.stringify(data, null, 4)}\n`, { mode: 0o600 })
+        await writeFile(temporary, text, { mode: 0o600 })
         await rename(temporary, file)
     } catch (error) {
         // 比如磁盘满了。不清理的话，每重试一次就多一个残留的文件

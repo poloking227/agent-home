@@ -98,6 +98,15 @@ export function FolderIcon(props: IconProps) {
     )
 }
 
+/** 记忆 */
+export function MemoryIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="m12.7 14-4.7-2.7L3.3 14V3.3A1.3 1.3 0 0 1 4.7 2h6.6a1.3 1.3 0 0 1 1.4 1.3z" />
+        </Svg>
+    )
+}
+
 export function TrashIcon(props: IconProps) {
     return (
         <Svg {...props}>

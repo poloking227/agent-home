@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, SessionEvent, ToolCallKind } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, HistoryEntry, MemoryUpdatedEvent, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -23,6 +23,8 @@ export type ChatItem =
     | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string; expired?: true }
     /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因；interrupted 表示上次没跑完 App 就关了 */
     | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> | 'interrupted' }
+    /** 上面那条用户消息带上了新的记忆 */
+    | { kind: 'memory'; id: string }
 
 /** 和某个 bot 的一次会话，以及它的全部聊天记录 */
 export type SessionView = {
@@ -94,7 +96,7 @@ export function applyEvent(sessions: SessionView[], { sessionId, event }: Sessio
     return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
-function applyToSession(session: SessionView, event: AgentEvent): SessionView {
+function applyToSession(session: SessionView, event: AgentEvent | MemoryUpdatedEvent): SessionView {
     switch (event.type) {
         case 'message_delta':
             return appendText(session, 'agent', event.messageId, event.text)
@@ -132,6 +134,8 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
             if (event.reason !== 'end_turn') items.push({ kind: 'notice', id: makeId('notice'), reason: event.reason })
             return { ...session, running: false, items }
         }
+        case 'memory_updated':
+            return { ...session, items: [...session.items, { kind: 'memory', id: makeId('memory') }] }
         default: {
             const unreachable: never = event
             return unreachable

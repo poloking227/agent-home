@@ -1,4 +1,4 @@
-import type { AgentEvent } from './event'
+import type { AgentEvent, MemoryUpdatedEvent } from './event'
 import type { ModelSettings } from './model'
 import type { PermissionMode } from './permission'
 
@@ -22,9 +22,10 @@ export type SavedSession = {
 export type SessionChoice = { permissionMode: PermissionMode; modelId?: string; effortId?: string }
 
 /**
- * 聊天记录里的一条，按发生的顺序排。除了 agent 的事件，还有用户做的事：
+ * 聊天记录里的一条，按发生的顺序排。除了 agent 的事件，还有：
  * - user：发出的消息
  * - permission_answer：在某张权限卡片上选了哪个选项
+ * - memory_updated：上面那条消息带上了新的记忆
  * - interrupted：这一轮没有跑完 App 就关了。它不在文件里，读的时候发现缺了 turn_end 才补上
  */
-export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | AgentEvent
+export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | MemoryUpdatedEvent | AgentEvent

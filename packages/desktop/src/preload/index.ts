@@ -29,6 +29,10 @@ const api: AgentHomeApi = {
     saveBot: (projectId, draft) => ipcRenderer.invoke('agent-home:save-bot', projectId, draft),
     deleteBot: (projectId, botId) => ipcRenderer.invoke('agent-home:delete-bot', projectId, botId),
 
+    /** 项目的记忆，主进程那边在 main/memory.ts 里登记 */
+    readMemory: (projectId) => ipcRenderer.invoke('agent-home:read-memory', projectId),
+    saveMemory: (projectId, items, previous) => ipcRenderer.invoke('agent-home:save-memory', projectId, items, previous),
+
     /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
     createSession: (projectId, botId) => ipcRenderer.invoke('agent-home:create-session', projectId, botId),
     listSessions: (projectId) => ipcRenderer.invoke('agent-home:list-sessions', projectId),

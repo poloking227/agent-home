@@ -58,6 +58,11 @@ export function toAgentEvent(update: SessionUpdate, folders: string[]): AgentEve
                 ...(update.title ? describeStep(update, update.title, folders) : {}),
                 status: update.status ?? undefined,
             }
+        case 'compaction_update':
+            /** agent 把前面的聊天内容压缩成一段总结。没有工具调用，但也要花时间，所以显示成一个步骤 */
+            if (update.status === 'in_progress') return { type: 'tool_call', toolCallId: update.compactionId, title: 'Compact conversation', status: 'in_progress' }
+            /** 其他两种是 failed 和 cancelled */
+            return { type: 'tool_call_update', toolCallId: update.compactionId, status: update.status === 'completed' ? 'completed' : 'failed' }
     }
     return null
 }

@@ -4,7 +4,7 @@
  */
 export const CORE_VERSION = '0.1.0'
 
-export type { PermissionOption, AgentEvent, SessionEvent, ToolCallKind } from './event'
+export type { PermissionOption, AgentEvent, MemoryUpdatedEvent, SessionEvent, ToolCallKind } from './event'
 
 export type { AgentModel, ModelChoice, ModelSettings } from './model'
 
@@ -17,5 +17,7 @@ export type { AgentInfo } from './agent'
 export type { HistoryEntry, SavedSession, SessionChoice } from './savedSession'
 
 export type { Bot, BotDraft, BotIcon, SaveBotResult } from './bot'
+
+export type { Memory, SaveMemoryResult } from './memory'
 
 export type { AgentHomeApi, CreateSessionResult } from './api'

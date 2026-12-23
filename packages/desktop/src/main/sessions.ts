@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentEvent, Bot, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent } from '@agent-home/core'
-import { AgentSession, isPermissionMode, SessionGoneError, type SessionOptions, type SessionRecorder, type StoredSession } from '@agent-home/core/node'
+import type { AgentEvent, Bot, CreateSessionResult, HistoryEntry, MemoryUpdatedEvent, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent } from '@agent-home/core'
+import { AgentSession, chatInstructions, isPermissionMode, KnownMemory, SessionGoneError, type SessionOptions, type SessionRecorder, type StoredSession } from '@agent-home/core/node'
 import { botStore } from './bots'
+import { memoryForAgent } from './memory'
 import { projectStore } from './projects'
 import { sessionStore } from './sessionStore'
 
@@ -28,17 +29,27 @@ type SessionInfo = {
 /** 一个开着的会话 */
 type OpenSession = SessionInfo & {
     session: AgentSession
-    /** 启动时用的设定，第一次保存时要写下来 */
+    /** 启动时用的设定，第一次保存时要写下来。说明里只有 bot 的职责，没有记忆 */
     options: SessionOptions
+    /** agent 知道的是哪一份记忆 */
+    memory: KnownMemory
     permissionMode: PermissionMode
     /** 把事件记下来并推给网页 */
-    send: (event: AgentEvent) => void
+    send: (event: AgentEvent | MemoryUpdatedEvent) => void
     /** 写聊天记录用。还没发过消息的会话不保存，这时没有 */
     recorder?: SessionRecorder
     /** 正在为发消息做准备（保存会话），消息还没交给 agent。这期间用户点了停止就变成 stopped */
     preparing?: 'waiting' | 'stopped'
     /** 会话、bot 或项目被删掉了，不只是关闭 */
     deleted?: boolean
+}
+
+/** 启动一个会话要用的设定 */
+type SessionPlan = {
+    /** 说明里只有 bot 的职责，记忆由 startSession 加上 */
+    options: SessionOptions
+    /** 恢复会话时，agent 上次知道的那份记忆。新会话没有 */
+    knownMemory?: string
 }
 
 /** 所有开着的会话，键是 sessionId */
@@ -79,7 +90,7 @@ export function registerSessionHandlers(): void {
             // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
             const problem = await findFolderProblem(project.folders)
             if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
-            return { folders: project.folders, permissionMode: bot.permissionMode, instructions: toInstructions(bot), modelId: bot.modelId, effortId: bot.effortId }
+            return { options: { folders: project.folders, permissionMode: bot.permissionMode, instructions: toInstructions(bot), modelId: bot.modelId, effortId: bot.effortId } }
         })
     })
 
@@ -99,7 +110,7 @@ export function registerSessionHandlers(): void {
             info.botId = saved.botId
             const problem = await findFolderProblem(saved.folders)
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
-            return { ...choice, folders: saved.folders, instructions: saved.instructions, resumeId: saved.agentSessionId }
+            return { options: { ...choice, folders: saved.folders, instructions: saved.instructions, resumeId: saved.agentSessionId }, knownMemory: saved.memory ?? '' }
         })
     })
 
@@ -128,7 +139,7 @@ export function registerSessionHandlers(): void {
         }
         if (open.preparing || open.session.busy) throw new Error('The previous turn is still running')
         open.preparing = 'waiting'
-        await saveMessage(open, text)
+        const [memory] = await Promise.all([memoryForAgent(open.projectId), saveMessage(open, text)])
         // 重新读一遍再清掉：等待期间用户可能点了停止
         const stopped = isStopped(open)
         open.preparing = undefined
@@ -141,9 +152,12 @@ export function registerSessionHandlers(): void {
             open.send({ type: 'turn_end', reason: 'cancelled' })
             return
         }
+        // 读不出来时照常发消息，agent 仍然用它知道的那份
+        const note = memory === undefined ? undefined : open.memory.update(memory, text)
+        if (note !== undefined) open.send({ type: 'memory_updated' })
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
-        open.session.prompt(text).catch((error: unknown) => {
+        open.session.prompt(text, note).catch((error: unknown) => {
             console.error('[sessions] sendPrompt failed:', error)
         })
     })
@@ -214,11 +228,13 @@ export function registerSessionHandlers(): void {
  * 启动 agent 并登记会话，新建和恢复共用。失败时返回说明，不抛异常。
  * @param prepare 读出启动要用的设定，读不出来时抛出错误，说明会直接给用户看
  */
-async function startSession(info: SessionInfo, prepare: () => Promise<SessionOptions>): Promise<CreateSessionResult> {
+async function startSession(info: SessionInfo, prepare: () => Promise<SessionPlan>): Promise<CreateSessionResult> {
     const { id, owner } = info
-    const send = (agentEvent: AgentEvent): void => {
+    const send: OpenSession['send'] = (agentEvent) => {
         // 关闭以后就不再记录了：App 退出时中断的那一轮，不能记成用户自己点了停止
-        sessions.get(id)?.recorder?.add(agentEvent)
+        const open = sessions.get(id)
+        open?.recorder?.add(agentEvent)
+        if (open && agentEvent.type === 'turn_end') changeKnownMemory(open, () => open.memory.turnEnded(agentEvent.reason))
         // 窗口关掉后 webContents 就销毁了，再 send 会报错
         if (owner.isDestroyed()) return
         const message: SessionEvent = { sessionId: id, event: agentEvent }
@@ -230,15 +246,24 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionOpt
     const starting = new AbortController()
     startingSessions.set(starting, info)
     try {
-        const options = await prepare()
+        const { options, knownMemory } = await prepare()
+        const latest = await memoryForAgent(info.projectId)
         starting.signal.throwIfAborted()
-        const session = await AgentSession.start(options, send, starting.signal)
+        // 恢复的会话也用现在的记忆：agent 暂时还是照以前的做，但压缩聊天内容以后，会用这里的重新开头
+        const memory = latest ?? knownMemory ?? ''
+        const instructions = chatInstructions(options.instructions, memory)
+        const session = await AgentSession.start({ ...options, instructions }, send, starting.signal)
         const { permissionMode } = options
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
         const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
-        sessions.set(id, { ...info, session, options, permissionMode, send, recorder })
-        return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice: session.notice }
+        const open: OpenSession = { ...info, session, options, memory: new KnownMemory(memory, knownMemory), permissionMode, send, recorder }
+        session.onCompacted = () => changeKnownMemory(open, () => open.memory.compacted())
+        sessions.set(id, open)
+        // 恢复的会话还记得上次那份，不算没带上
+        const memoryNotice = latest === undefined && knownMemory === undefined ? 'Memory could not be loaded, so this chat started without it.' : undefined
+        const notice = [memoryNotice, session.notice].filter(Boolean).join(' ') || undefined
+        return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice }
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         return error instanceof SessionGoneError ? { ok: false, error: message, gone: true } : { ok: false, error: message }
@@ -270,6 +295,7 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
         updatedAt: Date.now(),
         agentSessionId: session.id,
         instructions: options.instructions,
+        memory: open.memory.current,
     }
     try {
         await track(sessionStore.create(projectId, stored, { type: 'user', text }))
@@ -283,10 +309,20 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
     }
 }
 
-/** 记下会话现在用的权限和模型。还没保存过的不用记，第一次保存时会一起写 */
-function saveSettings({ recorder, projectId, id, permissionMode, session }: OpenSession, updatedAt?: number): void {
+/** agent 知道的记忆可能变了，变了就存下来，下次恢复时才知道要不要再告诉它 */
+function changeKnownMemory(open: OpenSession, change: () => void): void {
+    const before = open.memory.current
+    change()
+    if (open.memory.current === before) return
+    saveSettings(open)
+    const stored = unsaved.get(open.id)
+    if (stored) stored.memory = open.memory.current
+}
+
+/** 记下会话现在用的权限、模型和 agent 知道的记忆。还没保存过的不用记，第一次保存时会一起写 */
+function saveSettings({ recorder, projectId, id, permissionMode, session, memory }: OpenSession, updatedAt?: number): void {
     if (!recorder) return
-    const change = { permissionMode, modelSettings: session.modelSettings, ...(updatedAt === undefined ? {} : { updatedAt }) }
+    const change = { permissionMode, modelSettings: session.modelSettings, memory: memory.current, ...(updatedAt === undefined ? {} : { updatedAt }) }
     track(sessionStore.update(projectId, id, change)).catch((error: unknown) => console.error('[sessions] could not save the settings:', error))
 }
 
