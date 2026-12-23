@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -38,9 +39,12 @@ test('the same folder reached through a link counts as a duplicate', async (t) =
     assert.deepEqual(await checkFolders([app, link], dataDir), [null, 'link is already in this project.'])
 })
 
-test('the same folder in different letter case counts as a duplicate', { skip: process.platform === 'linux' && 'Linux file names are case sensitive' }, async (t) => {
+test('the same folder in different letter case counts as a duplicate', async (t) => {
     const { root, dataDir, app } = await createWorkspace(t)
-    assert.deepEqual(await checkFolders([app, path.join(root, 'APP')], dataDir), [null, 'APP is already in this project.'])
+    const upper = path.join(root, 'APP')
+    // 要看磁盘，不能看系统：macOS 的磁盘也可以格式化成区分大小写的，那时 APP 是另一个文件夹
+    if (!existsSync(upper)) return t.skip('file names are case sensitive on this disk')
+    assert.deepEqual(await checkFolders([app, upper], dataDir), [null, 'APP is already in this project.'])
 })
 
 test('missing folders, files and relative paths are rejected', async (t) => {

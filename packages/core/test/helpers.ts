@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -19,9 +18,10 @@ export type Workspace = {
 
 /** 每个测试用自己的临时目录，结束后删掉。绝不能用默认的位置，那是用户真实的数据 */
 export async function createWorkspace(t: TestContext): Promise<Workspace> {
-    // macOS 的临时目录本身是符号链接（/var → /private/var），先换成真实路径，否则比较路径时会对不上
-    const root = await realpath(await mkdtemp(path.join(tmpdir(), 'agent-home-test-')))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    const created = await mkdtemp(path.join(tmpdir(), 'agent-home-test-'))
+    t.after(() => rm(created, { recursive: true, force: true }))
+    // macOS 的临时目录本身是符号链接（/var → /private/var），换成真实路径，否则比较路径时会对不上
+    const root = await realpath(created)
     const dataDir = path.join(root, 'data')
     const app = path.join(root, 'app')
     await mkdir(app)
@@ -31,7 +31,7 @@ export async function createWorkspace(t: TestContext): Promise<Workspace> {
 /** 新建一个项目，返回它的 id */
 export async function createProject({ projects, app }: Workspace, name = 'Shop'): Promise<string> {
     const saved = await projects.save({ name, folders: [app] })
-    assert.ok(saved.ok)
+    if (!saved.ok) throw new Error(`Could not create the test project: ${saved.error}`)
     return saved.project.id
 }
 
