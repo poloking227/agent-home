@@ -34,27 +34,30 @@ export const CODEX_MODE_IDS: Record<PermissionMode, string> = {
 }
 
 /**
- * 返回 codex 命令的完整路径，找不到时返回 undefined。
+ * 找到 codex 命令，返回它的完整路径 command，找不到时是 undefined。
  * 优先用环境变量 CODEX_PATH；没有再到登录 shell 的 PATH 里找。
+ *
+ * searchPath 是查找时用的 PATH，运行 codex 时也要用它：用 npm 安装的 codex 是一个 Node 脚本，
+ * 要能找到 node 才能运行，而从 Finder 或 Dock 打开的 App 自己的 PATH 里往往没有。
+ *
  * 找不到时怎么办由调用方决定：core 是库，不能替调用方退出程序。
  *
  * 每次调用都会启动一次登录 shell 读取 PATH，大约要几百毫秒。
  */
-export async function findCodex(): Promise<string | undefined> {
-    return process.env.CODEX_PATH || (await findOnPath('codex', await loginShellPath()))
+export async function findCodex(): Promise<{ command?: string; searchPath: string }> {
+    const searchPath = await loginShellPath()
+    return { command: process.env.CODEX_PATH || (await findOnPath('codex', searchPath)), searchPath }
 }
 
 /**
- * 查本机的 Codex 在哪、是什么版本，给界面显示。找的方法和 findCodex 一样，所以就是会话实际启动的那个。
+ * 查本机的 Codex 在哪、是什么版本，给界面显示。和会话一样用 findCodex 找，所以就是会话实际启动的那个。
  * 每次都重新查，要几百毫秒。不联网，不消耗用量。
  */
 export async function describeCodex(): Promise<AgentInfo> {
-    const searchPath = await loginShellPath()
-    const command = process.env.CODEX_PATH || (await findOnPath('codex', searchPath))
+    const { command, searchPath } = await findCodex()
     const info: AgentInfo = { id: 'codex', name: 'Codex', path: command }
     if (!command) return info
     try {
-        // 用 npm 安装的 codex 是一个 Node 脚本，要能在 PATH 里找到 node，所以用登录 shell 的 PATH
         const { stdout } = await execFileAsync(command, ['--version'], { timeout: 5_000, env: { ...process.env, PATH: searchPath } })
         // 输出形如 codex-cli 0.172.0
         return { ...info, version: /\d+\.\d+\S*/.exec(stdout)?.[0] }

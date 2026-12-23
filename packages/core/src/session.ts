@@ -140,8 +140,8 @@ export class AgentSession {
         const [cwd, ...additionalDirectories] = realFolders
         if (cwd === undefined) throw new Error('No folder to work in')
 
-        const codexPath = await findCodex()
-        if (!codexPath) {
+        const { command, searchPath } = await findCodex()
+        if (!command) {
             throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
         }
         // 查找 codex 要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
@@ -153,7 +153,7 @@ export class AgentSession {
         const child = spawn(process.execPath, [codexAcpEntry()], {
             cwd,
             stdio: ['pipe', 'pipe', 'pipe'],
-            env: { ...process.env, CODEX_PATH: codexPath, ELECTRON_RUN_AS_NODE: '1' },
+            env: { ...process.env, PATH: searchPath, CODEX_PATH: command, ELECTRON_RUN_AS_NODE: '1' },
         })
         // 进程启动失败时会触发 error 事件。没人监听的 error 事件会让整个主进程崩溃，
         // 所以这里一定要监听。具体的失败会表现为下面的连接请求出错，在 catch 里统一处理。
