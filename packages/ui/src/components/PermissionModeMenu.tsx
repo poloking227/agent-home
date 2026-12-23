@@ -60,7 +60,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                             <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${item.mode === mode ? '' : 'invisible'}`} />
                             <span>
                                 <span className={`block ${item.mode === 'full-access' ? 'text-bad' : ''}`}>{item.label}</span>
-                                <span className="mt-0.5 block text-xs text-ink-3">{item.description}</span>
+                                <span className={`mt-0.5 block text-xs ${item.mode === mode ? 'text-ink-2' : 'text-ink-3'}`}>{item.description}</span>
                             </span>
                         </button>
                     ))}

@@ -50,7 +50,7 @@ export function ProjectMenu({ projects, current, waiting, onSelect, onSettings, 
                                 <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${project.id === current.id ? '' : 'invisible'}`} />
                                 <span className="min-w-0 flex-1">
                                     <span className="block truncate">{project.name}</span>
-                                    <span className="mt-0.5 block truncate text-xs text-ink-3">{project.folders.map(folderName).join(', ')}</span>
+                                    <span className={`mt-0.5 block truncate text-xs ${project.id === current.id ? 'text-ink-2' : 'text-ink-3'}`}>{project.folders.map(folderName).join(', ')}</span>
                                 </span>
                                 {waiting.has(project.id) && <span className="mt-0.5 shrink-0 text-xs text-warn">Needs you</span>}
                             </button>

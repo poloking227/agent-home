@@ -55,7 +55,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                                 <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${model.id === settings.modelId ? '' : 'invisible'}`} />
                                 <span>
                                     <span className="block">{model.label}</span>
-                                    {model.description && <span className="mt-0.5 block text-xs text-ink-3">{model.description}</span>}
+                                    {model.description && <span className={`mt-0.5 block text-xs ${model.id === settings.modelId ? 'text-ink-2' : 'text-ink-3'}`}>{model.description}</span>}
                                 </span>
                             </button>
                         ))}

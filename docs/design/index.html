@@ -545,7 +545,7 @@ function sidebar(s) {
 /* ---------- 菜单 ---------- */
 /** 一项：左边的勾只在选中时出现，没选中的也占着位置，文字才能对齐 */
 const menuChoice = ({ name, about, selected, end = '', red = false, action }) =>
-    `<button class="menu-item" role="menuitemradio" aria-checked="${selected}" ${action}>${icon('check', selected ? 'link' : 'hidden')}<span class="grow"><span class="cut ${red ? 'bad' : ''}">${esc(name)}</span><span class="xs t3">${esc(about)}</span></span>${end}</button>`
+    `<button class="menu-item" role="menuitemradio" aria-checked="${selected}" ${action}>${icon('check', selected ? 'link' : 'hidden')}<span class="grow"><span class="cut ${red ? 'bad' : ''}">${esc(name)}</span><span class="xs ${selected ? 't2' : 't3'}">${esc(about)}</span></span>${end}</button>`
 const menuAction = (iconName, text, action) => `<button class="menu-item" role="menuitem" ${action}>${icon(iconName, 't3')}${text}</button>`
 const NEXT_TURN = '<div class="menu-tip">Takes effect from the next turn. The current turn is not affected.</div>'
 
@@ -1034,7 +1034,7 @@ const settings = { mode: 'Ask me', model: '6.3 Astra', effort: 'High' }
 const PAGES = [
     { id: 'color', group: '基础', title: '颜色', note: '大面积只用灰阶，彩色只用来传达意思，不做装饰。组件里只用下面这些名字，不直接写颜色的数值。', body: () => `
         ${table(['名字', '浅色', '深色', '用途'], TOKENS.map(([name, use]) => [name, swatch('light', name), swatch('dark', name), use]))}
-        <section class="doc-group"><h2>文字和底色的对比度</h2><p>不能低于 4.5:1。每种文字取它最不清楚的情况，包括页面和侧栏上悬停、选中的行。数值是打开页面时算的，不够的标红。</p>
+        <section class="doc-group"><h2>文字和底色的对比度</h2><p>不能低于 4.5:1。每种文字取它最不清楚的情况，包括页面和侧栏上悬停、选中的行。菜单里选中的那一项底色更深，说明文字改用 ink-2，所以 ink-3 不算这一种。不能点的按钮不受这个限制。数值是打开页面时算的，不够的标红。</p>
         ${table(['文字', '浅色', '深色'], ['ink', 'ink-2', 'ink-3', 'ok', 'warn', 'bad', 'link'].map((name) => [`<span style="color:var(--color-${name})">${name}</span>`, `<span class="num" data-contrast="light ${name}"></span>`, `<span class="num" data-contrast="dark ${name}"></span>`]))}</section>` },
     { id: 'type', group: '基础', title: '文字', note: '用系统自带的字体：macOS 是 SF Pro，Windows 是 Segoe UI；命令、路径和代码用系统的等宽字体。只用 400 和 500 两种粗细，靠字号和深浅区分主次。英文只有句首大写。', body: () => table(['样子', '字号', '粗细', '用在哪里'], [
         [sample('font-size:20px;line-height:28px;font-weight:500', 'Create your first project'), '20', '500', '空白页的标题'],
@@ -1188,7 +1188,7 @@ function measure() {
     for (const el of page.querySelectorAll('[data-value]')) el.textContent = read(...el.dataset.value.split(' '))
     for (const el of page.querySelectorAll('[data-contrast]')) {
         const [mode, name] = el.dataset.contrast.split(' ')
-        const grounds = [['page', ''], ['page', 'hover'], ['page', 'selected'], ['sidebar', ''], ['sidebar', 'hover'], ['sidebar', 'selected'], ['card', '']].map(([ground, mark]) => [ground, mark, mark ? over(read(mode, mark), read(mode, ground)) : read(mode, ground)])
+        const grounds = [['page', ''], ['page', 'hover'], ['page', 'selected'], ['sidebar', ''], ['sidebar', 'hover'], ['sidebar', 'selected'], ['card', '']].filter(([ground, mark]) => !(name === 'ink-3' && ground === 'page' && mark === 'selected')).map(([ground, mark]) => [ground, mark, mark ? over(read(mode, mark), read(mode, ground)) : read(mode, ground)])
         const [value, ground, mark] = grounds.map(([ground, mark, color]) => [contrast(read(mode, name), color), ground, mark]).sort((a, b) => a[0] - b[0])[0]
         el.style.color = value < 4.5 ? 'var(--color-bad)' : ''
         el.textContent = `${(Math.floor(value * 100) / 100).toFixed(2)}，在 ${ground}${mark ? ` 加 ${mark}` : ''} 上`
