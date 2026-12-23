@@ -25,7 +25,10 @@ function createWindow(): void {
     // 链接来自 agent 的回复，不可信：只放行网页和邮件。openExternal 什么地址都认，
     // 比如 file: 会直接运行本地程序，其他协议会唤起别的 App
     win.webContents.setWindowOpenHandler(({ url }) => {
-        if (/^(https?:|mailto:)/i.test(url)) void shell.openExternal(url)
+        if (/^(https?:|mailto:)/i.test(url)) {
+            // 比如没有装邮件 App 时会失败。不记完整地址，里面可能有私人信息
+            shell.openExternal(url).catch((error: unknown) => console.warn('[main] could not open an external link:', error))
+        }
         return { action: 'deny' }
     })
 
