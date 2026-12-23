@@ -1,0 +1,53 @@
+# 每个 PR，以及合并到 main 之后，自动跑一遍检查。只检查，不打包、不发布
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# 只需要读代码
+permissions:
+  contents: read
+
+# 同一个 PR 推了新的提交时，取消还在跑的旧检查
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # 检查时不会启动 App，不用下载 Electron 程序本体
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # 用 package.json 的 packageManager 里写的 pnpm 版本
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  # 路径、符号链接和文件改名在 Windows 上的表现不一样，平时又都在 macOS 上开发
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
