@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>设计稿：项目</title>
-<!-- 项目功能的设计稿，用浏览器直接打开。顶部按钮跳到各个状态，窗口里的按钮大多能点。配色和尺寸按 docs/DESIGN.md。 -->
+<title>设计稿：项目和 Bot</title>
+<!-- 项目、Bot 和侧栏的设计稿，用浏览器直接打开。顶部按钮跳到各个状态，窗口里的按钮大多能点。配色和尺寸按 docs/DESIGN.md。 -->
 <style>
 /* ---------- 颜色，和 docs/DESIGN.md 一致 ---------- */
 :root { --page:#fff; --sidebar:#f5f5f5; --card:#fafafa; --ink:#171717; --ink2:#525252; --ink3:#666; --onink:#fff; --line:#17171716; --hover:#1717170a; --selected:#17171710; --ok:#116b35; --warn:#9a4506; --bad:#c62828; --link:#2456c7; --desk:#dcdcdf }
@@ -51,6 +51,14 @@ header { height:52px; flex:none; display:flex; align-items:center; gap:10px; pad
 .menu { position:absolute; left:12px; top:96px; width:280px; padding:4px; border:1px solid var(--line); border-radius:12px; background:var(--page); box-shadow:0 8px 24px #00000018; z-index:2 }
 .menu .row { align-items:flex-start; padding:8px; color:var(--ink) } .menu .row > svg { margin-top:2px } .menu hr { border:0; border-top:1px solid var(--line); margin:4px 0 }
 .hide { visibility:hidden }
+/* bot 和它的会话：会话缩进到和 bot 的名字对齐 */
+.avatar { width:20px; height:20px; flex:none; border-radius:6px; display:grid; place-items:center; background:var(--selected); color:var(--ink2); font-size:11px; font-weight:500 }
+.avatar.big2 { width:44px; height:44px; border-radius:12px; font-size:20px; margin-bottom:4px }
+.bot { position:relative } .bot > .row { color:var(--ink); padding-right:36px } .bot > .icon { position:absolute; right:6px; top:5px }
+.sessions .row { padding-left:38px; min-height:30px; font-size:13px }
+aside { display:flex; flex-direction:column } .bots { flex:1; min-height:0; overflow-y:auto; margin:0 -12px; padding:0 12px 8px }
+.dialog textarea, .dialog select { width:100%; border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; color:inherit; background:var(--page) } .dialog textarea { resize:vertical; min-height:96px } .dialog :is(textarea,select):focus { outline:0; border-color:color-mix(in srgb,var(--ink) 45%,transparent) }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:0 12px }
 .veil { position:absolute; inset:0; display:grid; place-items:center; background:#00000040; z-index:3; padding:24px; overflow-y:auto }
 .dialog { width:100%; max-width:520px; padding:20px; border:1px solid var(--line); border-radius:12px; background:var(--page); box-shadow:0 8px 24px #00000024 } .dialog h2 { font-size:16px; line-height:22px; font-weight:500 }
 .field { display:block; margin:16px 0 6px; font-size:13px; color:var(--ink2) }
@@ -70,7 +78,7 @@ header { height:52px; flex:none; display:flex; align-items:center; gap:10px; pad
 
 <script>
 const ICON = {
-    plus: 'M5 12h14M12 5v14', check: 'M20 6 9 17l-5-5', x: 'M18 6 6 18M6 6l12 12', updown: 'm7 15 5 5 5-5M7 9l5-5 5 5', right: 'm9 18 6-6-6-6', up: 'M12 19V5M5 12l7-7 7 7',
+    plus: 'M5 12h14M12 5v14', check: 'M20 6 9 17l-5-5', x: 'M18 6 6 18M6 6l12 12', updown: 'm7 15 5 5 5-5M7 9l5-5 5 5', right: 'm9 18 6-6-6-6', down: 'm6 9 6 6 6-6', up: 'M12 19V5M5 12l7-7 7 7',
     folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
     settings: 'M20 7h-9M14 17H5M17 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
     shield: 'M12 22c4-1.500 8-4 8-9V6c-3 0-6-1.500-8-3.500C10 4.500 7 6 4 6v7c0 5 4 7.500 8 9Z',
@@ -84,29 +92,36 @@ const base = (path) => path.split('/').pop()
 /** 点 Add folder 时依次加入的文件夹，第三个故意和第二个重叠 */
 const PICKS = ['~/Projects/shop-web', '~/Projects/shop-api', '~/Projects/shop-api/docs', '~/Projects/shop-api-old']
 const MISSING = '~/Projects/old-site'
+const GENERAL = { name: 'General', does: 'Helps with anything in this project.' }
 const samples = () => [
-    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], sessions: [['Fix cart rounding error', ''], ['Add CSV export to orders', 'run'], ['Explain the tax module', ''], ['Coupon page', '']] },
-    { name: 'Blog', folders: ['~/Projects/blog'], sessions: [['Make the headline larger', 'need'], ['Upgrade the build script', '']] },
-    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], sessions: [] },
+    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], bots: [
+        { ...GENERAL, open: false, sessions: [['Explain the tax module', '']] },
+        { name: 'Frontend', does: 'Builds pages in shop-web. Follows the design guide and reuses existing components.', open: true, sessions: [['Coupon page', ''], ['Fix cart rounding error', 'run'], ['Make the checkout button larger', '']] },
+        { name: 'Reviewer', does: 'Reviews changes for bugs and missing tests. Does not edit code.', open: false, sessions: [['Review the coupon page', 'need'], ['Review the tax change', '']] },
+    ] },
+    { name: 'Blog', folders: ['~/Projects/blog'], bots: [{ ...GENERAL, open: true, sessions: [['Make the headline larger', 'need'], ['Upgrade the build script', '']] }] },
+    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], bots: [{ ...GENERAL, open: true, sessions: [] }] },
 ]
 
-/** 当前画面的全部状态。dialog：{ kind: 'edit', isNew, name, folders } 或 { kind: 'delete' } */
+/** 当前画面的全部状态。session 为 -1 表示停在 bot 自己的页面。dialog：{ kind: 'edit' | 'delete' | 'bot', ... } */
 let s
-const reset = (more = {}) => (s = { projects: samples(), current: 0, session: 0, menu: false, dialog: null, layout: 'one', later: false, ...more })
+const reset = (more = {}) => (s = { projects: samples(), current: 0, bot: 1, session: 0, menu: false, dialog: null, later: false, ...more })
+const editingBot = (bot) => ({ kind: 'bot', isNew: false, name: bot.name, does: bot.does })
 const editing = (project) => ({ kind: 'edit', isNew: false, name: project.name, folders: [...project.folders] })
 
 const SCREENS = [
     ['第一次打开', '还没有项目，侧栏是空的。点 New project 开始。', () => reset({ projects: [], current: -1 })],
     ['新建项目', '点 Add folder 会依次加入几个示例文件夹，第三个故意和前面的重叠。名字没填时，用第一个文件夹的名字。', () => reset({ projects: [], current: -1, dialog: { kind: 'edit', isNew: true, name: '', folders: PICKS.slice(0, 2) } })],
     ['文件夹重叠', '重叠的文件夹照样加进来，标红并写明原因；去掉其中一个之前不能创建。', () => reset({ projects: [], current: -1, dialog: { kind: 'edit', isNew: true, name: 'Shop', folders: PICKS.slice(0, 3) } })],
-    ['项目里', '侧栏只显示当前项目的会话。New session 不用再选文件夹。顶栏标题旁边是 Codex 能改的文件夹。', () => reset()],
+    ['项目里', '第一层是 bot，展开后是它的会话。点 bot 的名字进入它的页面，右边的箭头只展开和收起。Reviewer 收着，它有会话在等你，所以状态显示在 bot 这一行。', () => reset()],
+    ['bot 的页面', '点 bot 的名字就到这里。直接在下面输入，就开始一个新会话，所以侧栏不再需要 New session 按钮。', () => reset({ session: -1 })],
+    ['新建 bot', '点 Bots 旁边的 +。只有名字和职责要填，模型和权限有默认值。', () => reset({ session: -1, dialog: { kind: 'bot', isNew: true, name: '', does: '' } })],
+    ['刚建好的项目', '自带一个 General bot，不用先建 bot 就能开始。', () => reset({ current: 2, bot: 0, session: -1 })],
     ['切换项目', '点侧栏顶部的项目名打开。别的项目有事等你处理时，项目名旁边有橙点，菜单里写着是哪个。', () => reset({ menu: true })],
-    ['空项目', '刚建好、还没有会话的项目。', () => reset({ current: 2, session: -1 })],
     ['项目设置', '和新建是同一个窗口，左下角多了删除。改动只对之后新建的会话生效。', () => { reset(); s.dialog = editing(s.projects[0]) }],
-    ['文件夹找不到', '文件夹被移走或改名了。项目还能打开，在设置里标红，去掉或重新添加。', () => { reset(); s.projects[1].folders.push(MISSING); s.current = 1; s.dialog = editing(s.projects[1]) }],
+    ['文件夹找不到', '文件夹被移走或改名了。项目还能打开，在设置里标红，去掉或重新添加。', () => { reset(); s.projects[1].folders.push(MISSING); Object.assign(s, { current: 1, bot: 0 }); s.dialog = editing(s.projects[1]) }],
     ['删除项目', '只删 App 里的记录，不动文件夹。', () => reset({ dialog: { kind: 'delete' } })],
-    ['另一种侧栏', '对比用：所有项目列在一起。能同时看到各项目的会话，但以后每个项目再加文档、记忆、Skill、Bot，会很长。', () => reset({ layout: 'all' })],
-    ['以后的样子', '第 2 到 4 步做完后，项目里会多出文档、记忆、Skill 和 Bot。这次不做，用来确认布局放得下。', () => reset({ later: true })],
+    ['以后的样子', '文档、记忆和 Skill 固定在侧栏底部，整个项目共用。这次不做，用来确认布局放得下。', () => reset({ later: true })],
 ]
 
 /** 找出文件夹的问题：和前面某个相同、互相包含，或者找不到。返回每个文件夹的说明，没问题的是空字符串 */
@@ -122,20 +137,27 @@ function problems(folders) {
 }
 
 const STATUS = { run: '<span class="small ok">Running</span>', need: '<span class="small warn">Needs you</span>', '': '' }
-const needs = (project) => project.sessions.some(([, status]) => status === 'need')
-const sessionRow = ([title, status], p, i) => `<button class="row ${p === s.current && i === s.session ? 'sel' : ''}" data-do="open" data-p="${p}" data-i="${i}"><span class="grow cut">${esc(title)}</span>${STATUS[status]}</button>`
+const has = (bot, status) => bot.sessions.some(([, x]) => x === status)
+const needs = (project) => project.bots.some((bot) => has(bot, 'need'))
+const avatar = (bot, cls = '') => `<span class="avatar ${cls}">${esc(bot.name[0] ?? '?')}</span>`
+
+function botRow(bot, b) {
+    // 收起时看不到会话，把最要紧的状态提到 bot 这一行：等你处理的优先于运行中的
+    const status = bot.open ? '' : has(bot, 'need') ? 'need' : has(bot, 'run') ? 'run' : ''
+    const active = b === s.bot
+    return `<div class="bot"><button class="row ${active && s.session < 0 ? 'sel' : ''}" data-do="bot" data-b="${b}">${avatar(bot)}<span class="grow cut">${esc(bot.name)}</span>${STATUS[status]}</button>
+        ${bot.sessions.length ? `<button class="icon" title="${bot.open ? 'Hide sessions' : 'Show sessions'}" aria-expanded="${bot.open}" data-do="toggle" data-b="${b}">${icon(bot.open ? 'down' : 'right')}</button>` : ''}</div>
+        ${bot.open && bot.sessions.length ? `<div class="sessions">${bot.sessions.map(([title, x], i) => `<button class="row ${active && i === s.session ? 'sel' : ''}" data-do="open" data-b="${b}" data-i="${i}"><span class="grow cut">${esc(title)}</span>${STATUS[x]}</button>`).join('')}</div>` : ''}`
+}
 
 function sidebar() {
     const project = s.projects[s.current]
     if (!project) return ''
-    if (s.layout === 'all') {
-        return `<button class="row" data-do="new">${icon('plus')}New project</button>` + s.projects.map((item, p) => `<div class="label"><span class="grow cut">${esc(item.name)}</span><button class="icon" title="New session" data-do="session" data-p="${p}">${icon('plus')}</button></div>${item.sessions.map((x, i) => sessionRow(x, p, i)).join('')}`).join('')
-    }
-    const later = s.later ? `<div style="height:12px"></div>` + [['doc', 'Docs'], ['memory', 'Memory'], ['skill', 'Skills'], ['bot', 'Bots']].map(([i, t]) => `<button class="row">${icon(i)}${t}</button>`).join('') : ''
     const other = s.projects.some((item, p) => p !== s.current && needs(item))
-    return `<button class="row switch" data-do="menu" aria-expanded="${s.menu}"><span class="grow cut">${esc(project.name)}</span>${other ? '<span class="dot" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>
-        <div style="height:12px"></div><button class="row" data-do="session" data-p="${s.current}">${icon('plus')}New session</button>${later}
-        ${project.sessions.length ? `<div class="label">Sessions</div>${project.sessions.map((x, i) => sessionRow(x, s.current, i)).join('')}` : ''}`
+    const later = s.later ? `<div style="border-top:1px solid var(--line);margin:0 -12px;padding:8px 12px 0">${[['doc', 'Docs'], ['memory', 'Memory'], ['skill', 'Skills']].map(([i, t]) => `<button class="row">${icon(i)}${t}</button>`).join('')}</div>` : ''
+    return `<button class="row switch" style="flex:none" data-do="menu" aria-expanded="${s.menu}"><span class="grow cut">${esc(project.name)}</span>${other ? '<span class="dot" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>
+        <div class="label" style="padding-right:6px"><span class="grow">Bots</span><button class="icon" title="New bot" data-do="newbot">${icon('plus')}</button></div>
+        <div class="bots">${project.bots.map(botRow).join('')}</div>${later}`
 }
 
 const menu = () => `<div class="menu" role="menu">${s.projects.map((item, p) => `<button class="row ${p === s.current ? 'sel' : ''}" style="font-weight:400" data-do="project" data-p="${p}">${icon('check', p === s.current ? 'link' : 'hide')}<span class="grow">${esc(item.name)}<span class="small t3 cut" style="display:block;margin-top:2px">${item.folders.map(base).map(esc).join(', ')}</span></span>${needs(item) ? STATUS.need : ''}</button>`).join('')}
@@ -144,19 +166,28 @@ const menu = () => `<div class="menu" role="menu">${s.projects.map((item, p) => 
 function content() {
     const project = s.projects[s.current]
     if (!project) return `<div class="body"><div class="mid"><h2>Create your first project</h2><p>A project keeps its folders and chats in one place. It can hold more than one folder.</p><button class="btn main big" data-do="new">New project</button></div></div>`
-    const composer = `<div class="composer"><span class="t3">Message ${s.later ? 'Frontend bot' : 'Codex'}</span><div><span style="display:flex;gap:6px;align-items:center">${icon('shield')}Ask me</span><span>6.3 Astra, High</span><span class="send">${icon('up')}</span></div></div>`
+    const bot = project.bots[s.bot]
+    const composer = `<div class="composer"><span class="t3">Message ${esc(bot.name)}</span><div><span style="display:flex;gap:6px;align-items:center">${icon('shield')}Ask me</span><span>6.3 Astra, High</span><span class="send">${icon('up')}</span></div></div>`
     const where = project.folders.map(base).join(', ')
-    const [title] = project.sessions[s.session] ?? ['New session']
-    const top = `<header><span class="cut" style="font-weight:500">${esc(title)}</span><span class="t3 cut">${s.later ? 'Frontend bot' : esc(where)}</span></header>`
-    if (title === 'New session') return `${top}<div class="body"><div class="mid"><h2>What should Codex work on?</h2><p>It can read and edit files in ${esc(where)}. It asks before using the network.</p></div></div>${composer}`
-    return `${top}<div class="body"><div class="col"><div class="user">${esc(title)}, please.</div><div class="t3" style="display:flex;align-items:center;gap:8px;font-size:13px">${icon('right')}5 steps</div>
+    const [title] = bot.sessions[s.session] ?? [null]
+    if (!title) {
+        return `<header><span class="cut" style="font-weight:500">${esc(bot.name)}</span><span class="t3 cut">${esc(where)}</span><span class="grow"></span><button class="btn" style="font-size:13px" data-do="editbot">Edit bot</button></header>
+            <div class="body"><div class="mid">${avatar(bot, 'big2')}<h2>${esc(bot.name)}</h2><p>${esc(bot.does || 'No instructions yet.')}</p></div></div>${composer}`
+    }
+    return `<header><span class="cut" style="font-weight:500">${esc(title)}</span><span class="t3 cut">${esc(bot.name)}</span></header><div class="body"><div class="col"><div class="user">${esc(title)}, please.</div><div class="t3" style="display:flex;align-items:center;gap:8px;font-size:13px">${icon('right')}5 steps</div>
         <div style="line-height:22px">Done. ${project.folders[1] ? `The change touches two folders: the page in <span class="mono">${esc(base(project.folders[0]))}</span> and the endpoint it calls in <span class="mono">${esc(base(project.folders[1]))}</span>.` : `The change is in <span class="mono">${esc(base(project.folders[0]))}</span>.`} All tests pass.</div></div></div>${composer}`
 }
 
 function dialog() {
     const d = s.dialog
     if (!d) return ''
-    if (d.kind === 'delete') return `<div class="veil"><div class="dialog" style="max-width:400px" role="dialog"><h2>Delete “${esc(s.projects[s.current].name)}”?</h2><p class="t2" style="margin-top:6px">This removes the project and its chats from Agent Home. It cannot be undone. Your folders are not touched.</p><div class="foot"><button class="btn" data-do="close">Cancel</button><button class="btn danger" data-do="remove">Delete project</button></div></div></div>`
+    if (d.kind === 'delete') return `<div class="veil"><div class="dialog" style="max-width:400px" role="dialog"><h2>Delete “${esc(s.projects[s.current].name)}”?</h2><p class="t2" style="margin-top:6px">This removes the project with its bots and chats from Agent Home. It cannot be undone. Your folders are not touched.</p><div class="foot"><button class="btn" data-do="close">Cancel</button><button class="btn danger" data-do="remove">Delete project</button></div></div></div>`
+    if (d.kind === 'bot') return `<div class="veil"><div class="dialog" role="dialog"><h2>${d.isNew ? 'New bot' : 'Edit bot'}</h2>
+        <label class="field" for="name">Name</label><input id="name" value="${esc(d.name)}" placeholder="Frontend">
+        <label class="field" for="does">What it does</label><textarea id="does" placeholder="Builds pages in shop-web. Follows the design guide.">${esc(d.does)}</textarea>
+        <div class="two"><label class="field" for="model">Runs on</label><label class="field" for="mode">Permission</label><select id="model"><option>Codex, 6.3 Astra, High</option><option>Codex, 6.2 Sol, Medium</option></select><select id="mode"><option>Ask me</option><option>Auto review</option><option>Full access</option></select></div>
+        <p class="t3 small" style="margin-top:8px">You can still switch both in a session.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <div class="foot">${d.isNew || s.projects[s.current].bots.length < 2 ? '' : '<button class="btn bad" style="margin-right:auto" data-do="dropbot">Delete bot</button>'}<button class="btn" data-do="close">Cancel</button><button class="btn main" data-do="savebot">${d.isNew ? 'Create bot' : 'Save'}</button></div></div></div>`
     const found = problems(d.folders), ready = d.folders.length > 0 && found.every((x) => !x)
     return `<div class="veil"><div class="dialog" role="dialog"><h2>${d.isNew ? 'New project' : 'Project settings'}</h2>
         <label class="field" for="name">Name</label><input id="name" value="${esc(d.name)}" placeholder="${esc(d.folders[0] ? base(d.folders[0]) : 'Project name')}">
@@ -170,9 +201,19 @@ function dialog() {
 /** 窗口里每个按钮做什么，键就是按钮上的 data-do */
 const DO = {
     menu: () => (s.menu = !s.menu),
-    project: (b) => Object.assign(s, { current: +b.dataset.p, session: s.projects[+b.dataset.p].sessions.length ? 0 : -1, menu: false }),
-    open: (b) => Object.assign(s, { current: +b.dataset.p, session: +b.dataset.i }),
-    session: (b) => Object.assign(s, { current: +b.dataset.p, session: -1 }),
+    project: (b) => Object.assign(s, { current: +b.dataset.p, bot: 0, session: -1, menu: false }),
+    open: (b) => Object.assign(s, { bot: +b.dataset.b, session: +b.dataset.i }),
+    bot: (b) => { Object.assign(s, { bot: +b.dataset.b, session: -1 }); s.projects[s.current].bots[s.bot].open = true },
+    toggle: (b) => { const bot = s.projects[s.current].bots[+b.dataset.b]; bot.open = !bot.open },
+    newbot: () => (s.dialog = { kind: 'bot', isNew: true, name: '', does: '' }),
+    editbot: () => (s.dialog = editingBot(s.projects[s.current].bots[s.bot])),
+    savebot: () => {
+        const { isNew, name, does } = s.dialog, bots = s.projects[s.current].bots
+        if (!name.trim()) return document.getElementById('name').focus()
+        if (isNew) { bots.push({ name: name.trim(), does, open: true, sessions: [] }); Object.assign(s, { bot: bots.length - 1, session: -1 }) } else Object.assign(bots[s.bot], { name: name.trim(), does })
+        s.dialog = null
+    },
+    dropbot: () => { s.projects[s.current].bots.splice(s.bot, 1); Object.assign(s, { bot: 0, session: -1, dialog: null }) },
     new: () => Object.assign(s, { menu: false, dialog: { kind: 'edit', isNew: true, name: '', folders: [] } }),
     settings: () => Object.assign(s, { menu: false, dialog: editing(s.projects[s.current]) }),
     add: () => s.dialog.folders.push(PICKS.find((x) => !s.dialog.folders.includes(x)) ?? PICKS[0]),
@@ -180,12 +221,12 @@ const DO = {
     main: (b) => s.dialog.folders.unshift(...s.dialog.folders.splice(+b.dataset.i, 1)),
     close: () => (s.dialog = null),
     ask: () => (s.dialog = { kind: 'delete' }),
-    remove: () => { s.projects.splice(s.current, 1); Object.assign(s, { current: s.projects.length ? 0 : -1, session: 0, dialog: null }) },
+    remove: () => { s.projects.splice(s.current, 1); Object.assign(s, { current: s.projects.length ? 0 : -1, bot: 0, session: -1, dialog: null }) },
     save: () => {
         const { isNew, name, folders } = s.dialog
         if (!folders.length || problems(folders).some(Boolean)) return
         const saved = { name: name.trim() || base(folders[0]), folders }
-        if (isNew) { s.projects.push({ ...saved, sessions: [] }); Object.assign(s, { current: s.projects.length - 1, session: -1 }) } else Object.assign(s.projects[s.current], saved)
+        if (isNew) { s.projects.push({ ...saved, bots: [{ ...GENERAL, open: true, sessions: [] }] }); Object.assign(s, { current: s.projects.length - 1, bot: 0, session: -1 }) } else Object.assign(s.projects[s.current], saved)
         s.dialog = null
     },
 }
@@ -200,8 +241,8 @@ function go(index) {
     draw()
 }
 bar.onclick = (event) => { const b = event.target.closest('button'); if (b?.id === 'tone') document.documentElement.classList.toggle('dark'); else if (b) { location.hash = +b.dataset.go + 1; go(+b.dataset.go) } }
-win.onclick = (event) => { const b = event.target.closest('[data-do]'); if (b) { DO[b.dataset.do](b); draw() } else if (s.menu && !event.target.closest('.menu')) { s.menu = false; draw() } }
-win.oninput = (event) => { if (event.target.id === 'name') s.dialog.name = event.target.value }
+win.onclick = (event) => { const b = event.target.closest('[data-do]'); if (b) { const stay = b.dataset.do === 'savebot' && !s.dialog.name.trim(); DO[b.dataset.do](b); if (!stay) draw() } else if (s.menu && !event.target.closest('.menu')) { s.menu = false; draw() } }
+win.oninput = (event) => { if (event.target.id === 'name' || event.target.id === 'does') s.dialog[event.target.id] = event.target.value }
 document.onkeydown = (event) => { if (event.key === 'Escape') { s.menu = false; s.dialog = null; draw() } }
 go(Math.min(SCREENS.length, Math.max(1, parseInt(location.hash.slice(1)) || 1)) - 1)
 </script>
