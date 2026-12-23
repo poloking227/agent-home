@@ -8,7 +8,8 @@ import remarkGfm from 'remark-gfm'
  * React 会以为换了组件，把里面的元素拆掉重建（表现为选中的文字丢失、滚动位置跳动）。
  */
 const REMARK_PLUGINS = [remarkGfm]
-const REHYPE_PLUGINS = [rehypeHighlight]
+const HIGHLIGHT = [rehypeHighlight]
+const NO_HIGHLIGHT: [] = []
 
 const COMPONENTS: Components = {
     // 网页和邮件链接交给主进程，用系统浏览器打开（target="_blank" 会触发 setWindowOpenHandler）。
@@ -41,11 +42,14 @@ const COMPONENTS: Components = {
  *
  * 用 memo 包住：流式回复时每来几个字，整个聊天记录都会重新渲染一遍，
  * 文字没变的消息直接用上次的结果，不用再解析。
+ *
+ * streaming 表示这段文字还在增加，此时代码先不上色，写完再上：每来几个字都要把整段重新处理一遍，
+ * 上色占了大部分时间（1000 行代码约 29 毫秒，不上色约 3 毫秒），会让长回复变卡。
  */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming: boolean }) {
     return (
         <div className="markdown select-text">
-            <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
+            <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={streaming ? NO_HIGHLIGHT : HIGHLIGHT} components={COMPONENTS}>
                 {text}
             </ReactMarkdown>
         </div>

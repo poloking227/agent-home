@@ -27,7 +27,7 @@ export function ThoughtBlock({ item, thinking }: ThoughtBlockProps) {
             </button>
             {open && (
                 <div className="mt-1.5 ml-1.5 border-l border-black/10 pl-3 dark:border-white/10">
-                    <Markdown text={item.text} />
+                    <Markdown text={item.text} streaming={thinking} />
                 </div>
             )}
         </div>
