@@ -37,7 +37,7 @@ desktop ──▶ core
 
 `window.agentHome` 是 core、desktop、ui 三方共享的约定，要一起改，并放在**同一个提交**里：
 
-1. 在 core 里实现功能，并在 core 中定义或更新 `window.agentHome` 的 TS 接口类型（计划中，目前还没有这个类型）。
+1. 在 core 里实现功能，并更新 `window.agentHome` 的类型 `AgentHomeApi`，在 [core/src/api.ts](core/src/api.ts)。
 2. 在 [desktop/src/main](desktop/src/main) 里用 `ipcMain.handle` 注册，调用 core。
 3. 在 [desktop/src/preload/index.ts](desktop/src/preload/index.ts) 里用 `ipcRenderer.invoke` 暴露对应方法。
 4. 在 ui 里调用。
