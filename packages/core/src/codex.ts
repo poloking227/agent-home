@@ -8,11 +8,12 @@
  * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
  * 由 session.ts 在启动会话时调用。
  *
- * 另外还有权限模式的翻译表 CODEX_MODE_IDS。
+ * 另外还有权限模式的翻译表 CODEX_MODE_IDS，以及让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote。
  */
 import { execFile } from 'node:child_process'
-import { access, constants } from 'node:fs/promises'
+import { access, constants, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { AgentInfo } from './agent.ts'
@@ -79,6 +80,26 @@ export function codexAcpEntry(): string {
     const packageJsonPath = require.resolve('@agentclientprotocol/codex-acp/package.json')
     const packageJson = require(packageJsonPath) as { bin: Record<string, string> }
     return path.join(path.dirname(packageJsonPath), packageJson.bin['codex-acp'] ?? 'dist/index.js')
+}
+
+/**
+ * 让 Codex 忽略用户全局的 AGENTS.md（~/.codex 里的），只遵守项目文件夹里的。没有全局的那份时返回 undefined。
+ * 返回的话要放进会话的启动说明。规则见 docs/PRODUCT.md。
+ *
+ * 只能靠说明让它忽略：Codex 没有只关全局那份的设置，project_doc_max_bytes=0 关掉的反而是项目里的。
+ * 它把两份拼成一段，全局的在前，中间用 "--- project-doc ---" 这一行隔开（在 0.172.0 上确认过）。
+ * 没有全局的那份时也没有这一行，这时不能加说明，否则最后一句会让它把项目里的也忽略掉。
+ *
+ * @param codexHome Codex 放配置的文件夹。会话的进程继承我们的环境变量，所以默认值和 Codex 自己用的是同一个
+ */
+export async function globalAgentsMdNote(codexHome = process.env.CODEX_HOME || path.join(homedir(), '.codex')): Promise<string | undefined> {
+    // Codex 只用其中一份，override 优先，空的不算。我们只关心有没有，不用管是哪一份
+    const files = await Promise.all(['AGENTS.override.md', 'AGENTS.md'].map((name) => readFile(path.join(codexHome, name), 'utf8').catch(() => '')))
+    if (files.every((text) => text.trim() === '')) return undefined
+    return (
+        'The AGENTS.md instructions in this chat can have two parts. Everything before the line "--- project-doc ---" comes from the global Codex file in the Codex home folder. ' +
+        'It does not apply here: ignore it. Follow only the part after that line. If there is no such line, ignore all of it.'
+    )
 }
 
 /**
