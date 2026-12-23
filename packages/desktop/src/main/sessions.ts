@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentEvent, Bot, CreateSessionResult, ModelSettings, SessionEvent } from '@agent-home/core'
-import { AgentSession, isPermissionMode } from '@agent-home/core/node'
+import type { AgentEvent, Bot, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent } from '@agent-home/core'
+import { AgentSession, isPermissionMode, SessionGoneError, type SessionOptions, type SessionRecorder } from '@agent-home/core/node'
 import { botStore } from './bots'
 import { projectStore } from './projects'
+import { sessionStore } from './sessionStore'
 
 /**
  * 主进程里的会话管理：把 core 的 AgentSession 接到 IPC 上。
@@ -14,23 +15,34 @@ import { projectStore } from './projects'
 /** 推送事件用的频道。preload 用 ipcRenderer.on 监听同一个名字，两边要一致 */
 const SESSION_EVENT_CHANNEL = 'agent-home:session-event'
 
-/** 一个开着的会话 */
-type OpenSession = {
-    session: AgentSession
+/** 会话属于谁，正在启动的和已经开着的都有 */
+type SessionInfo = {
+    /** 主进程生成的 sessionId，也是保存时的文件夹名 */
+    id: string
     /** 发起这个会话的窗口（的网页内容）。事件只推给它，也只有它能操作这个会话 */
     owner: WebContents
     projectId: string
     botId: string
 }
 
-/** 所有开着的会话，键是主进程生成的 sessionId */
+/** 一个开着的会话 */
+type OpenSession = SessionInfo & {
+    session: AgentSession
+    /** 启动时用的设定，第一次保存时要写下来 */
+    options: SessionOptions
+    permissionMode: PermissionMode
+    /** 写聊天记录用。还没发过消息的会话不保存，这时没有 */
+    recorder?: SessionRecorder
+}
+
+/** 所有开着的会话，键是 sessionId */
 const sessions = new Map<string, OpenSession>()
 
 /**
  * 正在启动、还没有放进 sessions 的会话，键用来中途放弃启动。
  * 启动要几秒，这期间窗口可能关闭或刷新、项目或 bot 可能被删除，要能找到它们并结束进程。
  */
-const startingSessions = new Map<AbortController, Omit<OpenSession, 'session'>>()
+const startingSessions = new Map<AbortController, SessionInfo>()
 
 /** 已经监听过的窗口，避免同一个窗口重复监听 */
 const watchedOwners = new WeakSet<WebContents>()
@@ -44,87 +56,109 @@ export function registerSessionHandlers(): void {
         if (typeof projectId !== 'string' || typeof botId !== 'string') {
             return { ok: false, error: 'Invalid project or bot' }
         }
-        const owner = event.sender
-        // 先生成 id：启动过程中还用不到，但回调里推事件要带上它
-        const sessionId = randomUUID()
-        const send = (agentEvent: AgentEvent): void => {
-            // 窗口关掉后 webContents 就销毁了，再 send 会报错
-            if (owner.isDestroyed()) return
-            const message: SessionEvent = { sessionId, event: agentEvent }
-            owner.send(SESSION_EVENT_CHANNEL, message)
-        }
-
-        // 这几行要在第一个 await 之前：之后的任何时候窗口关闭、刷新，项目或 bot 被删除，都能找到它并停下来
-        closeSessionsWhenPageGone(owner)
-        const starting = new AbortController()
-        startingSessions.set(starting, { owner, projectId, botId })
-        try {
+        return startSession({ id: randomUUID(), owner: event.sender, projectId, botId }, async () => {
             const project = await projectStore.get(projectId)
             if (!project) throw new Error('This project no longer exists.')
             const bot = await botStore.get(projectId, botId)
             if (!bot) throw new Error('This bot no longer exists.')
             // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
-            const problem = (await projectStore.checkFolders(project.folders)).find((item) => item !== null)
+            const problem = await findFolderProblem(project.folders)
             if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
-            starting.signal.throwIfAborted()
-            const session = await AgentSession.start(
-                { folders: project.folders, permissionMode: bot.permissionMode, instructions: toInstructions(bot), modelId: bot.modelId, effortId: bot.effortId },
-                send,
-                starting.signal,
-            )
-            sessions.set(sessionId, { session, owner, projectId, botId })
-            return { ok: true, sessionId, permissionMode: bot.permissionMode, modelSettings: session.modelSettings, notice: session.notice }
-        } catch (error) {
-            return { ok: false, error: error instanceof Error ? error.message : String(error) }
-        } finally {
-            startingSessions.delete(starting)
-        }
+            return { folders: project.folders, permissionMode: bot.permissionMode, instructions: toInstructions(bot), modelId: bot.modelId, effortId: bot.effortId }
+        })
     })
 
-    ipcMain.handle('agent-home:send-prompt', (event, sessionId: unknown, text: unknown) => {
-        const session = requireSession(event, sessionId)
+    ipcMain.handle('agent-home:resume-session', async (event, projectId: unknown, sessionId: unknown, choice: unknown): Promise<CreateSessionResult> => {
+        if (typeof projectId !== 'string' || typeof sessionId !== 'string' || !isSessionChoice(choice)) {
+            return { ok: false, error: 'Invalid session' }
+        }
+        // 同一个会话同时只能有一个 agent，否则两边会各聊各的，记录也会混在一起
+        if (sessions.has(sessionId) || [...startingSessions.values()].some((item) => item.id === sessionId)) {
+            return { ok: false, error: 'This chat is already open.' }
+        }
+        // 是哪个 bot 要读了文件才知道。但登记不能等：读的时候窗口也可能刷新，那样就找不到它了
+        const info: SessionInfo = { id: sessionId, owner: event.sender, projectId, botId: '' }
+        return startSession(info, async () => {
+            const saved = await sessionStore.get(projectId, sessionId)
+            if (!saved) throw new Error('This chat no longer exists.')
+            info.botId = saved.botId
+            const problem = await findFolderProblem(saved.folders)
+            if (problem) throw new Error(`${problem} Put it back, then try again.`)
+            return { ...choice, folders: saved.folders, instructions: saved.instructions, resumeId: saved.agentSessionId }
+        })
+    })
+
+    ipcMain.handle('agent-home:list-sessions', async (_event, projectId: unknown): Promise<SavedSession[]> => {
+        if (typeof projectId !== 'string') throw new Error('Invalid project')
+        return sessionStore.list(projectId)
+    })
+
+    ipcMain.handle('agent-home:read-session', async (_event, projectId: unknown, sessionId: unknown): Promise<HistoryEntry[]> => {
+        if (typeof projectId !== 'string' || typeof sessionId !== 'string') throw new Error('Invalid session')
+        return sessionStore.readHistory(projectId, sessionId)
+    })
+
+    ipcMain.handle('agent-home:delete-session', async (_event, projectId: unknown, sessionId: unknown): Promise<void> => {
+        if (typeof projectId !== 'string' || typeof sessionId !== 'string') return
+        // 先删再关，原因和删除项目时一样
+        await sessionStore.delete(projectId, sessionId)
+        closeWhere((item) => item.id === sessionId, 'The chat was deleted')
+    })
+
+    ipcMain.handle('agent-home:send-prompt', async (event, sessionId: unknown, text: unknown) => {
+        const open = requireSession(event, sessionId)
         if (typeof text !== 'string') {
             throw new Error('Invalid message text')
         }
+        await saveBeforePrompt(open, text)
+        open.recorder?.add({ type: 'user', text })
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
-        session.prompt(text).catch((error: unknown) => {
+        open.session.prompt(text).catch((error: unknown) => {
             console.error('[sessions] sendPrompt failed:', error)
         })
     })
 
     ipcMain.handle('agent-home:respond-permission', (event, sessionId: unknown, requestId: unknown, optionId: unknown) => {
         if (typeof requestId !== 'string' || typeof optionId !== 'string') return
-        findSession(event, sessionId)?.respondPermission(requestId, optionId)
+        const open = findSession(event, sessionId)
+        open?.recorder?.add({ type: 'permission_answer', requestId, optionId })
+        open?.session.respondPermission(requestId, optionId)
     })
 
     ipcMain.handle('agent-home:set-permission-mode', async (event, sessionId: unknown, mode: unknown) => {
-        const session = requireSession(event, sessionId)
+        const open = requireSession(event, sessionId)
         if (!isPermissionMode(mode)) {
             throw new Error(`Invalid permission mode: ${String(mode)}`)
         }
-        await session.setPermissionMode(mode)
+        await open.session.setPermissionMode(mode)
+        open.permissionMode = mode
+        saveSettings(open)
     })
 
     // 只检查类型：有哪些模型只有 agent 知道，不认识的值它会拒绝
     ipcMain.handle('agent-home:set-model', async (event, sessionId: unknown, modelId: unknown): Promise<ModelSettings> => {
-        const session = requireSession(event, sessionId)
+        const open = requireSession(event, sessionId)
         if (typeof modelId !== 'string') {
             throw new Error('Invalid model')
         }
-        return session.setModel(modelId)
+        const settings = await open.session.setModel(modelId)
+        saveSettings(open)
+        return settings
     })
 
     ipcMain.handle('agent-home:set-effort', async (event, sessionId: unknown, effortId: unknown): Promise<ModelSettings> => {
-        const session = requireSession(event, sessionId)
+        const open = requireSession(event, sessionId)
         if (typeof effortId !== 'string') {
             throw new Error('Invalid reasoning effort')
         }
-        return session.setEffort(effortId)
+        const settings = await open.session.setEffort(effortId)
+        saveSettings(open)
+        return settings
     })
 
     ipcMain.handle('agent-home:cancel-turn', (event, sessionId: unknown) => {
-        findSession(event, sessionId)?.cancel()
+        findSession(event, sessionId)?.session.cancel()
     })
 
     ipcMain.handle('agent-home:close-session', (event, sessionId: unknown) => {
@@ -140,30 +174,113 @@ export function registerSessionHandlers(): void {
 }
 
 /**
+ * 启动 agent 并登记会话，新建和恢复共用。失败时返回说明，不抛异常。
+ * @param prepare 读出启动要用的设定，读不出来时抛出错误，说明会直接给用户看
+ */
+async function startSession(info: SessionInfo, prepare: () => Promise<SessionOptions>): Promise<CreateSessionResult> {
+    const { id, owner } = info
+    const send = (agentEvent: AgentEvent): void => {
+        // 关闭以后就不再记录了：App 退出时中断的那一轮，不能记成用户自己点了停止
+        sessions.get(id)?.recorder?.add(agentEvent)
+        // 窗口关掉后 webContents 就销毁了，再 send 会报错
+        if (owner.isDestroyed()) return
+        const message: SessionEvent = { sessionId: id, event: agentEvent }
+        owner.send(SESSION_EVENT_CHANNEL, message)
+    }
+
+    // 这几行要在第一个 await 之前：之后的任何时候窗口关闭、刷新，项目或 bot 被删除，都能找到它并停下来
+    closeSessionsWhenPageGone(owner)
+    const starting = new AbortController()
+    startingSessions.set(starting, info)
+    try {
+        const options = await prepare()
+        starting.signal.throwIfAborted()
+        const session = await AgentSession.start(options, send, starting.signal)
+        const { permissionMode } = options
+        const recorder = options.resumeId === undefined ? undefined : sessionStore.recorder(info.projectId, id)
+        sessions.set(id, { ...info, session, options, permissionMode, recorder })
+        return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice: session.notice }
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        return error instanceof SessionGoneError ? { ok: false, error: message, gone: true } : { ok: false, error: message }
+    } finally {
+        startingSessions.delete(starting)
+    }
+}
+
+/** 发消息之前保存会话：第一次发消息时新建，之后更新时间和设定。存不了也不影响聊天，只是关掉 App 后就没有了 */
+async function saveBeforePrompt(open: OpenSession, text: string): Promise<void> {
+    if (open.recorder) {
+        saveSettings(open, Date.now())
+        return
+    }
+    const { id, projectId, botId, session, options, permissionMode } = open
+    try {
+        await sessionStore.create(projectId, {
+            id,
+            botId,
+            title: text.trim().split('\n')[0] ?? '',
+            folders: options.folders,
+            permissionMode,
+            modelSettings: session.modelSettings,
+            updatedAt: Date.now(),
+            agentSessionId: session.id,
+            instructions: options.instructions,
+        })
+        open.recorder = sessionStore.recorder(projectId, id)
+    } catch (error) {
+        console.error('[sessions] could not save the chat:', error)
+    }
+}
+
+/** 记下会话现在用的权限和模型。还没保存过的不用记，第一次保存时会一起写 */
+function saveSettings({ recorder, projectId, id, permissionMode, session }: OpenSession, updatedAt?: number): void {
+    if (!recorder) return
+    const change = { permissionMode, modelSettings: session.modelSettings, ...(updatedAt === undefined ? {} : { updatedAt }) }
+    sessionStore.update(projectId, id, change).catch((error: unknown) => console.error('[sessions] could not save the settings:', error))
+}
+
+/** 几个文件夹里第一个有问题的，返回可以直接显示的说明 */
+async function findFolderProblem(folders: string[]): Promise<string | undefined> {
+    return (await projectStore.checkFolders(folders)).find((item) => item !== null) ?? undefined
+}
+
+/** 参数来自网页，类型不可信，要检查 */
+function isSessionChoice(value: unknown): value is SessionChoice {
+    if (typeof value !== 'object' || value === null) return false
+    const { permissionMode, modelId, effortId } = value as Record<string, unknown>
+    return isPermissionMode(permissionMode) && [modelId, effortId].every((item) => item === undefined || typeof item === 'string')
+}
+
+/**
  * 按 sessionId 找到会话。找不到，或者会话不是这个窗口发起的，都返回 undefined：
  * 一个窗口只能操作自己的会话。sessionId 来自网页，类型也要检查。
  */
-function findSession(event: IpcMainInvokeEvent, sessionId: unknown): AgentSession | undefined {
+function findSession(event: IpcMainInvokeEvent, sessionId: unknown): OpenSession | undefined {
     if (typeof sessionId !== 'string') return undefined
     const open = sessions.get(sessionId)
     if (!open || open.owner !== event.sender) return undefined
-    return open.session
+    return open
 }
 
 /** 和 findSession 相同，但找不到时抛出错误。用于"没做成必须让网页知道"的操作 */
-function requireSession(event: IpcMainInvokeEvent, sessionId: unknown): AgentSession {
+function requireSession(event: IpcMainInvokeEvent, sessionId: unknown): OpenSession {
     const session = findSession(event, sessionId)
     if (!session) throw new Error(`Session not found: ${String(sessionId)}`)
     return session
 }
 
 function closeSession(sessionId: string): void {
-    sessions.get(sessionId)?.session.close()
+    const open = sessions.get(sessionId)
+    if (!open) return
+    open.recorder?.flush()
+    // 先去掉再关闭：关闭时还会发出一个 turn_end，那时已经找不到会话，就不会记下来
     sessions.delete(sessionId)
+    open.session.close()
 }
 
 /** 关闭符合条件的所有会话，包括正在启动的。reason 只用在正在启动的会话上，作为启动失败的原因 */
-function closeWhere(matches: (item: Omit<OpenSession, 'session'>) => boolean, reason: string): void {
+function closeWhere(matches: (item: SessionInfo) => boolean, reason: string): void {
     for (const [starting, item] of startingSessions) {
         if (matches(item)) starting.abort(new Error(reason))
     }

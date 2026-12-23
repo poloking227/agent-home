@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import type { Bot, SaveBotResult } from '@agent-home/core'
 import { BotStore, isBotDraft } from '@agent-home/core/node'
 import { projectStore } from './projects'
+import { sessionStore } from './sessionStore'
 
 /**
  * 主进程里的 Bot 管理：把 core 的 BotStore 接到 IPC 上。
@@ -32,7 +33,8 @@ export function registerBotHandlers(closeBotSessions: (projectId: string, botId:
         if (typeof projectId !== 'string' || typeof botId !== 'string') return
         // General 删不掉，也就不能关它的会话
         if ((await botStore.get(projectId, botId))?.builtIn) return
-        // 先删再关会话，原因和删除项目时一样
+        // 先删会话再删 bot：中途失败的话 bot 还在，可以再删一次；反过来的话，剩下的会话没有 bot，再也看不到了
+        await sessionStore.deleteByBot(projectId, botId)
         await botStore.delete(projectId, botId)
         closeBotSessions(projectId, botId)
     })

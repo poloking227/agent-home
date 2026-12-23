@@ -14,6 +14,8 @@ export type { Project, ProjectDraft, SaveProjectResult } from './project'
 
 export type { AgentInfo } from './agent'
 
+export type { HistoryEntry, SavedSession, SessionChoice } from './savedSession'
+
 export type { Bot, BotDraft, SaveBotResult } from './bot'
 
 export type { AgentHomeApi, CreateSessionResult } from './api'

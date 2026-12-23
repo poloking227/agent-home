@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project, SessionEvent, ToolCallKind } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -21,19 +21,33 @@ export type ChatItem =
      * expired 为 true 表示那一轮结束时用户还没选，请求已经作废，卡片永远不能再点。
      */
     | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string; expired?: true }
-    /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因 */
-    | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> }
+    /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因；interrupted 表示上次没跑完 App 就关了 */
+    | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> | 'interrupted' }
 
 /** 和某个 bot 的一次会话，以及它的全部聊天记录 */
 export type SessionView = {
     /** 界面自己生成的 id，从头到尾不变，用作 React 的 key 和"当前选中哪个会话" */
     id: string
-    /** 主进程给的会话 id，启动成功以后才有。发消息、收事件都用它，不要和上面的 id 混用 */
+    /**
+     * 主进程给的会话 id，第一次启动成功以后才有，保存和恢复都用它，不会变。发消息、收事件也用它，不要和上面的 id 混用。
+     * 有它不代表 agent 正在运行，要看 status。
+     */
     sessionId?: string
-    /** agent 进程的启动情况：启动要几秒，成功后变成 ready，才能发消息 */
-    status: 'starting' | 'ready' | 'failed'
+    /**
+     * 背后的 agent 进程的情况。启动要几秒，变成 ready 才能把消息交给它；
+     * idle 表示没有启动：以前的会话打开时是这样，聊完离开后也会关掉，发消息时再启动
+     */
+    status: 'idle' | 'starting' | 'ready' | 'failed'
     /** 启动失败的原因，可以直接显示给用户；只在 status 为 failed 时有值 */
     error?: string
+    /** 启动失败，而且 agent 那边的记录已经没有了，重试也没用，只能看 */
+    gone?: true
+    /** 是不是草稿：还没发过消息，不出现在侧栏里，也不保存 */
+    draft: boolean
+    /** 保存过的会话，聊天记录要打开时才读。读完以后没有这一项，这之前 items 是空的 */
+    history?: 'unloaded' | 'loading' | 'failed'
+    /** 最近一次发消息的时间，毫秒。侧栏按它排序，新的在前 */
+    updatedAt: number
     /** 当前的权限模式，启动成功以后才有。只在主进程确认切换成功后才更新，保证显示的就是实际的 */
     permissionMode?: PermissionMode
     /** 当前的模型设置，启动成功以后才有；agent 不支持选模型时一直没有。同样只在确认切换成功后更新 */
@@ -152,25 +166,59 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
 
 /** 新建一个还在启动的会话，等主进程返回结果后再用 finishStarting 更新 */
 export function startingSession(project: Project, botId: string): SessionView {
-    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
+    return { id: makeId('session'), status: 'starting', draft: true, updatedAt: Date.now(), title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
 }
 
-/** 是不是草稿：还没发过消息，不出现在侧栏里 */
-export function isDraft(session: SessionView): boolean {
-    return session.items.length === 0
+/** 把保存过的会话变成界面用的格式。聊天记录还没读，agent 也没有启动 */
+export function savedSessionView(projectId: string, saved: SavedSession): SessionView {
+    const { id, botId, title, folders, permissionMode, modelSettings, updatedAt } = saved
+    return { id, sessionId: id, status: 'idle', draft: false, history: 'unloaded', updatedAt, title, agentName: 'Codex', projectId, botId, folders, permissionMode, modelSettings, running: false, items: [] }
+}
+
+/** 读聊天记录的进展。id 是界面自己的 id */
+export function setHistoryState(sessions: SessionView[], id: string, history: SessionView['history']): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, history } : session))
+}
+
+/** 聊天记录读好了：把当时发生的事按顺序重放一遍，得到和当时一样的 items */
+export function restoreHistory(sessions: SessionView[], id: string, entries: HistoryEntry[]): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...entries.reduce(replay, session), history: undefined, running: false } : session))
+}
+
+function replay(session: SessionView, entry: HistoryEntry): SessionView {
+    switch (entry.type) {
+        case 'user':
+            return { ...session, items: [...session.items, { kind: 'user', id: makeId('user'), text: entry.text }] }
+        case 'permission_answer':
+            return answerItem(session, entry.requestId, entry.optionId)
+        case 'interrupted':
+            return { ...session, items: [...settleItems(session.items, false), { kind: 'notice', id: makeId('notice'), reason: 'interrupted' }] }
+        default:
+            return applyToSession(session, entry)
+    }
+}
+
+/** agent 启动或关闭了，只改 status。id 是界面自己的 id */
+export function setStatus(sessions: SessionView[], id: string, status: 'idle' | 'starting'): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, status, error: undefined, gone: undefined } : session))
+}
+
+/** 去掉最后那条没交给 agent 的消息：接不上的会话要改到新会话里发时用 */
+export function dropUnsentMessage(sessions: SessionView[], id: string): SessionView[] {
+    return sessions.map((session) => (session.id === id && hasUnsentMessage(session) ? { ...session, items: session.items.slice(0, -1) } : session))
 }
 
 /**
  * 是否有消息还没交给 agent。只在启动完成之前有意义：那时最后一项是用户消息，就是在等着发；
  * 用户点过停止的话，最后一项是停止的提示，那条消息不该再发出去。
  */
-function hasUnsentMessage(session: SessionView): boolean {
+export function hasUnsentMessage(session: SessionView): boolean {
     return session.items.at(-1)?.kind === 'user'
 }
 
-/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。有消息等着发的，这一轮重新开始 */
-export function retryStarting(sessions: SessionView[], id: string, folders: string[]): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, folders, running: hasUnsentMessage(session) } : session))
+/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。有消息等着发的，这一轮重新开始。folders 是换成项目现在的文件夹，保存过的会话不换，不给 */
+export function retryStarting(sessions: SessionView[], id: string, folders: string[] | undefined): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, folders: folders ?? session.folders, running: hasUnsentMessage(session) } : session))
 }
 
 /** 会话是否在等用户批准。只要还有没回答的请求就算，不能只看最后一项：请求之后可能又来了别的消息，或者同时有两个请求 */
@@ -184,7 +232,7 @@ export function finishStarting(sessions: SessionView[], id: string, result: Crea
         if (session.id !== id) return session
         return result.ok
             ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode, modelSettings: result.modelSettings, notice: result.notice }
-            : { ...session, status: 'failed', error: result.error, running: false }
+            : { ...session, status: 'failed', error: result.error, gone: result.gone, running: false }
     })
 }
 
@@ -219,18 +267,15 @@ export function addUserMessage(sessions: SessionView[], id: string, text: string
         if (session.id !== id) return session
         const isFirst = !session.items.some((item) => item.kind === 'user')
         const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
-        return { ...session, title, notice: undefined, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
+        return { ...session, title, draft: false, updatedAt: Date.now(), notice: undefined, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
     })
 }
 
 /** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点。id 是界面自己的 id */
 export function choosePermission(sessions: SessionView[], id: string, requestId: string, optionId: string): SessionView[] {
-    return sessions.map((session) =>
-        session.id === id
-            ? {
-                  ...session,
-                  items: session.items.map((item) => (item.kind === 'permission' && item.id === requestId ? { ...item, chosenOptionId: optionId } : item)),
-              }
-            : session,
-    )
+    return sessions.map((session) => (session.id === id ? answerItem(session, requestId, optionId) : session))
+}
+
+function answerItem(session: SessionView, requestId: string, optionId: string): SessionView {
+    return { ...session, items: session.items.map((item) => (item.kind === 'permission' && item.id === requestId ? { ...item, chosenOptionId: optionId } : item)) }
 }

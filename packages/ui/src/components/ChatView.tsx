@@ -1,7 +1,7 @@
 import type { Bot, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { folderName } from '../bridge'
-import { isDraft, isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
+import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
 import { Composer } from './Composer'
 import { EmptyState } from './EmptyState'
@@ -24,6 +24,10 @@ type ChatViewProps = {
     onStop: () => void
     /** 启动失败后再试一次 */
     onRetry: () => void
+    /** 会话接不上了，带着没发出去的话换一个新会话 */
+    onStartOver: () => void
+    /** 聊天记录没读出来，再读一次 */
+    onReload: () => void
     onChoosePermission: (requestId: string, option: PermissionOption) => void
     onChangePermissionMode: (mode: PermissionMode) => void
     onChangeModel: (modelId: string) => void
@@ -34,11 +38,11 @@ type ChatViewProps = {
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     // bot 的页面要从头看起，职责可能很长，所以一开始不跟；发出消息后下面会改成 true
-    const followRef = useRef(!isDraft(session))
+    const followRef = useRef(!session.draft)
 
     const last = session.items.at(-1)
 
@@ -74,11 +78,11 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     return (
         <main className="flex min-w-0 flex-1 flex-col">
             <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-6 [-webkit-app-region:drag]">
-                <span className="min-w-0 truncate font-medium">{isDraft(session) ? bot.name : session.title}</span>
+                <span className="min-w-0 truncate font-medium">{session.draft ? bot.name : session.title}</span>
                 <span title={session.folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
-                    {isDraft(session) ? session.folders.map(folderName).join(', ') : bot.name}
+                    {session.draft ? session.folders.map(folderName).join(', ') : bot.name}
                 </span>
-                {isDraft(session) && !bot.builtIn && (
+                {session.draft && !bot.builtIn && (
                     // 顶栏是拖动窗口的区域，不去掉的话点不了
                     <button
                         type="button"
@@ -92,8 +96,14 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
 
             {/* scrollbar-gutter：两边都给滚动条留位置，出现滚动条时内容不会左移，始终和输入框对齐 */}
             <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 [scrollbar-gutter:stable_both-edges]">
-                {isDraft(session) ? (
+                {session.draft ? (
                     <BotPage session={session} bot={bot} onRetry={onRetry} />
+                ) : session.history === 'failed' ? (
+                    <div className="flex min-h-full flex-col">
+                        <EmptyState title="This chat could not be loaded" action="Try again" onAction={onReload}>
+                            It is still on this computer. Check that you can open the .agent-home folder in your home folder.
+                        </EmptyState>
+                    </div>
                 ) : (
                     <div className="mx-auto flex max-w-180 flex-col gap-5 pt-7 pb-6">
                         {groupItems(session).map((group) =>
@@ -120,12 +130,16 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         )}
                         {session.status === 'failed' && (
                             <div role="alert" className="rounded-xl border border-line p-4">
-                                <div className="text-bad">{session.agentName} could not start</div>
+                                <div className="text-bad">{session.gone ? 'This chat cannot be continued' : `${session.agentName} could not start`}</div>
                                 <div className="mt-1 text-ink-2">
                                     <ErrorText text={session.error ?? ''} />
                                 </div>
-                                <button type="button" onClick={onRetry} className="mt-3.5 min-h-8 rounded-lg bg-ink px-3.5 text-[13px] text-on-ink transition-colors duration-150 hover:bg-ink/85">
-                                    Try again
+                                <button
+                                    type="button"
+                                    onClick={session.gone ? onStartOver : onRetry}
+                                    className="mt-3.5 min-h-8 rounded-lg bg-ink px-3.5 text-[13px] text-on-ink transition-colors duration-150 hover:bg-ink/85"
+                                >
+                                    {session.gone ? 'Start a new chat' : 'Try again'}
                                 </button>
                             </div>
                         )}
@@ -138,7 +152,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                 initialText={initialText}
                 onTextChange={onTextChange}
                 running={session.running}
-                disabled={session.status === 'failed'}
+                disabled={session.status === 'failed' || session.history !== undefined}
                 permissionMode={session.permissionMode}
                 modelSettings={session.modelSettings}
                 switchFailed={session.switchFailed}
@@ -233,7 +247,7 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
         case 'permission':
             return <PermissionCard item={item} botName={botName} onChoose={(option) => onChoosePermission(item.id, option)} />
         case 'notice':
-            return <div className={`text-center text-xs ${item.reason === 'cancelled' ? 'text-ink-3' : 'text-bad'}`}>{NOTICE_TEXT[item.reason]}</div>
+            return <div className={`text-center text-xs ${item.reason === 'cancelled' || item.reason === 'interrupted' ? 'text-ink-3' : 'text-bad'}`}>{NOTICE_TEXT[item.reason]}</div>
         default: {
             const unreachable: never = item
             return unreachable
@@ -244,6 +258,7 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
 /** 一轮对话没有正常结束时，聊天记录里显示的提示 */
 const NOTICE_TEXT: Record<Extract<ChatItem, { kind: 'notice' }>['reason'], string> = {
     cancelled: 'Turn stopped',
+    interrupted: 'Agent Home was closed before this turn finished',
     error: 'Something went wrong and the turn ended',
     max_tokens: 'The reply was too long and was cut off',
     max_turn_requests: 'The turn ended because it reached the request limit',

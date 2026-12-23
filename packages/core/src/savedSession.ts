@@ -1,0 +1,30 @@
+import type { AgentEvent } from './event'
+import type { ModelSettings } from './model'
+import type { PermissionMode } from './permission'
+
+/** 一个保存下来的会话，给侧栏和输入框用，不含聊天记录 */
+export type SavedSession = {
+    /** 就是创建时的 sessionId，恢复以后也不变 */
+    id: string
+    botId: string
+    /** 第一条消息的第一行 */
+    title: string
+    /** 会话开始时项目的文件夹。之后修改项目不影响它，恢复时仍用这些 */
+    folders: string[]
+    /** 上次用的权限模式和模型 */
+    permissionMode: PermissionMode
+    modelSettings?: ModelSettings
+    /** 最近一次发消息的时间，毫秒。侧栏按它排序 */
+    updatedAt: number
+}
+
+/** 恢复会话时用哪些设定。用户可能在恢复之前就换过，所以由界面给出 */
+export type SessionChoice = { permissionMode: PermissionMode; modelId?: string; effortId?: string }
+
+/**
+ * 聊天记录里的一条，按发生的顺序排。除了 agent 的事件，还有用户做的事：
+ * - user：发出的消息
+ * - permission_answer：在某张权限卡片上选了哪个选项
+ * - interrupted：这一轮没有跑完 App 就关了。它不在文件里，读的时候发现缺了 turn_end 才补上
+ */
+export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | AgentEvent

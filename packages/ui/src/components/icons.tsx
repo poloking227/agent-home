@@ -98,6 +98,14 @@ export function FolderIcon(props: IconProps) {
     )
 }
 
+export function TrashIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M2 4h12M5.3 4V2.7c0-.4.3-.7.7-.7h4c.4 0 .7.3.7.7V4M12.7 4 12 13.3c0 .4-.3.7-.7.7H4.7c-.4 0-.7-.3-.7-.7L3.3 4M6.7 7.3v3.4M9.3 7.3v3.4" />
+        </Svg>
+    )
+}
+
 /** 上下两个小箭头，表示点开可以换成别的 */
 export function UpDownIcon(props: IconProps) {
     return (
