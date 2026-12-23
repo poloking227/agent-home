@@ -10,11 +10,11 @@ type ModelMenuProps = {
     onChangeEffort: (effortId: string) => void
 }
 
-/** 当前模型和推理强度的名字，比如 "6.3 Astra · High" */
+/** 当前模型和推理强度的名字，比如 "6.3 Astra, High" */
 export function modelLabel(settings: ModelSettings): string {
     const model = settings.models.find((item) => item.id === settings.modelId)?.label ?? settings.modelId
     const effort = settings.efforts.find((item) => item.id === settings.effortId)?.label
-    return effort ? `${model} · ${effort}` : model
+    return effort ? `${model}, ${effort}` : model
 }
 
 /**
@@ -32,17 +32,14 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                 title="Model and reasoning effort"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className="flex h-7 max-w-full items-center rounded-full px-2 text-xs text-black/55 hover:bg-black/5 dark:text-white/55 dark:hover:bg-white/10"
+                className={`flex h-7 max-w-full items-center rounded-lg px-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''}`}
             >
                 <span className="truncate">{modelLabel(settings)}</span>
             </button>
 
             {open && (
-                <div
-                    role="menu"
-                    className="absolute bottom-full left-0 mb-3 flex max-h-[60vh] w-80 flex-col rounded-xl border border-black/10 bg-white p-1 shadow-lg shadow-black/15 dark:border-white/10 dark:bg-neutral-800 dark:shadow-black/50"
-                >
-                    <div className="px-2 pt-1 pb-0.5 text-[11px] font-semibold text-black/45 dark:text-white/45">Model</div>
+                <div role="menu" className="absolute bottom-full left-0 z-10 mb-2 flex max-h-[60vh] w-80 animate-menu-in flex-col rounded-xl border border-line bg-page p-1 shadow-[0_8px_24px_#00000018] motion-reduce:animate-none">
+                    <div className="px-2 pt-2 pb-1 text-xs text-ink-3">Model</div>
                     {/* 模型可能很多，只让这一段滚动，下面的推理强度始终看得到 */}
                     <div className="min-h-0 overflow-y-auto">
                         {settings.models.map((model) => (
@@ -52,22 +49,22 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                                 role="menuitemradio"
                                 aria-checked={model.id === settings.modelId}
                                 onClick={() => model.id !== settings.modelId && onChangeModel(model.id)}
-                                className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-black/5 dark:hover:bg-white/10"
+                                className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${model.id === settings.modelId ? 'bg-selected' : 'hover:bg-hover'}`}
                             >
                                 {/* 没选中的也占着位置，文字才能对齐 */}
-                                <CheckIcon className={`mt-0.5 size-3.5 shrink-0 text-accent ${model.id === settings.modelId ? '' : 'invisible'}`} />
+                                <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${model.id === settings.modelId ? '' : 'invisible'}`} />
                                 <span>
-                                    <span className="block font-medium">{model.label}</span>
-                                    {model.description && <span className="block text-xs text-black/50 dark:text-white/50">{model.description}</span>}
+                                    <span className="block">{model.label}</span>
+                                    {model.description && <span className="mt-0.5 block text-xs text-ink-3">{model.description}</span>}
                                 </span>
                             </button>
                         ))}
                     </div>
 
                     {settings.efforts.length > 0 && (
-                        <div className="mt-1 border-t border-black/10 px-2 pt-2 pb-1.5 dark:border-white/10">
-                            <div className="mb-1.5 text-[11px] font-semibold text-black/45 dark:text-white/45">Reasoning effort</div>
-                            <div className="flex flex-wrap gap-1">
+                        <div className="mt-1 border-t border-line px-1 pt-2 pb-1">
+                            <div className="px-1 pb-1.5 text-xs text-ink-3">Reasoning effort</div>
+                            <div className="flex flex-wrap gap-0.5">
                                 {settings.efforts.map((effort) => {
                                     const selected = effort.id === settings.effortId
                                     return (
@@ -78,7 +75,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                                             aria-checked={selected}
                                             title={effort.description}
                                             onClick={() => !selected && onChangeEffort(effort.id)}
-                                            className={`rounded-full px-2.5 py-0.5 text-xs ${selected ? 'bg-accent text-white' : 'bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15'}`}
+                                            className={`min-h-7 flex-auto rounded-lg px-1 text-center text-xs focus-visible:-outline-offset-2 ${selected ? 'bg-ink text-on-ink' : 'text-ink-2 hover:bg-hover'}`}
                                         >
                                             {effort.label}
                                         </button>
@@ -87,11 +84,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                             </div>
                         </div>
                     )}
-                    {running && (
-                        <div className="mt-1 border-t border-black/10 px-2 py-1.5 text-xs text-black/50 dark:border-white/10 dark:text-white/50">
-                            Takes effect from the next turn. The current turn is not affected.
-                        </div>
-                    )}
+                    {running && <div className="mt-1 border-t border-line px-2 py-2 text-xs text-ink-3">Takes effect from the next turn. The current turn is not affected.</div>}
                 </div>
             )}
         </div>

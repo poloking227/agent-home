@@ -39,19 +39,14 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                 title="Permission mode"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className={`flex h-7 items-center gap-1 rounded-full px-2 text-xs hover:bg-black/5 dark:hover:bg-white/10 ${
-                    mode === 'full-access' ? 'text-orange-600 dark:text-orange-400' : 'text-black/55 dark:text-white/55'
-                }`}
+                className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''} ${mode === 'full-access' ? 'text-bad' : 'text-ink-2'}`}
             >
                 <ShieldIcon />
                 {permissionModeLabel(mode)}
             </button>
 
             {open && (
-                <div
-                    role="menu"
-                    className="absolute bottom-full left-0 mb-3 w-72 rounded-xl border border-black/10 bg-white p-1 shadow-lg shadow-black/15 dark:border-white/10 dark:bg-neutral-800 dark:shadow-black/50"
-                >
+                <div role="menu" className="absolute bottom-full left-0 z-10 mb-2 w-80 animate-menu-in rounded-xl border border-line bg-page p-1 shadow-[0_8px_24px_#00000018] motion-reduce:animate-none">
                     {MODES.map((item) => (
                         <button
                             key={item.mode}
@@ -59,21 +54,17 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                             role="menuitemradio"
                             aria-checked={item.mode === mode}
                             onClick={() => choose(item.mode)}
-                            className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-black/5 dark:hover:bg-white/10"
+                            className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${item.mode === mode ? 'bg-selected' : 'hover:bg-hover'}`}
                         >
                             {/* 没选中的也占着位置，三项的文字才能对齐 */}
-                            <CheckIcon className={`mt-0.5 size-3.5 shrink-0 text-accent ${item.mode === mode ? '' : 'invisible'}`} />
+                            <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${item.mode === mode ? '' : 'invisible'}`} />
                             <span>
-                                <span className={`block font-medium ${item.mode === 'full-access' ? 'text-orange-600 dark:text-orange-400' : ''}`}>{item.label}</span>
-                                <span className="block text-xs text-black/50 dark:text-white/50">{item.description}</span>
+                                <span className={`block ${item.mode === 'full-access' ? 'text-bad' : ''}`}>{item.label}</span>
+                                <span className="mt-0.5 block text-xs text-ink-3">{item.description}</span>
                             </span>
                         </button>
                     ))}
-                    {running && (
-                        <div className="mt-1 border-t border-black/10 px-2 py-1.5 text-xs text-black/50 dark:border-white/10 dark:text-white/50">
-                            Takes effect from the next turn. The current turn is not affected.
-                        </div>
-                    )}
+                    {running && <div className="mt-1 border-t border-line px-2 py-2 text-xs text-ink-3">Takes effect from the next turn. The current turn is not affected.</div>}
                 </div>
             )}
         </div>

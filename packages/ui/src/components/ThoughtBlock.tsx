@@ -20,13 +20,13 @@ export function ThoughtBlock({ item, thinking }: ThoughtBlockProps) {
     const open = userOpen ?? thinking
 
     return (
-        <div className="text-xs text-black/45 dark:text-white/45">
-            <button type="button" onClick={() => setUserOpen(!open)} className="flex items-center gap-1 hover:text-black/70 dark:hover:text-white/70">
-                <ChevronRightIcon className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`} />
-                {thinking ? 'Thinking…' : 'Thoughts'}
+        <div className="text-[13px] text-ink-3">
+            <button type="button" aria-expanded={open} onClick={() => setUserOpen(!open)} className="flex items-center gap-2 rounded-lg transition-colors duration-150 hover:text-ink">
+                <ChevronRightIcon className={`size-4 ${open ? 'rotate-90' : ''}`} />
+                {thinking ? 'Thinking' : 'Thoughts'}
             </button>
             {open && (
-                <div className="mt-1.5 ml-1.5 border-l border-black/10 pl-3 dark:border-white/10">
+                <div className="mt-2 ml-2 border-l border-line pl-4 text-ink-2">
                     <Markdown text={item.text} streaming={thinking} />
                 </div>
             )}

@@ -22,7 +22,7 @@ type ComposerProps = {
     onChangeEffort: (effortId: string) => void
 }
 
-/** 底部悬浮的玻璃输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
+/** 底部的输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
 export function Composer({
     agentName,
     running,
@@ -58,41 +58,43 @@ export function Composer({
     }
 
     return (
-        // 外层铺满底部但不挡鼠标（pointer-events-none），只有中间的输入框能点
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-4">
-            {stillUsing && (
-                <div role="alert" className="mx-auto mb-1.5 max-w-3xl px-4 text-xs text-red-500">
-                    Could not switch. Still using {stillUsing}.
-                </div>
-            )}
-            {/* 上面一行打字，下面一排按钮 */}
-            <div className="pointer-events-auto mx-auto max-w-3xl rounded-[22px] border border-white/70 bg-white/70 p-1.5 shadow-lg shadow-black/10 backdrop-blur-xl backdrop-saturate-150 dark:border-white/10 dark:bg-neutral-800/70 dark:shadow-black/40">
-                <textarea
-                    rows={1}
-                    value={text}
-                    disabled={disabled}
-                    onChange={(event) => setText(event.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={`Message ${agentName}`}
-                    className="field-sizing-content block max-h-40 min-h-7 w-full resize-none bg-transparent px-2.5 py-1 leading-5 outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
-                />
-                <div className="mt-1 flex items-center gap-1">
-                    {permissionMode && <PermissionModeMenu mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
-                    {modelSettings && <ModelMenu settings={modelSettings} running={running} onChangeModel={onChangeModel} onChangeEffort={onChangeEffort} />}
-                    {running ? (
-                        <button type="button" onClick={onStop} title="Stop" className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
-                            <StopIcon />
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={send}
-                            title="Send"
-                            className={`ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-white ${canSend ? 'bg-accent' : 'bg-black/15 dark:bg-white/15'}`}
-                        >
-                            <ArrowUpIcon />
-                        </button>
-                    )}
+        <div className="px-6 pb-5">
+            <div className="mx-auto max-w-180">
+                {stillUsing && (
+                    <div role="alert" className="mb-2 px-3.5 text-[13px] text-bad">
+                        Could not switch. Still using {stillUsing}.
+                    </div>
+                )}
+                {/* 上面一行打字，下面一排按钮。光标在里面时边线变深，用键盘切过来也看得出 */}
+                <div className="rounded-[14px] border border-line bg-page transition-colors duration-150 has-[textarea:focus]:border-ink/45 p-2 shadow-[0_8px_24px_#0000000f]">
+                    <textarea
+                        rows={1}
+                        value={text}
+                        disabled={disabled}
+                        onChange={(event) => setText(event.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder={`Message ${agentName}`}
+                        className="field-sizing-content block max-h-40 min-h-7 w-full resize-none bg-transparent px-1.5 py-1 leading-5 outline-none placeholder:text-ink-3"
+                    />
+                    {/* min-h：会话没准备好时没有左边的按钮，高度也不变，启动完不会跳一下 */}
+                    <div className="mt-2 flex min-h-7.5 items-center gap-0.5">
+                        {permissionMode && <PermissionModeMenu mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
+                        {modelSettings && <ModelMenu settings={modelSettings} running={running} onChangeModel={onChangeModel} onChangeEffort={onChangeEffort} />}
+                        {running ? (
+                            <button type="button" onClick={onStop} title="Stop" className="ml-auto flex size-7.5 shrink-0 items-center justify-center rounded-lg bg-ink text-on-ink transition-colors duration-150 hover:bg-ink/85">
+                                <StopIcon />
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={send}
+                                title="Send"
+                                className={`ml-auto flex size-7.5 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 ${canSend ? 'bg-ink text-on-ink hover:bg-ink/85' : 'bg-selected text-ink-3'}`}
+                            >
+                                <ArrowUpIcon />
+                            </button>
+                        )}
+                    </div>
                 </div>
             </div>
         </div>

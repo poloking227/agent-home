@@ -79,6 +79,7 @@ pnpm --filter @agent-home/desktop add -D <包名>
 
 ## 界面
 
+- 配色、字号、圆角、间距按[界面设计规范](../docs/DESIGN.md)，不要自己另定数值。
 - 样式用 Tailwind CSS v4，入口是 [ui/src/styles.css](ui/src/styles.css)。ui 包在渲染进程根目录之外，所以靠 `@source` 指令扫描类名，新增目录不用额外配置。
 - macOS 隐藏了标题栏：窗口顶部需要保留拖拽区（`[-webkit-app-region:drag]`），可点击的元素不要放在拖拽区里。
 

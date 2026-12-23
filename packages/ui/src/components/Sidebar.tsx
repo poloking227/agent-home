@@ -1,58 +1,70 @@
-import type { SessionView } from '../chat/chatState'
+import { folderName } from '../bridge'
+import { isWaitingForUser, type SessionView } from '../chat/chatState'
 import { PlusIcon } from './icons'
 
 type SidebarProps = {
     sessions: SessionView[]
     selectedId: string | null
-    onSelect: (sessionId: string) => void
+    onSelect: (id: string) => void
     onNewSession: () => void
 }
 
-/** 左侧会话列表。只负责显示和把点击告诉 App，选中哪个会话由 App 记着 */
+/** 左侧会话列表，按工作目录分组。只负责显示和把点击告诉 App，选中哪个会话由 App 记着 */
 export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: SidebarProps) {
-    return (
-        <aside className="flex w-56 shrink-0 flex-col border-r border-black/10 dark:border-white/10">
-            {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
-            <div className="h-13 shrink-0 [-webkit-app-region:drag]" />
+    // 按完整路径分组，不同位置的同名文件夹不会混在一起；Map 会保持先后顺序
+    const groups = new Map<string, SessionView[]>()
+    for (const session of sessions) {
+        const group = groups.get(session.cwd)
+        if (group) group.push(session)
+        else groups.set(session.cwd, [session])
+    }
 
-            <div className="flex items-center justify-between px-4 pb-1">
-                <span className="text-[11px] font-semibold text-black/45 dark:text-white/45">Sessions</span>
-                <button
-                    type="button"
-                    onClick={onNewSession}
-                    title="New session"
-                    className="rounded-md p-1 text-black/55 hover:bg-black/5 dark:text-white/55 dark:hover:bg-white/10"
-                >
+    return (
+        <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
+            {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
+            <div className="h-14 shrink-0 [-webkit-app-region:drag]" />
+
+            <div className="px-3 pb-5">
+                <button type="button" onClick={onNewSession} className="flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-ink-2 transition-colors duration-150 hover:bg-hover">
                     <PlusIcon />
+                    New session
                 </button>
             </div>
 
-            <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2.5">
-                {sessions.map((session) => {
-                    const selected = session.id === selectedId
-                    return (
-                        <button
-                            key={session.id}
-                            type="button"
-                            onClick={() => onSelect(session.id)}
-                            className={`rounded-lg px-2.5 py-1.5 text-left ${selected ? 'bg-accent text-white' : 'hover:bg-black/5 dark:hover:bg-white/10'}`}
-                        >
-                            <div className="truncate font-medium">{session.title}</div>
-                            <div className={`flex items-center gap-1.5 text-[11px] ${selected ? 'text-white/80' : 'text-black/45 dark:text-white/45'}`}>
-                                {session.running && <span className="size-1.5 rounded-full bg-green-500" />}
-                                {session.agentName} · {statusText(session)}
-                            </div>
-                        </button>
-                    )
-                })}
+            <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-3">
+                {[...groups].map(([cwd, group]) => (
+                    <div key={cwd}>
+                        <div title={cwd} className="truncate px-2.5 py-1 text-[13px] text-ink-3">
+                            {folderName(cwd)}
+                        </div>
+                        {group.map((session) => (
+                            <button
+                                key={session.id}
+                                type="button"
+                                aria-current={session.id === selectedId}
+                                onClick={() => onSelect(session.id)}
+                                className={`flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors duration-150 ${
+                                    session.id === selectedId ? 'bg-selected font-medium text-ink' : 'text-ink-2 hover:bg-hover'
+                                }`}
+                            >
+                                <span title={session.title} className="min-w-0 flex-1 truncate">
+                                    {session.title}
+                                </span>
+                                <SessionStatus session={session} />
+                            </button>
+                        ))}
+                    </div>
+                ))}
             </nav>
         </aside>
     )
 }
 
-/** 列表里显示的状态文字。先看有没有启动好，启动好了再看是否正在进行一轮对话 */
-function statusText(session: SessionView): string {
-    if (session.status === 'starting') return 'Starting'
-    if (session.status === 'failed') return 'Failed to start'
-    return session.running ? 'Running' : 'Idle'
+/** 会话右边的状态。写出文字而不是只用颜色，分不清红绿的人也能看懂；空闲时不显示 */
+function SessionStatus({ session }: { session: SessionView }) {
+    if (session.status === 'starting') return <span className="shrink-0 text-xs font-normal text-ink-3">Starting</span>
+    if (session.status === 'failed') return <span className="shrink-0 text-xs font-normal text-bad">Failed</span>
+    if (isWaitingForUser(session)) return <span className="shrink-0 text-xs font-normal text-warn">Needs you</span>
+    if (session.running) return <span className="shrink-0 text-xs font-normal text-ok">Running</span>
+    return null
 }

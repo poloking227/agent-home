@@ -1,6 +1,7 @@
-import type { AgentEvent } from './event'
+import path from 'node:path'
+import type { AgentEvent, ToolCallKind } from './event'
 import type { ModelChoice, ModelSettings } from './model'
-import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReason } from '@agentclientprotocol/sdk'
+import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReason, ToolCall, ToolCallUpdate } from '@agentclientprotocol/sdk'
 
 /**
  * 把 ACP 的 SessionUpdate 翻译成界面认识的 AgentEvent。
@@ -12,8 +13,10 @@ import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReaso
  *
  * 注意：返回的对象里，可选字段没给时是"存在但值为 undefined"，不是"没有这个字段"。
  * 界面用展开语法合并时要先去掉 undefined，否则会把旧值覆盖掉。
+ *
+ * @param cwd 会话的工作目录，用来把步骤里的完整路径缩短成相对路径
  */
-export function toAgentEvent(update: SessionUpdate): AgentEvent | null {
+export function toAgentEvent(update: SessionUpdate, cwd: string): AgentEvent | null {
     switch (update.sessionUpdate) {
         case 'agent_message_chunk':
             /** 只处理文字；图片、音频等内容块目前界面显示不了，直接丢掉 */
@@ -37,7 +40,7 @@ export function toAgentEvent(update: SessionUpdate): AgentEvent | null {
         case 'tool_call':
             return {
                 type: 'tool_call',
-                title: update.title,
+                ...describeStep(update, update.title, cwd),
                 toolCallId: update.toolCallId,
                 /** 新的工具调用没给状态，就是还没开始执行（ACP v2 的文档写明了新调用从 pending 开始） */
                 status: update.status ?? 'pending',
@@ -50,11 +53,49 @@ export function toAgentEvent(update: SessionUpdate): AgentEvent | null {
                  * ACP v1 里 null 和不给都当作"没变"。
                  * 注意 ACP v2 规定 status 为 null 表示重置回 pending，升级 v2 时这里要改。
                  */
-                title: update.title ?? undefined,
+                ...(update.title ? describeStep(update, update.title, cwd) : {}),
                 status: update.status ?? undefined,
             }
     }
     return null
+}
+
+/**
+ * 整理一个步骤的描述。Codex 的标题是一整句话，读文件时带着很长的完整路径（"Read file '/Users/…'"），
+ * 改文件时只有 "Editing files"，看不出改了哪个。所以能从 ACP 的标准字段里确定操作对象时，换成"类型 + 对象"；
+ * 确定不了就保留原话，不去解析标题里的文字：各家 agent 的说法不同，猜错比啰嗦更糟。
+ */
+function describeStep(step: ToolCall | ToolCallUpdate, title: string, cwd: string): { kind?: ToolCallKind; title: string } {
+    // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，靠这个区分
+    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title }
+    const files = [
+        ...(step.locations ?? []).map((location) => location.path),
+        // 改文件时，改了哪些在 diff 里，locations 可能是空的
+        ...(step.content ?? []).flatMap((item) => (item.type === 'diff' ? [item.path] : [])),
+    ]
+    const names = [...new Set(files.map((file) => shortenPath(file, cwd)))].join(', ')
+    if (names && step.kind === 'read') return { kind: 'read', title: names }
+    // 删除（delete）不能算成改文件，会误导用户，保留 agent 的原话
+    if (names && step.kind === 'edit') return { kind: 'edit', title: names }
+    return { title }
+}
+
+/**
+ * 权限请求卡片上写的内容。改文件时 Codex 只说 "Editing files"，用户没法判断该不该同意，所以换成具体的文件；
+ * 其他情况用 agent 的原话，运行命令时就是命令本身。
+ */
+export function toPermissionTitle(step: ToolCallUpdate, cwd: string): string {
+    const title = step.title ?? 'The agent wants to perform an action'
+    const described = describeStep(step, title, cwd)
+    return described.kind === 'edit' ? `Edit ${described.title}` : title
+}
+
+/** 工作目录里的文件显示成相对路径，目录外的保持完整路径，让用户看得出它在外面 */
+function shortenPath(file: string, cwd: string): string {
+    const relative = path.relative(cwd, file)
+    // 只有 '..' 本身或 '../' 开头才是在外面；'..config' 这样的文件夹名是合法的
+    const outside = relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+    return relative === '' || outside ? file : relative
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -14,8 +14,8 @@ export type ChatItem =
     | { kind: 'agent'; id: string; messageId?: string; text: string }
     /** agent 的一段思考过程，字段含义和 agent 相同，界面显示成可折叠的灰色文字 */
     | { kind: 'thought'; id: string; messageId?: string; text: string }
-    /** 一次工具调用，id 就是 toolCallId */
-    | { kind: 'tool'; id: string; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
+    /** 一次工具调用，id 就是 toolCallId；action 是操作类型，含义见 AgentEvent 里 tool_call 的 kind */
+    | { kind: 'tool'; id: string; action?: ToolCallKind; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
     /**
      * 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值。
      * expired 为 true 表示那一轮结束时用户还没选，请求已经作废，卡片永远不能再点。
@@ -40,7 +40,7 @@ export type SessionView = {
     modelSettings?: ModelSettings
     /** 最近一次切换失败的是哪一项，它的值仍是原来的；同一项下次切换成功后清除 */
     switchFailed?: 'permissionMode' | 'model'
-    /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
+    /** 显示在列表和顶栏里的名字：发第一条消息之前是 NEW_SESSION_TITLE，之后是那条消息的第一行 */
     title: string
     agentName: string
     /** agent 的工作目录 */
@@ -49,6 +49,9 @@ export type SessionView = {
     running: boolean
     items: ChatItem[]
 }
+
+/** 还没发过消息的会话显示的名字 */
+const NEW_SESSION_TITLE = 'New session'
 
 let idCounter = 0
 /** 生成界面内部用的 id（用户消息、提示等没有 agent 给的 id） */
@@ -75,12 +78,12 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
         case 'tool_call': {
             const exists = session.items.some((item) => item.kind === 'tool' && item.id === event.toolCallId)
             if (!exists) {
-                return { ...session, items: [...session.items, { kind: 'tool', id: event.toolCallId, title: event.title, status: event.status }] }
+                return { ...session, items: [...session.items, { kind: 'tool', id: event.toolCallId, action: event.kind, title: event.title, status: event.status }] }
             }
             // 按约定同一个 toolCallId 只会发一次 tool_call；万一重复了，原地覆盖，不新增一行
             return {
                 ...session,
-                items: session.items.map((item) => (item.kind === 'tool' && item.id === event.toolCallId ? { ...item, title: event.title, status: event.status } : item)),
+                items: session.items.map((item) => (item.kind === 'tool' && item.id === event.toolCallId ? { ...item, action: event.kind, title: event.title, status: event.status } : item)),
             }
         }
         case 'tool_call_update':
@@ -90,7 +93,7 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
                 items: session.items.map((item) =>
                     item.kind === 'tool' && item.id === event.toolCallId
                         ? // 只覆盖给了的字段：直接展开 event 的话，值为 undefined 的字段会把旧值冲掉
-                          { ...item, title: event.title ?? item.title, status: event.status ?? item.status }
+                          { ...item, ...(event.title === undefined ? {} : { action: event.kind, title: event.title }), status: event.status ?? item.status }
                         : item,
                 ),
             }
@@ -112,12 +115,14 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
 }
 
 /**
- * 一轮结束时，处理还没有结果的项，返回新的数组：
+ * 一轮结束时，处理这一轮里还没有结果的项，返回新的数组。以前几轮的不动，它们早就结束了：
  * - 没回答的权限卡片：标记为作废。不标记的话，下一轮开始后它又会变成可以点的样子
  * - 没完成的工具调用：这一轮没有正常结束时，不会再有它的消息了，标记为失败，否则会一直转圈
  */
 function settleItems(items: ChatItem[], endedNormally: boolean): ChatItem[] {
-    return items.map((item) => {
+    const turnStart = items.map((item) => item.kind).lastIndexOf('user')
+    return items.map((item, index) => {
+        if (index < turnStart) return item
         if (item.kind === 'permission' && item.chosenOptionId === undefined) return { ...item, expired: true }
         if (item.kind === 'tool' && !endedNormally && (item.status === 'pending' || item.status === 'in_progress')) return { ...item, status: 'failed' }
         return item
@@ -140,8 +145,18 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
 }
 
 /** 新建一个还在启动的会话，先显示在列表里，等主进程返回结果后再用 finishStarting 更新 */
-export function startingSession(title: string, cwd: string): SessionView {
-    return { id: makeId('session'), status: 'starting', title, agentName: 'Codex', cwd, running: false, items: [] }
+export function startingSession(cwd: string): SessionView {
+    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', cwd, running: false, items: [] }
+}
+
+/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新 */
+export function retryStarting(sessions: SessionView[], id: string): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined } : session))
+}
+
+/** 会话是否在等用户批准。只要还有没回答的请求就算，不能只看最后一项：请求之后可能又来了别的消息，或者同时有两个请求 */
+export function isWaitingForUser(session: SessionView): boolean {
+    return session.running && session.items.some((item) => item.kind === 'permission' && !item.expired && item.chosenOptionId === undefined)
 }
 
 /** 会话启动有结果了：成功就记下主进程给的 sessionId、权限模式和模型设置，失败就记下原因 */
@@ -174,11 +189,14 @@ export function failSwitch(sessions: SessionView[], id: string, what: 'permissio
     return sessions.map((session) => (session.id === id ? { ...session, switchFailed: what } : session))
 }
 
-/** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */
+/** 用户发出一条消息：加进聊天记录，并标记这一轮开始；第一条消息同时成为会话的标题。id 是界面自己的 id */
 export function addUserMessage(sessions: SessionView[], id: string, text: string): SessionView[] {
-    return sessions.map((session) =>
-        session.id === id ? { ...session, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] } : session,
-    )
+    return sessions.map((session) => {
+        if (session.id !== id) return session
+        const isFirst = !session.items.some((item) => item.kind === 'user')
+        const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
+        return { ...session, title, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
+    })
 }
 
 /** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点。id 是界面自己的 id */

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron'
+import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme } from 'electron'
 import { registerSessionHandlers } from './sessions'
 
 function createWindow(): void {
@@ -9,7 +9,8 @@ function createWindow(): void {
         minWidth: 800,
         minHeight: 500,
         show: false,
-        backgroundColor: '#0a0a0a',
+        // 网页画好之前露出的底色，和界面的页面底色一致（styles.css 的 --color-page），打开时不会闪
+        backgroundColor: nativeTheme.shouldUseDarkColors ? '#161617' : '#ffffff',
         // macOS 上隐藏标题栏，保留左上角的红绿灯按钮
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         webPreferences: {

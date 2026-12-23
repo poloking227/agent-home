@@ -3,23 +3,56 @@
 @source "./";
 
 /*
- * 颜色取自 macOS 系统色，深色模式用苹果给的对应值。
- * 写在 @theme 里，Tailwind 会生成 bg-accent、bg-content 这样的类名。
+ * 颜色的数值和用途见 docs/DESIGN.md，改这里要同步改文档。
+ * 写在 @theme 里，Tailwind 会生成 bg-page、text-ink-2 这样的类名。组件里只用这些，不要直接写颜色。
  */
 @theme {
-    /* 强调色，先固定为系统默认蓝；以后可以改成读取用户在系统设置里选的颜色 */
-    --color-accent: #007aff;
-    /* 窗口底色：侧边栏没有自己的背景，透出来的就是它 */
-    --color-window: #ebebed;
-    /* 聊天区背景 */
-    --color-content: #ffffff;
+    /* 底色：页面和菜单、侧栏、用户的消息和代码块 */
+    --color-page: #ffffff;
+    --color-sidebar: #f5f5f5;
+    --color-card: #fafafa;
+    /* 文字：主要（也是主按钮的底色）、次要、提示；on-ink 是主按钮上的文字 */
+    --color-ink: #171717;
+    --color-ink-2: #525252;
+    --color-ink-3: #666666;
+    --color-on-ink: #ffffff;
+    /* 细线、悬停、选中：都是半透明的墨色，放在哪种底色上都合适 */
+    --color-line: #17171716;
+    --color-hover: #1717170a;
+    --color-selected: #17171710;
+    --color-scrollbar: #1717177a;
+    /* 有含义的颜色，只能按文档里的含义用 */
+    --color-ok: #116b35;
+    --color-warn: #9a4506;
+    --color-bad: #c62828;
+    --color-link: #2456c7;
+
+    --animate-menu-in: menu-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    @keyframes menu-in {
+        from {
+            opacity: 0;
+            transform: translateY(4px);
+        }
+    }
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --color-accent: #0a84ff;
-        --color-window: #2b2b2d;
-        --color-content: #1e1e1e;
+        --color-page: #161617;
+        --color-sidebar: #101011;
+        --color-card: #1c1c1e;
+        --color-ink: #ededed;
+        --color-ink-2: #a8a8ad;
+        --color-ink-3: #8a8a90;
+        --color-on-ink: #171717;
+        --color-line: #ededed1c;
+        --color-hover: #ededed0a;
+        --color-selected: #ededed17;
+        --color-scrollbar: #ededed5c;
+        --color-ok: #4cc38a;
+        --color-warn: #f0a63a;
+        --color-bad: #f47c7c;
+        --color-link: #8ab0ff;
     }
 }
 
@@ -30,56 +63,62 @@ body,
 }
 
 html {
-    /* 窗口开启 macOS vibrancy（系统半透明材质）后，把这里改成 transparent，侧边栏就会透出桌面 */
-    background: var(--color-window);
+    background: var(--color-page);
     color-scheme: light dark;
+}
+
+@layer base {
+    /* 键盘操作时标出当前位置；鼠标点击不显示 */
+    :focus-visible {
+        outline: 2px solid var(--color-link);
+        outline-offset: 2px;
+    }
+    /* 系统的滚动条太粗，换成细的 */
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--color-scrollbar) transparent;
+    }
 }
 
 /*
  * agent 回复里的 Markdown，由 components/Markdown.tsx 使用。
- * 里面的标签是库生成的，没法逐个加类名，所以在这里统一写。大小用 em，跟随所在位置的字号（思考块的字更小）。
+ * 里面的标签是库生成的，没法逐个加类名，所以在这里统一写。间距用 em，跟随所在位置的字号（思考块的字更小）。
  */
 @layer components {
     .markdown {
-        line-height: 1.625;
+        line-height: 1.5714;
         overflow-wrap: anywhere;
     }
-    .markdown > :first-child {
-        margin-top: 0;
-    }
-    .markdown > :last-child {
-        margin-bottom: 0;
-    }
-    .markdown :is(p, ul, ol, blockquote, pre, .markdown-table) {
-        margin: 0.65em 0;
+    .markdown > * + * {
+        margin-top: 0.86em;
     }
     .markdown :is(h1, h2, h3, h4, h5, h6) {
-        margin: 1.2em 0 0.5em;
-        font-weight: 600;
-        line-height: 1.35;
+        font-weight: 500;
+        line-height: 1.4;
     }
-    .markdown h1 {
-        font-size: 1.4em;
+    .markdown > * + :is(h1, h2, h3, h4, h5, h6) {
+        margin-top: 1.4em;
     }
-    .markdown h2 {
-        font-size: 1.22em;
+    .markdown :is(h1, h2) {
+        font-size: 1.143em;
     }
-    .markdown h3 {
-        font-size: 1.08em;
+    .markdown :is(ul, ol) {
+        padding-left: 1.45em;
     }
     .markdown ul {
         list-style: disc;
-        padding-left: 1.6em;
     }
     .markdown ol {
         list-style: decimal;
-        padding-left: 1.6em;
     }
-    .markdown li {
-        margin: 0.25em 0;
+    /* 列表项里的文字不算元素，紧跟在后面的子列表匹配不到 * + *，要单独写 */
+    .markdown li + li,
+    .markdown li > * + *,
+    .markdown li > :is(ul, ol) {
+        margin-top: 0.3em;
     }
-    .markdown li > :is(ul, ol, p) {
-        margin: 0.25em 0;
+    .markdown blockquote > * + * {
+        margin-top: 0.86em;
     }
     /* 带勾选框的项不显示圆点，勾选框放在圆点的位置。同一个列表里没有勾选框的项不受影响 */
     .markdown .task-list-item {
@@ -90,33 +129,36 @@ html {
         vertical-align: -0.1em;
     }
     .markdown a {
-        color: var(--color-accent);
+        color: var(--color-link);
+        text-decoration: underline;
+        text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+        text-underline-offset: 3px;
     }
     .markdown a:hover {
-        text-decoration: underline;
+        text-decoration-color: currentColor;
     }
     .markdown blockquote {
-        border-left: 3px solid color-mix(in srgb, currentColor 20%, transparent);
-        padding-left: 0.9em;
-        opacity: 0.75;
+        border-left: 1px solid var(--color-line);
+        padding-left: 1em;
+        color: var(--color-ink-2);
     }
     .markdown hr {
-        margin: 1.2em 0;
-        border-color: color-mix(in srgb, currentColor 15%, transparent);
+        border-color: var(--color-line);
     }
     .markdown code {
-        border-radius: 0.35em;
-        background: color-mix(in srgb, currentColor 8%, transparent);
-        padding: 0.12em 0.35em;
+        border-radius: 4px;
+        background: var(--color-hover);
+        padding: 2px 4px;
         font-family: var(--font-mono);
-        font-size: 0.92em;
+        font-size: 0.893em;
     }
     .markdown pre {
         overflow-x: auto;
-        border-radius: 0.75em;
-        background: color-mix(in srgb, currentColor 5%, transparent);
-        padding: 0.8em 1em;
-        line-height: 1.5;
+        border: 1px solid var(--color-line);
+        border-radius: 12px;
+        background: var(--color-card);
+        padding: 12px 16px;
+        line-height: 20px;
     }
     /* 代码块里的 code 去掉行内代码的底色；不自动换行，太长就横向滚动 */
     .markdown pre code {
@@ -124,35 +166,39 @@ html {
         padding: 0;
         overflow-wrap: normal;
     }
+    /* 表格只画横线 */
     .markdown-table {
         overflow-x: auto;
     }
+    .markdown table {
+        width: 100%;
+        font-size: 0.929em;
+    }
     .markdown :is(th, td) {
-        border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-        padding: 0.35em 0.7em;
+        border-bottom: 1px solid var(--color-line);
+        padding: 8px 12px 8px 0;
         text-align: left;
         overflow-wrap: normal;
     }
     .markdown th {
-        background: color-mix(in srgb, currentColor 5%, transparent);
-        font-weight: 600;
+        color: var(--color-ink-3);
+        font-weight: 400;
     }
 
     /* 代码高亮：类名由 highlight.js 生成，颜色用 light-dark() 分别给浅色和深色模式 */
     .markdown :is(.hljs-comment, .hljs-quote) {
-        color: light-dark(#6e7781, #8b949e);
-        font-style: italic;
+        color: var(--color-ink-3);
     }
     .markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-deletion) {
-        color: light-dark(#cf222e, #ff7b72);
+        color: light-dark(#a03a6a, #e79ac0);
     }
     .markdown :is(.hljs-string, .hljs-regexp, .hljs-addition) {
-        color: light-dark(#0a6640, #7ee787);
+        color: light-dark(#2f7a4d, #8fd0a6);
     }
     .markdown :is(.hljs-number, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-meta, .hljs-symbol) {
-        color: light-dark(#0550ae, #79c0ff);
+        color: light-dark(#8a5a12, #e0b878);
     }
     .markdown :is(.hljs-title, .hljs-name, .hljs-section, .hljs-built_in, .hljs-selector-class, .hljs-selector-id) {
-        color: light-dark(#8250df, #d2a8ff);
+        color: light-dark(#2f5fae, #8db8f2);
     }
 }
