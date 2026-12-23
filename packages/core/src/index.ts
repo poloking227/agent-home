@@ -10,4 +10,6 @@ export type { ModelChoice, ModelSettings } from './model'
 
 export type { PermissionMode } from './permission'
 
+export type { Project, ProjectDraft, SaveProjectResult } from './project'
+
 export type { AgentHomeApi, CreateSessionResult } from './api'

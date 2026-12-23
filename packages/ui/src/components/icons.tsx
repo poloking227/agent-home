@@ -89,3 +89,30 @@ export function CheckIcon(props: IconProps) {
         </Svg>
     )
 }
+
+export function FolderIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M13.2 13.3a1.3 1.3 0 0 0 1.3-1.3V5.3A1.3 1.3 0 0 0 13.2 4H8L6.6 2.3H2.8A1.3 1.3 0 0 0 1.5 3.6V12a1.3 1.3 0 0 0 1.3 1.3z" />
+        </Svg>
+    )
+}
+
+/** 上下两个小箭头，表示点开可以换成别的 */
+export function UpDownIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6" />
+        </Svg>
+    )
+}
+
+export function SettingsIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M13.3 4.7h-6M9.3 11.3h-6" />
+            <circle cx="11.3" cy="11.3" r="2" />
+            <circle cx="4.7" cy="4.7" r="2" />
+        </Svg>
+    )
+}

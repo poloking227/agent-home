@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { AgentEvent, CreateSessionResult, ModelSettings, SessionEvent } from '@agent-home/core'
+import { projectStore } from './projects'
 import { AgentSession, DEFAULT_PERMISSION_MODE, isPermissionMode } from '@agent-home/core/node'
 
 /**
@@ -17,16 +18,17 @@ type OpenSession = {
     session: AgentSession
     /** 发起这个会话的窗口（的网页内容）。事件只推给它，也只有它能操作这个会话 */
     owner: WebContents
+    projectId: string
 }
 
 /** 所有开着的会话，键是主进程生成的 sessionId */
 const sessions = new Map<string, OpenSession>()
 
 /**
- * 正在启动、还没有放进 sessions 的会话。值是发起它的窗口，键用来中途放弃启动。
- * 启动要几秒，这期间窗口可能关闭或刷新，要能找到它们并结束进程。
+ * 正在启动、还没有放进 sessions 的会话，键用来中途放弃启动。
+ * 启动要几秒，这期间窗口可能关闭或刷新、项目可能被删除，要能找到它们并结束进程。
  */
-const startingSessions = new Map<AbortController, WebContents>()
+const startingSessions = new Map<AbortController, Omit<OpenSession, 'session'>>()
 
 /** 已经监听过的窗口，避免同一个窗口重复监听 */
 const watchedOwners = new WeakSet<WebContents>()
@@ -36,9 +38,9 @@ const watchedOwners = new WeakSet<WebContents>()
  * 要在创建窗口之前调用（和 ping、pick-folder 一样），网页一加载就可能发请求。
  */
 export function registerSessionHandlers(): void {
-    ipcMain.handle('agent-home:create-session', async (event, cwd: unknown): Promise<CreateSessionResult> => {
-        if (typeof cwd !== 'string') {
-            return { ok: false, error: 'Invalid folder' }
+    ipcMain.handle('agent-home:create-session', async (event, projectId: unknown): Promise<CreateSessionResult> => {
+        if (typeof projectId !== 'string') {
+            return { ok: false, error: 'Invalid project' }
         }
         const owner = event.sender
         // 先生成 id：启动过程中还用不到，但回调里推事件要带上它
@@ -50,13 +52,19 @@ export function registerSessionHandlers(): void {
             owner.send(SESSION_EVENT_CHANNEL, message)
         }
 
-        // 监听要在启动之前就装好，启动过程中窗口关闭或刷新也能处理
+        // 这几行要在第一个 await 之前：之后的任何时候窗口关闭、刷新或项目被删除，都能找到它并停下来
         closeSessionsWhenPageGone(owner)
         const starting = new AbortController()
-        startingSessions.set(starting, owner)
+        startingSessions.set(starting, { owner, projectId })
         try {
-            const session = await AgentSession.start(cwd, send, starting.signal)
-            sessions.set(sessionId, { session, owner })
+            const project = await projectStore.get(projectId)
+            if (!project) throw new Error('This project no longer exists.')
+            // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
+            const problem = (await projectStore.checkFolders(project.folders)).find((item) => item !== null)
+            if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
+            starting.signal.throwIfAborted()
+            const session = await AgentSession.start(project.folders, send, starting.signal)
+            sessions.set(sessionId, { session, owner, projectId })
             return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE, modelSettings: session.modelSettings }
         } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -119,12 +127,7 @@ export function registerSessionHandlers(): void {
 
     // 退出 App 时结束所有 agent 进程，不留在后台
     app.on('will-quit', () => {
-        for (const starting of startingSessions.keys()) {
-            starting.abort(new Error('The app is quitting'))
-        }
-        for (const sessionId of [...sessions.keys()]) {
-            closeSession(sessionId)
-        }
+        closeWhere(() => true, 'The app is quitting')
     })
 }
 
@@ -151,6 +154,21 @@ function closeSession(sessionId: string): void {
     sessions.delete(sessionId)
 }
 
+/** 关闭符合条件的所有会话，包括正在启动的。reason 只用在正在启动的会话上，作为启动失败的原因 */
+function closeWhere(matches: (item: Omit<OpenSession, 'session'>) => boolean, reason: string): void {
+    for (const [starting, item] of startingSessions) {
+        if (matches(item)) starting.abort(new Error(reason))
+    }
+    for (const [sessionId, item] of sessions) {
+        if (matches(item)) closeSession(sessionId)
+    }
+}
+
+/** 关闭一个项目的所有会话，删除项目时用 */
+export function closeProjectSessions(projectId: string): void {
+    closeWhere((item) => item.projectId === projectId, 'The project was deleted')
+}
+
 /**
  * 发起会话的页面不在了，就关掉它的所有会话，包括正在启动的。有三种情况：
  * - destroyed：窗口关闭。macOS 上关掉窗口 App 不会退出，不处理的话 agent 进程会一直留在后台
@@ -161,14 +179,7 @@ function closeSession(sessionId: string): void {
 function closeSessionsWhenPageGone(owner: WebContents): void {
     if (watchedOwners.has(owner)) return
     watchedOwners.add(owner)
-    const closeAll = (): void => {
-        for (const [starting, startingOwner] of startingSessions) {
-            if (startingOwner === owner) starting.abort(new Error('The page was closed'))
-        }
-        for (const [sessionId, open] of sessions) {
-            if (open.owner === owner) closeSession(sessionId)
-        }
-    }
+    const closeAll = (): void => closeWhere((item) => item.owner === owner, 'The page was closed')
     owner.on('destroyed', closeAll)
     owner.on('did-navigate', closeAll)
     owner.on('render-process-gone', closeAll)

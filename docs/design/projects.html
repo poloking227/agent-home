@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>设计稿：项目和 Bot</title>
+<!-- 项目、Bot 和侧栏的设计稿，用浏览器直接打开。顶部按钮跳到各个状态，窗口里的按钮大多能点。配色和尺寸按 docs/DESIGN.md。 -->
+<style>
+/* ---------- 颜色，和 docs/DESIGN.md 一致 ---------- */
+:root { --page:#fff; --sidebar:#f5f5f5; --card:#fafafa; --ink:#171717; --ink2:#525252; --ink3:#666; --onink:#fff; --line:#17171716; --hover:#1717170a; --selected:#17171710; --ok:#116b35; --warn:#9a4506; --bad:#c62828; --link:#2456c7; --desk:#dcdcdf }
+:root.dark { --page:#161617; --sidebar:#101011; --card:#1c1c1e; --ink:#ededed; --ink2:#a8a8ad; --ink3:#8a8a90; --onink:#171717; --line:#ededed1c; --hover:#ededed0a; --selected:#ededed17; --ok:#4cc38a; --warn:#f0a63a; --bad:#f47c7c; --link:#8ab0ff; --desk:#2a2a2d }
+* { box-sizing:border-box; margin:0 }
+body { height:100vh; display:flex; flex-direction:column; gap:12px; padding:12px 24px 16px; background:var(--desk); color:var(--ink); font:14px/20px -apple-system,"Segoe UI",sans-serif; -webkit-font-smoothing:antialiased }
+button,input { font:inherit; color:inherit; background:none; border:0; text-align:left }
+button { cursor:pointer }
+:focus-visible { outline:2px solid var(--link); outline-offset:2px }
+svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round }
+.mono { font-family:ui-monospace,"Cascadia Mono",Consolas,monospace; font-size:12.5px }
+.grow { flex:1; min-width:0 } .cut { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.t2 { color:var(--ink2) } .t3 { color:var(--ink3) } .warn { color:var(--warn) } .ok { color:var(--ok) } .bad { color:var(--bad) } .link { color:var(--link) } .small { font-size:12px; line-height:16px; font-weight:400 }
+
+/* ---------- 设计稿自己的导航和说明，不是产品界面 ---------- */
+.bar { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
+.bar button { padding:5px 11px; border-radius:8px; background:var(--page); font-size:13px }
+.bar button[aria-pressed=true] { background:var(--ink); color:var(--onink) }
+.note { min-height:40px; font-size:13px; color:var(--ink2); max-width:1280px }
+
+/* ---------- 产品界面 ---------- */
+.win { flex:1; min-height:0; width:100%; max-width:1440px; margin:0 auto; display:flex; position:relative; overflow:hidden; border-radius:12px; background:var(--page); box-shadow:0 0 0 1px #0002,0 16px 48px #0002 }
+.lights { position:absolute; left:18px; top:18px; display:flex; gap:8px } .lights i { width:12px; height:12px; border-radius:50% }
+aside { width:264px; flex:none; background:var(--sidebar); padding:56px 12px 12px; overflow-y:auto }
+.row { display:flex; align-items:center; gap:8px; width:100%; min-height:34px; padding:0 10px; border-radius:8px; color:var(--ink2); transition:background-color .15s }
+.row:hover { background:var(--hover) } .row.sel { background:var(--selected); color:var(--ink); font-weight:500 }
+.switch { font-weight:500; color:var(--ink); min-height:36px }
+.label { padding:4px 10px; margin-top:16px; font-size:13px; color:var(--ink3); display:flex; align-items:center }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--warn); flex:none }
+main { flex:1; min-width:0; display:flex; flex-direction:column }
+header { height:52px; flex:none; display:flex; align-items:center; gap:10px; padding:0 24px; border-bottom:1px solid var(--line) }
+.body { flex:1; min-height:0; overflow-y:auto; padding:28px 24px }
+.col { max-width:720px; margin:0 auto; display:flex; flex-direction:column; gap:20px }
+.user { align-self:flex-end; max-width:560px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 14px }
+.mid { height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; text-align:center; padding-bottom:40px } .mid h2 { font-size:20px; line-height:28px; font-weight:500 } .mid p { max-width:400px; color:var(--ink2); text-wrap:balance }
+.composer { width:calc(100% - 48px); max-width:720px; margin:0 auto 20px; border:1px solid var(--line); border-radius:14px; padding:12px 10px 8px 14px; box-shadow:0 8px 24px #0000000f }
+.composer div { display:flex; align-items:center; gap:14px; margin-top:12px; font-size:13px; color:var(--ink2) }
+.send { width:30px; height:30px; border-radius:8px; margin-left:auto; display:grid; place-items:center; background:var(--selected); color:var(--ink3) }
+.btn { min-height:32px; padding:0 14px; border:1px solid var(--line); border-radius:8px; transition:background-color .15s } .btn:hover { background:var(--hover) }
+.btn.main { background:var(--ink); color:var(--onink); border-color:transparent } .btn.main:hover { opacity:.86 }
+.btn.off, .btn.off:hover { background:var(--selected); color:var(--ink3); opacity:1; cursor:default }
+.btn.danger { background:var(--bad); color:var(--onink); border-color:transparent }
+.big { min-height:36px; margin-top:12px }
+.menu { position:absolute; left:12px; top:96px; width:280px; padding:4px; border:1px solid var(--line); border-radius:12px; background:var(--page); box-shadow:0 8px 24px #00000018; z-index:2 }
+.menu .row { align-items:flex-start; padding:8px; color:var(--ink) } .menu .row > svg { margin-top:2px } .menu hr { border:0; border-top:1px solid var(--line); margin:4px 0 }
+.hide { visibility:hidden }
+/* bot 和它的会话：会话缩进到和 bot 的名字对齐 */
+.avatar { width:20px; height:20px; flex:none; border-radius:6px; display:grid; place-items:center; background:var(--selected); color:var(--ink2); font-size:11px; font-weight:500 }
+.avatar.big2 { width:44px; height:44px; border-radius:12px; font-size:20px; margin-bottom:4px }
+.bot { position:relative } .bot > .row { color:var(--ink); padding-right:36px } .bot > .icon { position:absolute; right:6px; top:5px }
+.sessions .row { padding-left:38px; min-height:30px; font-size:13px }
+aside { display:flex; flex-direction:column } .bots { flex:1; min-height:0; overflow-y:auto; margin:0 -12px; padding:0 12px 8px }
+.dialog textarea, .dialog select { width:100%; border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; color:inherit; background:var(--page) } .dialog textarea { resize:vertical; min-height:96px } .dialog :is(textarea,select):focus { outline:0; border-color:color-mix(in srgb,var(--ink) 45%,transparent) }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:0 12px }
+.veil { position:absolute; inset:0; display:grid; place-items:center; background:#00000040; z-index:3; padding:24px; overflow-y:auto }
+.dialog { width:100%; max-width:520px; padding:20px; border:1px solid var(--line); border-radius:12px; background:var(--page); box-shadow:0 8px 24px #00000024 } .dialog h2 { font-size:16px; line-height:22px; font-weight:500 }
+.field { display:block; margin:16px 0 6px; font-size:13px; color:var(--ink2) }
+.dialog input { width:100%; border:1px solid var(--line); border-radius:8px; padding:7px 12px } .dialog input:focus { outline:0; border-color:color-mix(in srgb,var(--ink) 45%,transparent) }
+.folders { border:1px solid var(--line); border-radius:12px } .folders:empty { display:none }
+.folder { display:flex; align-items:center; gap:10px; padding:9px 10px 9px 12px } .folder + .folder { border-top:1px solid var(--line) }
+.tiny { font-size:12px; line-height:16px; padding:4px 8px; border-radius:6px; color:var(--ink2) } .tiny:hover, .icon:hover { background:var(--hover) }
+.icon { width:24px; height:24px; border-radius:6px; display:grid; place-items:center; color:var(--ink3) } .icon svg { width:14px; height:14px }
+.foot { display:flex; gap:8px; margin-top:20px; justify-content:flex-end }
+</style>
+</head>
+<body>
+<nav class="bar" id="bar"></nav>
+<div class="note" id="note"></div>
+<!-- lang="en"：产品界面是英文，不加的话英文会用中文字体显示 -->
+<div class="win" id="win" lang="en"></div>
+
+<script>
+const ICON = {
+    plus: 'M5 12h14M12 5v14', check: 'M20 6 9 17l-5-5', x: 'M18 6 6 18M6 6l12 12', updown: 'm7 15 5 5 5-5M7 9l5-5 5 5', right: 'm9 18 6-6-6-6', down: 'm6 9 6 6 6-6', up: 'M12 19V5M5 12l7-7 7 7',
+    folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z',
+    settings: 'M20 7h-9M14 17H5M17 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6',
+    shield: 'M12 22c4-1.500 8-4 8-9V6c-3 0-6-1.500-8-3.500C10 4.500 7 6 4 6v7c0 5 4 7.500 8 9Z',
+    doc: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v6h6M8 13h8M8 17h5', memory: 'm19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z',
+    skill: 'M4 19.500A2.500 2.500 0 0 1 6.500 17H20M6.500 2H20v20H6.500A2.500 2.500 0 0 1 4 19.500v-15A2.500 2.500 0 0 1 6.500 2Z', bot: 'M12 8V4H8M4 8h16v12H4ZM2 14h2M20 14h2M9 13v2M15 13v2',
+}
+const icon = (name, cls = '') => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true"><path d="${ICON[name]}"/></svg>`
+const esc = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+const base = (path) => path.split('/').pop()
+
+/** 点 Add folder 时依次加入的文件夹，第三个故意和第二个重叠 */
+const PICKS = ['~/Projects/shop-web', '~/Projects/shop-api', '~/Projects/shop-api/docs', '~/Projects/shop-api-old']
+const MISSING = '~/Projects/old-site'
+const GENERAL = { name: 'General', does: 'Helps with anything in this project.' }
+const samples = () => [
+    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], bots: [
+        { ...GENERAL, open: false, sessions: [['Explain the tax module', '']] },
+        { name: 'Frontend', does: 'Builds pages in shop-web. Follows the design guide and reuses existing components.', open: true, sessions: [['Coupon page', ''], ['Fix cart rounding error', 'run'], ['Make the checkout button larger', '']] },
+        { name: 'Reviewer', does: 'Reviews changes for bugs and missing tests. Does not edit code.', open: false, sessions: [['Review the coupon page', 'need'], ['Review the tax change', '']] },
+    ] },
+    { name: 'Blog', folders: ['~/Projects/blog'], bots: [{ ...GENERAL, open: true, sessions: [['Make the headline larger', 'need'], ['Upgrade the build script', '']] }] },
+    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], bots: [{ ...GENERAL, open: true, sessions: [] }] },
+]
+
+/** 当前画面的全部状态。session 为 -1 表示停在 bot 自己的页面。dialog：{ kind: 'edit' | 'delete' | 'bot', ... } */
+let s
+const reset = (more = {}) => (s = { projects: samples(), current: 0, bot: 1, session: 0, menu: false, dialog: null, later: false, stage: '', all: false, ...more })
+const editingBot = (bot) => ({ kind: 'bot', isNew: false, name: bot.name, does: bot.does })
+const editing = (project) => ({ kind: 'edit', isNew: false, name: project.name, folders: [...project.folders] })
+
+const SCREENS = [
+    ['第一次打开', '还没有项目，侧栏是空的。点 New project 开始。', () => reset({ projects: [], current: -1 })],
+    ['新建项目', '点 Add folder 会依次加入几个示例文件夹，第三个故意和前面的重叠。名字没填时，用第一个文件夹的名字。', () => reset({ projects: [], current: -1, dialog: { kind: 'edit', isNew: true, name: '', folders: PICKS.slice(0, 2) } })],
+    ['文件夹重叠', '重叠的文件夹照样加进来，标红并写明原因；去掉其中一个之前不能创建。', () => reset({ projects: [], current: -1, dialog: { kind: 'edit', isNew: true, name: 'Shop', folders: PICKS.slice(0, 3) } })],
+    ['项目里', '第一层是 bot，展开后是它的会话。点 bot 的名字进入它的页面，右边的箭头只展开和收起。Reviewer 收着，它有会话在等你，所以状态显示在 bot 这一行。', () => reset()],
+    ['bot 的页面', '点 bot 的名字就到这里。直接在下面输入，就开始一个新会话，所以侧栏不再需要 New session 按钮。', () => reset({ session: -1 })],
+    ['发消息时还没启动好', '进入 bot 的页面时就在后台启动 Codex。打字比它快时，消息先显示出来，启动好自动发出。', () => { reset({ stage: 'starting' }); s.projects[0].bots[1].sessions.unshift(['Add a gift card page', 'starting']) }],
+    ['启动失败', '消息还在，不用重新打。点 Try again 会重新启动并补发。', () => { reset({ stage: 'failed' }); s.projects[0].bots[1].sessions.unshift(['Add a gift card page', 'failed']) }],
+    ['会话多了', '每个 bot 只列最近 5 个，点 Show all 看全部。正在运行和等你处理的一直显示。', () => { reset(); s.projects[0].bots[1].sessions.push(...['Header on small screens', 'Product filters', 'Empty cart message', 'Search box'].map((x) => [x, x === 'Search box' ? 'need' : ''])) }],
+    ['新建 bot', '点 Bots 旁边的 +。只有名字和职责要填，模型和权限有默认值。', () => reset({ session: -1, dialog: { kind: 'bot', isNew: true, name: '', does: '' } })],
+    ['刚建好的项目', '自带一个 General bot，不用先建 bot 就能开始。', () => reset({ current: 2, bot: 0, session: -1 })],
+    ['切换项目', '点侧栏顶部的项目名打开。别的项目有事等你处理时，项目名旁边有橙点，菜单里写着是哪个。', () => reset({ menu: true })],
+    ['项目设置', '和新建是同一个窗口，左下角多了删除。改动只对之后新建的会话生效。', () => { reset(); s.dialog = editing(s.projects[0]) }],
+    ['文件夹找不到', '文件夹被移走或改名了。项目还能打开，在设置里标红，去掉或重新添加。', () => { reset(); s.projects[1].folders.push(MISSING); Object.assign(s, { current: 1, bot: 0 }); s.dialog = editing(s.projects[1]) }],
+    ['删除项目', '只删 App 里的记录，不动文件夹。', () => reset({ dialog: { kind: 'delete' } })],
+    ['以后的样子', '文档、记忆和 Skill 固定在侧栏底部，整个项目共用。这次不做，用来确认布局放得下。', () => reset({ later: true })],
+]
+
+/** 找出文件夹的问题：和前面某个相同、互相包含，或者找不到。返回每个文件夹的说明，没问题的是空字符串 */
+function problems(folders) {
+    return folders.map((folder, i) => {
+        if (folder === MISSING) return `${base(folder)} could not be found. It may have been moved or renamed.`
+        const other = folders.find((item, j) => j < i && (item === folder || folder.startsWith(item + '/') || item.startsWith(folder + '/')))
+        if (!other) return ''
+        if (other === folder) return `${base(folder)} is already in this project.`
+        const [inner, outer] = folder.startsWith(other) ? [folder, other] : [other, folder]
+        return `${base(inner)} is inside ${base(outer)}, which is also in this project. Remove one of them.`
+    })
+}
+
+const STATUS = { starting: '<span class="small t3">Starting</span>', failed: '<span class="small bad">Failed</span>', run: '<span class="small ok">Running</span>', need: '<span class="small warn">Needs you</span>', '': '' }
+const has = (bot, status) => bot.sessions.some(([, x]) => x === status)
+const needs = (project) => project.bots.some((bot) => has(bot, 'need'))
+const avatar = (bot, cls = '') => `<span class="avatar ${cls}">${esc(bot.name[0] ?? '?')}</span>`
+
+function botRow(bot, b) {
+    // 收起时看不到会话，把最要紧的状态提到 bot 这一行：等你处理的优先于运行中的
+    const status = bot.open ? '' : has(bot, 'need') ? 'need' : has(bot, 'run') ? 'run' : ''
+    const active = b === s.bot
+    // 默认只列最近 5 个；有状态的（正在运行、等你处理）和正打开着的一直显示
+    const shown = bot.sessions.map(([title, x], i) => ({ title, x, i })).filter(({ x, i }) => s.all || i < 5 || x || (active && i === s.session))
+    return `<div class="bot"><button class="row ${active && s.session < 0 ? 'sel' : ''}" data-do="bot" data-b="${b}">${avatar(bot)}<span class="grow cut">${esc(bot.name)}</span>${STATUS[status]}</button>
+        ${bot.sessions.length ? `<button class="icon" title="${bot.open ? 'Hide sessions' : 'Show sessions'}" aria-expanded="${bot.open}" data-do="toggle" data-b="${b}">${icon(bot.open ? 'down' : 'right')}</button>` : ''}</div>
+        ${bot.open && bot.sessions.length ? `<div class="sessions">${shown.map(({ title, x, i }) => `<button class="row ${active && i === s.session ? 'sel' : ''}" data-do="open" data-b="${b}" data-i="${i}"><span class="grow cut">${esc(title)}</span>${STATUS[x]}</button>`).join('')}${(s.all ? bot.sessions.length > 5 : shown.length < bot.sessions.length) ? `<button class="row t3" data-do="all">${s.all ? 'Show fewer' : `Show all ${bot.sessions.length}`}</button>` : ''}</div>` : ''}`
+}
+
+function sidebar() {
+    const project = s.projects[s.current]
+    if (!project) return ''
+    const other = s.projects.some((item, p) => p !== s.current && needs(item))
+    const later = s.later ? `<div style="border-top:1px solid var(--line);margin:0 -12px;padding:8px 12px 0">${[['doc', 'Docs'], ['memory', 'Memory'], ['skill', 'Skills']].map(([i, t]) => `<button class="row">${icon(i)}${t}</button>`).join('')}</div>` : ''
+    return `<button class="row switch" style="flex:none" data-do="menu" aria-expanded="${s.menu}"><span class="grow cut">${esc(project.name)}</span>${other ? '<span class="dot" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>
+        <div class="label" style="padding-right:6px"><span class="grow">Bots</span><button class="icon" title="New bot" data-do="newbot">${icon('plus')}</button></div>
+        <div class="bots">${project.bots.map(botRow).join('')}</div>${later}`
+}
+
+const menu = () => `<div class="menu" role="menu">${s.projects.map((item, p) => `<button class="row ${p === s.current ? 'sel' : ''}" style="font-weight:400" data-do="project" data-p="${p}">${icon('check', p === s.current ? 'link' : 'hide')}<span class="grow">${esc(item.name)}<span class="small t3 cut" style="display:block;margin-top:2px">${item.folders.map(base).map(esc).join(', ')}</span></span>${needs(item) ? STATUS.need : ''}</button>`).join('')}
+    <hr><button class="row" data-do="settings">${icon('settings', 't3')}Project settings</button><button class="row" data-do="new">${icon('plus', 't3')}New project</button></div>`
+
+function content() {
+    const project = s.projects[s.current]
+    if (!project) return `<div class="body"><div class="mid"><h2>Create your first project</h2><p>A project keeps its folders and chats in one place. It can hold more than one folder.</p><button class="btn main big" data-do="new">New project</button></div></div>`
+    const bot = project.bots[s.bot]
+    const composer = `<div class="composer"><span class="t3">Message ${esc(bot.name)}</span><div><span style="display:flex;gap:6px;align-items:center">${icon('shield')}Ask me</span><span>6.3 Astra, High</span><span class="send">${icon('up')}</span></div></div>`
+    const where = project.folders.map(base).join(', ')
+    const [title] = bot.sessions[s.session] ?? [null]
+    if (!title) {
+        return `<header><span class="cut" style="font-weight:500">${esc(bot.name)}</span><span class="t3 cut">${esc(where)}</span><span class="grow"></span><button class="btn" style="font-size:13px" data-do="editbot">Edit bot</button></header>
+            <div class="body"><div class="mid">${avatar(bot, 'big2')}<h2>${esc(bot.name)}</h2><p>${esc(bot.does || 'No instructions yet.')}</p></div></div>${composer}`
+    }
+    if (s.stage && s.session === 0) {
+        const below = s.stage === 'starting' ? '<div class="t3" style="font-size:13px">Starting Codex</div>' : '<div style="border:1px solid var(--line);border-radius:12px;padding:16px"><div class="bad">Codex could not start</div><div class="t2" style="margin:4px 0 14px">Codex needs you to sign in. Run <span class="mono">codex login</span> in a terminal, then try again.</div><button class="btn main" data-do="retry">Try again</button></div>'
+        return `<header><span class="cut" style="font-weight:500">${esc(title)}</span><span class="t3 cut">${esc(bot.name)}</span></header><div class="body"><div class="col"><div class="user">${esc(title)}</div>${below}</div></div>${composer}`
+    }
+    return `<header><span class="cut" style="font-weight:500">${esc(title)}</span><span class="t3 cut">${esc(bot.name)}</span></header><div class="body"><div class="col"><div class="user">${esc(title)}, please.</div><div class="t3" style="display:flex;align-items:center;gap:8px;font-size:13px">${icon('right')}5 steps</div>
+        <div style="line-height:22px">Done. ${project.folders[1] ? `The change touches two folders: the page in <span class="mono">${esc(base(project.folders[0]))}</span> and the endpoint it calls in <span class="mono">${esc(base(project.folders[1]))}</span>.` : `The change is in <span class="mono">${esc(base(project.folders[0]))}</span>.`} All tests pass.</div></div></div>${composer}`
+}
+
+function dialog() {
+    const d = s.dialog
+    if (!d) return ''
+    if (d.kind === 'delete') return `<div class="veil"><div class="dialog" style="max-width:400px" role="dialog"><h2>Delete “${esc(s.projects[s.current].name)}”?</h2><p class="t2" style="margin-top:6px">This removes the project with its bots and chats from Agent Home. It cannot be undone. Your folders are not touched.</p><div class="foot"><button class="btn" data-do="close">Cancel</button><button class="btn danger" data-do="remove">Delete project</button></div></div></div>`
+    if (d.kind === 'bot') return `<div class="veil"><div class="dialog" role="dialog"><h2>${d.isNew ? 'New bot' : 'Edit bot'}</h2>
+        <label class="field" for="name">Name</label><input id="name" value="${esc(d.name)}" placeholder="Frontend">
+        <label class="field" for="does">What it does</label><textarea id="does" placeholder="Builds pages in shop-web. Follows the design guide.">${esc(d.does)}</textarea>
+        <div class="two"><label class="field" for="model">Runs on</label><label class="field" for="mode">Permission</label><select id="model"><option>Codex, 6.3 Astra, High</option><option>Codex, 6.2 Sol, Medium</option></select><select id="mode"><option>Ask me</option><option>Auto review</option><option>Full access</option></select></div>
+        <p class="t3 small" style="margin-top:8px">You can still switch both in a session.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <div class="foot">${d.isNew || s.projects[s.current].bots.length < 2 ? '' : '<button class="btn bad" style="margin-right:auto" data-do="dropbot">Delete bot</button>'}<button class="btn" data-do="close">Cancel</button><button class="btn main" data-do="savebot">${d.isNew ? 'Create bot' : 'Save'}</button></div></div></div>`
+    const found = problems(d.folders), ready = d.folders.length > 0 && found.every((x) => !x)
+    return `<div class="veil"><div class="dialog" role="dialog"><h2>${d.isNew ? 'New project' : 'Project settings'}</h2>
+        <label class="field" for="name">Name</label><input id="name" value="${esc(d.name)}" placeholder="${esc(d.folders[0] ? base(d.folders[0]) : 'Project name')}">
+        <span class="field">Folders</span><div class="folders">${d.folders.map((folder, i) => `<div class="folder">${icon('folder', found[i] ? 'bad' : 't3')}<span class="grow"><span class="cut ${found[i] ? 'bad' : ''}" style="display:block">${esc(base(folder))}</span><span class="mono small t3 cut" style="display:block;font-size:12px">${esc(folder)}</span></span>${i === 0 ? '<span class="tiny t3">Main folder</span>' : `<button class="tiny" data-do="main" data-i="${i}">Make main</button>`}<button class="icon" title="Remove" data-do="drop" data-i="${i}">${icon('x')}</button></div>`).join('')}</div>
+        ${found.filter(Boolean).map((x) => `<div class="bad" style="font-size:13px;margin-top:8px">${esc(x)}</div>`).join('')}
+        <button class="row" style="width:auto;margin-top:6px;font-size:13px;min-height:32px" data-do="add">${icon('plus')}Add folder</button>
+        <p class="t3 small" style="margin-top:8px">Commands run in the main folder.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <div class="foot">${d.isNew ? '' : '<button class="btn bad" style="margin-right:auto" data-do="ask">Delete project</button>'}<button class="btn" data-do="close">Cancel</button><button class="btn main ${ready ? '' : 'off'}" data-do="save" aria-disabled="${!ready}">${d.isNew ? 'Create project' : 'Save'}</button></div></div></div>`
+}
+
+/** 窗口里每个按钮做什么，键就是按钮上的 data-do */
+const DO = {
+    menu: () => (s.menu = !s.menu),
+    project: (b) => Object.assign(s, { current: +b.dataset.p, bot: 0, session: -1, menu: false }),
+    open: (b) => Object.assign(s, { bot: +b.dataset.b, session: +b.dataset.i }),
+    bot: (b) => { Object.assign(s, { bot: +b.dataset.b, session: -1 }); s.projects[s.current].bots[s.bot].open = true },
+    toggle: (b) => { const bot = s.projects[s.current].bots[+b.dataset.b]; bot.open = !bot.open },
+    all: () => (s.all = !s.all),
+    retry: () => { s.stage = 'starting'; s.projects[s.current].bots[s.bot].sessions[0][1] = 'starting' },
+    newbot: () => (s.dialog = { kind: 'bot', isNew: true, name: '', does: '' }),
+    editbot: () => (s.dialog = editingBot(s.projects[s.current].bots[s.bot])),
+    savebot: () => {
+        const { isNew, name, does } = s.dialog, bots = s.projects[s.current].bots
+        if (!name.trim()) return document.getElementById('name').focus()
+        if (isNew) { bots.push({ name: name.trim(), does, open: true, sessions: [] }); Object.assign(s, { bot: bots.length - 1, session: -1 }) } else Object.assign(bots[s.bot], { name: name.trim(), does })
+        s.dialog = null
+    },
+    dropbot: () => { s.projects[s.current].bots.splice(s.bot, 1); Object.assign(s, { bot: 0, session: -1, dialog: null }) },
+    new: () => Object.assign(s, { menu: false, dialog: { kind: 'edit', isNew: true, name: '', folders: [] } }),
+    settings: () => Object.assign(s, { menu: false, dialog: editing(s.projects[s.current]) }),
+    add: () => s.dialog.folders.push(PICKS.find((x) => !s.dialog.folders.includes(x)) ?? PICKS[0]),
+    drop: (b) => s.dialog.folders.splice(+b.dataset.i, 1),
+    main: (b) => s.dialog.folders.unshift(...s.dialog.folders.splice(+b.dataset.i, 1)),
+    close: () => (s.dialog = null),
+    ask: () => (s.dialog = { kind: 'delete' }),
+    remove: () => { s.projects.splice(s.current, 1); Object.assign(s, { current: s.projects.length ? 0 : -1, bot: 0, session: -1, dialog: null }) },
+    save: () => {
+        const { isNew, name, folders } = s.dialog
+        if (!folders.length || problems(folders).some(Boolean)) return
+        const saved = { name: name.trim() || base(folders[0]), folders }
+        if (isNew) { s.projects.push({ ...saved, bots: [{ ...GENERAL, open: true, sessions: [] }] }); Object.assign(s, { current: s.projects.length - 1, bot: 0, session: -1 }) } else Object.assign(s.projects[s.current], saved)
+        s.dialog = null
+    },
+}
+
+function draw() {
+    win.innerHTML = `<div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div><aside>${sidebar()}</aside><main>${content()}</main>${s.menu ? menu() : ''}${dialog()}`
+}
+function go(index) {
+    SCREENS[index][2]()
+    note.textContent = SCREENS[index][1]
+    bar.innerHTML = SCREENS.map(([title], i) => `<button aria-pressed="${i === index}" data-go="${i}">${i + 1} ${title}</button>`).join('') + '<button id="tone">浅色 / 深色</button>'
+    draw()
+}
+bar.onclick = (event) => { const b = event.target.closest('button'); if (b?.id === 'tone') document.documentElement.classList.toggle('dark'); else if (b) { location.hash = +b.dataset.go + 1; go(+b.dataset.go) } }
+win.onclick = (event) => { const b = event.target.closest('[data-do]'); if (b) { const stay = b.dataset.do === 'savebot' && !s.dialog.name.trim(); DO[b.dataset.do](b); if (!stay) draw() } else if (s.menu && !event.target.closest('.menu')) { s.menu = false; draw() } }
+win.oninput = (event) => { if (event.target.id === 'name' || event.target.id === 'does') s.dialog[event.target.id] = event.target.value }
+document.onkeydown = (event) => { if (event.key === 'Escape') { s.menu = false; s.dialog = null; draw() } }
+go(Math.min(SCREENS.length, Math.max(1, parseInt(location.hash.slice(1)) || 1)) - 1)
+</script>
+</body>
+</html>

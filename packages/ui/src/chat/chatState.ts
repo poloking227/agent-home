@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent, ToolCallKind } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -24,7 +24,7 @@ export type ChatItem =
     /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因 */
     | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> }
 
-/** 左侧列表里的一个会话，以及它的全部聊天记录 */
+/** 和某个 bot 的一次会话，以及它的全部聊天记录 */
 export type SessionView = {
     /** 界面自己生成的 id，从头到尾不变，用作 React 的 key 和"当前选中哪个会话" */
     id: string
@@ -42,9 +42,13 @@ export type SessionView = {
     switchFailed?: 'permissionMode' | 'model'
     /** 显示在列表和顶栏里的名字：发第一条消息之前是 NEW_SESSION_TITLE，之后是那条消息的第一行 */
     title: string
+    /** 背后干活的 agent。平时界面上显示 bot 的名字，只有启动和启动失败时才提到它 */
     agentName: string
-    /** agent 的工作目录 */
-    cwd: string
+    /** 属于哪个项目、和哪个 bot 聊，新建后不变 */
+    projectId: string
+    botId: string
+    /** 启动时项目的文件夹。之后修改项目不影响已经启动的会话，所以要自己记一份，不能用项目现在的 */
+    folders: string[]
     /** 这一轮对话是否还没结束；为 true 时输入框不能发送，显示停止按钮 */
     running: boolean
     items: ChatItem[]
@@ -144,14 +148,27 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
     return { ...session, items: [...session.items, { kind, id: makeId(kind), messageId, text }] }
 }
 
-/** 新建一个还在启动的会话，先显示在列表里，等主进程返回结果后再用 finishStarting 更新 */
-export function startingSession(cwd: string): SessionView {
-    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', cwd, running: false, items: [] }
+/** 新建一个还在启动的会话，等主进程返回结果后再用 finishStarting 更新 */
+export function startingSession(project: Project, botId: string): SessionView {
+    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
 }
 
-/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新 */
-export function retryStarting(sessions: SessionView[], id: string): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined } : session))
+/** 是不是草稿：还没发过消息，不出现在侧栏里 */
+export function isDraft(session: SessionView): boolean {
+    return session.items.length === 0
+}
+
+/**
+ * 是否有消息还没交给 agent。只在启动完成之前有意义：那时最后一项是用户消息，就是在等着发；
+ * 用户点过停止的话，最后一项是停止的提示，那条消息不该再发出去。
+ */
+function hasUnsentMessage(session: SessionView): boolean {
+    return session.items.at(-1)?.kind === 'user'
+}
+
+/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。有消息等着发的，这一轮重新开始 */
+export function retryStarting(sessions: SessionView[], id: string, folders: string[]): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, folders, running: hasUnsentMessage(session) } : session))
 }
 
 /** 会话是否在等用户批准。只要还有没回答的请求就算，不能只看最后一项：请求之后可能又来了别的消息，或者同时有两个请求 */
@@ -165,8 +182,13 @@ export function finishStarting(sessions: SessionView[], id: string, result: Crea
         if (session.id !== id) return session
         return result.ok
             ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode, modelSettings: result.modelSettings }
-            : { ...session, status: 'failed', error: result.error }
+            : { ...session, status: 'failed', error: result.error, running: false }
     })
+}
+
+/** 界面自己结束这一轮：消息没有交给 agent 的时候，不会有 turn_end 事件。id 是界面自己的 id */
+export function endTurnLocally(sessions: SessionView[], id: string, reason: 'cancelled' | 'error'): SessionView[] {
+    return sessions.map((session) => (session.id === id ? applyToSession(session, { type: 'turn_end', reason }) : session))
 }
 
 /** 权限模式已经切换成功，更新显示。id 是界面自己的 id */

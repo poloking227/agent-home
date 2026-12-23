@@ -5,9 +5,9 @@ import { ModelMenu, modelLabel } from './ModelMenu'
 import { PermissionModeMenu, permissionModeLabel } from './PermissionModeMenu'
 
 type ComposerProps = {
-    agentName: string
+    botName: string
     running: boolean
-    /** 会话还不能用（正在启动或启动失败），此时不能输入 */
+    /** 会话启动失败，不能输入。正在启动时可以，发出的消息会等启动好再送出去 */
     disabled: boolean
     /** 会话还没启动好时没有值，此时不显示权限模式按钮 */
     permissionMode?: PermissionMode
@@ -24,7 +24,7 @@ type ComposerProps = {
 
 /** 底部的输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
 export function Composer({
-    agentName,
+    botName,
     running,
     disabled,
     permissionMode,
@@ -73,7 +73,7 @@ export function Composer({
                         disabled={disabled}
                         onChange={(event) => setText(event.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder={`Message ${agentName}`}
+                        placeholder={`Message ${botName}`}
                         className="field-sizing-content block max-h-40 min-h-7 w-full resize-none bg-transparent px-1.5 py-1 leading-5 outline-none placeholder:text-ink-3"
                     />
                     {/* min-h：会话没准备好时没有左边的按钮，高度也不变，启动完不会跳一下 */}

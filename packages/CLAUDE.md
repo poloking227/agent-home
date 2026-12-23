@@ -99,4 +99,10 @@ pnpm build
 pnpm dev
 ```
 
+用真实的 Codex 测试会消耗用户的用量，所以：
+
+- 模型固定用 `gpt-6.2-sol`，推理强度用 `low`。在测试里指定，不要改用户的 `~/.codex/config.toml`：写一个包装脚本执行 `codex -c model=gpt-6.2-sol -c model_reasoning_effort=low "$@"`，用环境变量 `CODEX_PATH` 指向它。
+- 界面状态、出错处理这类不依赖模型的，用模拟数据测；真实的只跑必要的一次。
+- 用 `AGENT_HOME_DIR` 指向临时目录，不要动用户的 `~/.agent-home`。
+
 提交前阅读[提交规范](../docs/COMMIT_CONVENTION.md)，scope 用 `core`、`ui`、`desktop` 或对应的功能模块。

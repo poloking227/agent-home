@@ -7,7 +7,9 @@
 | 文件 | 内容 |
 | ---- | ---- |
 | [COMMIT_CONVENTION.md](COMMIT_CONVENTION.md) | Commit 与 PR 标题规范：type、scope、提交粒度、commitlint 配置 |
+| [PRODUCT.md](PRODUCT.md) | 产品结构：项目、资产、Bot、会话的关系和规则 |
 | [DESIGN.md](DESIGN.md) | 界面设计规范：配色、文字、圆角、间距、状态颜色 |
+| [design/](design) | 各个功能的设计稿：能操作的 HTML，用浏览器打开。每个文件自带样式，不引用外部资源 |
 
 新增、重命名或删除文档时，同步更新这张表。
 

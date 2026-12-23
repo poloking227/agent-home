@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme } from 'electron'
-import { registerSessionHandlers } from './sessions'
+import { registerProjectHandlers } from './projects'
+import { closeProjectSessions, registerSessionHandlers } from './sessions'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -78,6 +79,8 @@ app.whenReady().then(() => {
 
     /** 会话相关的频道（创建会话、发消息、回答权限请求等）都在 sessions.ts 里登记 */
     registerSessionHandlers()
+    /** 项目相关的频道在 projects.ts 里登记 */
+    registerProjectHandlers(closeProjectSessions)
 
     createWindow()
     app.on('activate', () => {

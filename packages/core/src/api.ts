@@ -1,6 +1,7 @@
 import type { SessionEvent } from './event.ts'
 import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
+import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
 
 /**
  * createSession 的结果。用结果对象而不是抛异常：Electron 会给跨进程抛出的错误加上
@@ -32,11 +33,24 @@ export type AgentHomeApi = {
      */
     pickFolder: () => Promise<string | null>
 
+    /** 所有项目，先建的在前 */
+    listProjects: () => Promise<Project[]>
     /**
-     * 在 cwd 目录里启动一个 agent 会话（目前固定是 Codex），要等几秒；太久没启动好会返回失败。
+     * 检查几个文件夹能不能放在同一个项目里（是否重叠、是否存在），新建和设置窗口里边改边查。
+     * 返回的数组和传入的一一对应，没问题的是 null，有问题的是可以直接显示的说明。
+     */
+    checkFolders: (folders: string[]) => Promise<(string | null)[]>
+    /** 新建或修改项目。保存前会再检查一遍文件夹 */
+    saveProject: (draft: ProjectDraft) => Promise<SaveProjectResult>
+    /** 删除项目和它的会话，不能撤销，不动用户的文件夹。正在运行的会话会先关闭。项目不存在时忽略 */
+    deleteProject: (projectId: string) => Promise<void>
+
+    /**
+     * 在项目里启动一个 agent 会话（目前固定是 Codex），要等几秒；太久没启动好会返回失败。
+     * agent 能读写项目的全部文件夹。之后修改项目的文件夹，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
      */
-    createSession: (cwd: string) => Promise<CreateSessionResult>
+    createSession: (projectId: string) => Promise<CreateSessionResult>
     /**
      * 发一条消息，发出去就返回，不等这一轮结束。
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
