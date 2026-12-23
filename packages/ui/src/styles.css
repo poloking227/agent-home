@@ -14,15 +14,16 @@
     /* 文字：主要（也是主按钮的底色）、次要、提示；on-ink 是主按钮上的文字 */
     --color-ink: #171717;
     --color-ink-2: #525252;
-    --color-ink-3: #6e6e6e;
+    --color-ink-3: #666666;
     --color-on-ink: #ffffff;
     /* 细线、悬停、选中：都是半透明的墨色，放在哪种底色上都合适 */
     --color-line: #17171716;
     --color-hover: #1717170a;
     --color-selected: #17171710;
+    --color-scrollbar: #1717177a;
     /* 有含义的颜色，只能按文档里的含义用 */
-    --color-ok: #15803d;
-    --color-warn: #b45309;
+    --color-ok: #116b35;
+    --color-warn: #9a4506;
     --color-bad: #c62828;
     --color-link: #2456c7;
 
@@ -47,6 +48,7 @@
         --color-line: #ededed1c;
         --color-hover: #ededed0a;
         --color-selected: #ededed17;
+        --color-scrollbar: #ededed5c;
         --color-ok: #4cc38a;
         --color-warn: #f0a63a;
         --color-bad: #f47c7c;
@@ -71,10 +73,10 @@ html {
         outline: 2px solid var(--color-link);
         outline-offset: 2px;
     }
-    /* 系统的滚动条又粗又显眼，换成细的 */
+    /* 系统的滚动条太粗，换成细的 */
     * {
         scrollbar-width: thin;
-        scrollbar-color: var(--color-selected) transparent;
+        scrollbar-color: var(--color-scrollbar) transparent;
     }
 }
 
@@ -109,9 +111,14 @@ html {
     .markdown ol {
         list-style: decimal;
     }
+    /* 列表项里的文字不算元素，紧跟在后面的子列表匹配不到 * + *，要单独写 */
     .markdown li + li,
-    .markdown li > * + * {
+    .markdown li > * + *,
+    .markdown li > :is(ul, ol) {
         margin-top: 0.3em;
+    }
+    .markdown blockquote > * + * {
+        margin-top: 0.86em;
     }
     /* 带勾选框的项不显示圆点，勾选框放在圆点的位置。同一个列表里没有勾选框的项不受影响 */
     .markdown .task-list-item {

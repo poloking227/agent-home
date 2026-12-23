@@ -115,12 +115,14 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
 }
 
 /**
- * 一轮结束时，处理还没有结果的项，返回新的数组：
+ * 一轮结束时，处理这一轮里还没有结果的项，返回新的数组。以前几轮的不动，它们早就结束了：
  * - 没回答的权限卡片：标记为作废。不标记的话，下一轮开始后它又会变成可以点的样子
  * - 没完成的工具调用：这一轮没有正常结束时，不会再有它的消息了，标记为失败，否则会一直转圈
  */
 function settleItems(items: ChatItem[], endedNormally: boolean): ChatItem[] {
-    return items.map((item) => {
+    const turnStart = items.map((item) => item.kind).lastIndexOf('user')
+    return items.map((item, index) => {
+        if (index < turnStart) return item
         if (item.kind === 'permission' && item.chosenOptionId === undefined) return { ...item, expired: true }
         if (item.kind === 'tool' && !endedNormally && (item.status === 'pending' || item.status === 'in_progress')) return { ...item, status: 'failed' }
         return item
@@ -152,10 +154,9 @@ export function retryStarting(sessions: SessionView[], id: string): SessionView[
     return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined } : session))
 }
 
-/** 会话是否正停下来等用户批准。最后一项是还没回答的权限请求时才算，agent 此时不会继续 */
+/** 会话是否在等用户批准。只要还有没回答的请求就算，不能只看最后一项：请求之后可能又来了别的消息，或者同时有两个请求 */
 export function isWaitingForUser(session: SessionView): boolean {
-    const last = session.items.at(-1)
-    return session.running && last?.kind === 'permission' && last.chosenOptionId === undefined
+    return session.running && session.items.some((item) => item.kind === 'permission' && !item.expired && item.chosenOptionId === undefined)
 }
 
 /** 会话启动有结果了：成功就记下主进程给的 sessionId、权限模式和模型设置，失败就记下原因 */

@@ -14,7 +14,9 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: Sideba
     // 按完整路径分组，不同位置的同名文件夹不会混在一起；Map 会保持先后顺序
     const groups = new Map<string, SessionView[]>()
     for (const session of sessions) {
-        groups.set(session.cwd, [...(groups.get(session.cwd) ?? []), session])
+        const group = groups.get(session.cwd)
+        if (group) group.push(session)
+        else groups.set(session.cwd, [session])
     }
 
     return (

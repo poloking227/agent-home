@@ -49,7 +49,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                                 role="menuitemradio"
                                 aria-checked={model.id === settings.modelId}
                                 onClick={() => model.id !== settings.modelId && onChangeModel(model.id)}
-                                className={`flex w-full items-start gap-2 rounded-lg p-2 text-left hover:bg-hover ${model.id === settings.modelId ? 'bg-hover' : ''}`}
+                                className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${model.id === settings.modelId ? 'bg-selected' : 'hover:bg-hover'}`}
                             >
                                 {/* 没选中的也占着位置，文字才能对齐 */}
                                 <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${model.id === settings.modelId ? '' : 'invisible'}`} />
@@ -64,7 +64,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                     {settings.efforts.length > 0 && (
                         <div className="mt-1 border-t border-line px-1 pt-2 pb-1">
                             <div className="px-1 pb-1.5 text-xs text-ink-3">Reasoning effort</div>
-                            <div className="flex gap-0.5">
+                            <div className="flex flex-wrap gap-0.5">
                                 {settings.efforts.map((effort) => {
                                     const selected = effort.id === settings.effortId
                                     return (
@@ -75,7 +75,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                                             aria-checked={selected}
                                             title={effort.description}
                                             onClick={() => !selected && onChangeEffort(effort.id)}
-                                            className={`h-7 flex-auto rounded-lg px-1 text-center text-xs ${selected ? 'bg-ink text-on-ink' : 'text-ink-2 hover:bg-hover'}`}
+                                            className={`min-h-7 flex-auto rounded-lg px-1 text-center text-xs focus-visible:-outline-offset-2 ${selected ? 'bg-ink text-on-ink' : 'text-ink-2 hover:bg-hover'}`}
                                         >
                                             {effort.label}
                                         </button>

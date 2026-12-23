@@ -65,8 +65,8 @@ export function Composer({
                         Could not switch. Still using {stillUsing}.
                     </div>
                 )}
-                {/* 上面一行打字，下面一排按钮 */}
-                <div className="rounded-[14px] border border-line bg-page p-2 shadow-[0_8px_24px_#0000000f]">
+                {/* 上面一行打字，下面一排按钮。光标在里面时边线变深，用键盘切过来也看得出 */}
+                <div className="rounded-[14px] border border-line bg-page transition-colors duration-150 has-[textarea:focus]:border-ink/45 p-2 shadow-[0_8px_24px_#0000000f]">
                     <textarea
                         rows={1}
                         value={text}

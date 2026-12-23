@@ -54,7 +54,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                             role="menuitemradio"
                             aria-checked={item.mode === mode}
                             onClick={() => choose(item.mode)}
-                            className={`flex w-full items-start gap-2 rounded-lg p-2 text-left hover:bg-hover ${item.mode === mode ? 'bg-hover' : ''}`}
+                            className={`flex w-full items-start gap-2 rounded-lg p-2 text-left focus-visible:-outline-offset-2 ${item.mode === mode ? 'bg-selected' : 'hover:bg-hover'}`}
                         >
                             {/* 没选中的也占着位置，三项的文字才能对齐 */}
                             <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${item.mode === mode ? '' : 'invisible'}`} />

@@ -65,8 +65,8 @@ export function ChatView({ session, onSend, onStop, onRetry, onChoosePermission,
     return (
         <main className="flex min-w-0 flex-1 flex-col">
             <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-6 [-webkit-app-region:drag]">
-                <span className="truncate font-medium">{session.title}</span>
-                <span title={session.cwd} className="shrink-0 text-ink-3">
+                <span className="min-w-0 truncate font-medium">{session.title}</span>
+                <span title={session.cwd} className="max-w-2/5 shrink-0 truncate text-ink-3">
                     {folderName(session.cwd)}
                 </span>
             </header>
@@ -147,8 +147,7 @@ function EmptyChat({ session, onRetry }: { session: SessionView; onRetry: () => 
     if (session.status === 'failed') {
         return (
             <EmptyState title={`${session.agentName} could not start`} action="Try again" onAction={onRetry}>
-                {/* 原因里可能有要用户运行的命令，用 `命令` 的写法给出 */}
-                <Markdown text={session.error ?? ''} streaming={false} />
+                <ErrorText text={session.error ?? ''} />
             </EmptyState>
         )
     }
@@ -156,6 +155,25 @@ function EmptyChat({ session, onRetry }: { session: SessionView; onRetry: () => 
         <EmptyState title={`What should ${session.agentName} work on?`}>
             It can read and edit files in <span className="whitespace-nowrap">{folderName(session.cwd)}</span>.{session.permissionMode === 'ask' && ' It asks before using the network.'}
         </EmptyState>
+    )
+}
+
+/**
+ * 启动失败的原因，按原文显示，只有反引号里的命令用等宽字体。
+ * 不能用 Markdown：里面可能有文件路径，像 _project_ 这样的文件夹名会被当成斜体，显示成别的名字。
+ */
+function ErrorText({ text }: { text: string }) {
+    // 按反引号切开后，第奇数段（从 0 数）就是反引号里面的
+    return text.split('`').map((part, index) =>
+        index % 2 === 1 ? (
+            <code key={index} className="rounded-sm bg-hover px-1 py-0.5 font-mono text-[12.5px] select-text">
+                {part}
+            </code>
+        ) : (
+            <span key={index} className="wrap-anywhere whitespace-pre-wrap select-text">
+                {part}
+            </span>
+        ),
     )
 }
 
@@ -189,7 +207,7 @@ function ChatItemView({ item, agentName, streaming, onChoosePermission }: ChatIt
 
 /** 一轮对话没有正常结束时，聊天记录里显示的提示 */
 const NOTICE_TEXT: Record<Extract<ChatItem, { kind: 'notice' }>['reason'], string> = {
-    cancelled: 'You stopped this turn',
+    cancelled: 'Turn stopped',
     error: 'Something went wrong and the turn ended',
     max_tokens: 'The reply was too long and was cut off',
     max_turn_requests: 'The turn ended because it reached the request limit',
