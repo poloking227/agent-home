@@ -1,4 +1,4 @@
-import type { AgentHomeApi, Bot, BotDraft, CreateSessionResult, ProjectDraft, SaveBotResult, SaveProjectResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, ProjectDraft, SaveBotResult, SaveProjectResult } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -41,6 +41,11 @@ export async function saveProject(draft: ProjectDraft): Promise<SaveProjectResul
         return { ok: true, project: { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders } }
     }
     return window.agentHome.saveProject(draft)
+}
+
+/** 本机的 agent。在浏览器里预览时返回假的，方便调界面 */
+export async function listAgents(): Promise<AgentInfo[]> {
+    return window.agentHome?.listAgents() ?? [{ id: 'codex', name: 'Codex', path: '/usr/local/bin/codex', version: '0.0.0' }]
 }
 
 /** 项目的全部 bot。在浏览器里预览时只有 General */

@@ -15,7 +15,9 @@ import { access, constants } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import type { AgentInfo } from './agent.ts'
 import type { PermissionMode } from './permission.ts'
+import { isNotFound } from './storage.ts'
 
 const execFileAsync = promisify(execFile)
 const isWin = process.platform === 'win32'
@@ -40,6 +42,28 @@ export const CODEX_MODE_IDS: Record<PermissionMode, string> = {
  */
 export async function findCodex(): Promise<string | undefined> {
     return process.env.CODEX_PATH || (await findOnPath('codex', await loginShellPath()))
+}
+
+/**
+ * 查本机的 Codex 在哪、是什么版本，给界面显示。找的方法和 findCodex 一样，所以就是会话实际启动的那个。
+ * 每次都重新查，要几百毫秒。不联网，不消耗用量。
+ */
+export async function describeCodex(): Promise<AgentInfo> {
+    const searchPath = await loginShellPath()
+    const command = process.env.CODEX_PATH || (await findOnPath('codex', searchPath))
+    const info: AgentInfo = { id: 'codex', name: 'Codex', path: command }
+    if (!command) return info
+    try {
+        // 用 npm 安装的 codex 是一个 Node 脚本，要能在 PATH 里找到 node，所以用登录 shell 的 PATH
+        const { stdout } = await execFileAsync(command, ['--version'], { timeout: 5_000, env: { ...process.env, PATH: searchPath } })
+        // 输出形如 codex-cli 0.172.0
+        return { ...info, version: /\d+\.\d+\S*/.exec(stdout)?.[0] }
+    } catch (error) {
+        // CODEX_PATH 指向的文件可能不存在，这时会话也启动不了，算找不到
+        if (isNotFound(error)) return { ...info, path: undefined }
+        console.warn('[codex] could not read the version:', error)
+        return info
+    }
 }
 
 /**

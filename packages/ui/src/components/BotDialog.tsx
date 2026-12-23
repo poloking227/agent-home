@@ -1,7 +1,7 @@
 import type { AgentModel, Bot, PermissionMode, SaveBotResult } from '@agent-home/core'
 import { useRef, useState, type ReactNode } from 'react'
-import codexLogo from '../assets/agents/codex.svg'
 import { saveBot } from '../bridge'
+import { AgentPicker } from './AgentPicker'
 import { Dialog, DialogButton } from './Dialog'
 import { PERMISSION_MODES } from './PermissionModeMenu'
 
@@ -76,14 +76,7 @@ export function BotDialog({ projectId, bot, models, onSaved, onDelete, onClose }
                     />
                 </Field>
 
-                {/* 目前只支持 Codex。以后有多个时，每个一格，点了切换 */}
-                <div className="mt-4 text-[13px] text-ink-2">Runs on</div>
-                <div role="radiogroup" aria-label="Runs on" className="mt-1.5 grid grid-cols-3 gap-2">
-                    <button type="button" role="radio" aria-checked="true" className="flex min-h-10 items-center gap-2.5 rounded-lg border border-ink/45 bg-selected px-3 text-left font-medium">
-                        <img src={codexLogo} alt="" className="size-4.5 shrink-0" />
-                        Codex
-                    </button>
-                </div>
+                <AgentPicker />
 
                 <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-x-3">
                     <Field label="Model">

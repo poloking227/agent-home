@@ -1,3 +1,4 @@
+import type { AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
 import type { SessionEvent } from './event.ts'
 import type { ModelSettings } from './model.ts'
@@ -48,6 +49,9 @@ export type AgentHomeApi = {
     saveProject: (draft: ProjectDraft) => Promise<SaveProjectResult>
     /** 删除项目和它的会话，不能撤销，不动用户的文件夹。正在运行的会话会先关闭。项目不存在时忽略 */
     deleteProject: (projectId: string) => Promise<void>
+
+    /** 支持的 agent 在本机的位置和版本，没有安装的也会返回，只是没有 path。每次都重新查，要几百毫秒 */
+    listAgents: () => Promise<AgentInfo[]>
 
     /** 项目的全部 bot，自带的 General 在最前，其余先建的在前 */
     listBots: (projectId: string) => Promise<Bot[]>

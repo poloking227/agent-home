@@ -12,6 +12,8 @@ export type { PermissionMode } from './permission'
 
 export type { Project, ProjectDraft, SaveProjectResult } from './project'
 
+export type { AgentInfo } from './agent'
+
 export type { Bot, BotDraft, SaveBotResult } from './bot'
 
 export type { AgentHomeApi, CreateSessionResult } from './api'

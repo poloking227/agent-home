@@ -21,6 +21,9 @@ const api: AgentHomeApi = {
     saveProject: (draft) => ipcRenderer.invoke('agent-home:save-project', draft),
     deleteProject: (projectId) => ipcRenderer.invoke('agent-home:delete-project', projectId),
 
+    /** 本机的 agent，主进程那边在 main/agents.ts 里登记 */
+    listAgents: () => ipcRenderer.invoke('agent-home:list-agents'),
+
     /** bot 相关的方法，主进程那边在 main/bots.ts 里登记 */
     listBots: (projectId) => ipcRenderer.invoke('agent-home:list-bots', projectId),
     saveBot: (projectId, draft) => ipcRenderer.invoke('agent-home:save-bot', projectId, draft),
