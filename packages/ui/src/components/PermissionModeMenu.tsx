@@ -39,7 +39,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                 title="Permission mode"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''} ${mode === 'full-access' ? 'text-bad' : 'text-ink-2'}`}
+                className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-control transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''} ${mode === 'full-access' ? 'text-bad' : 'text-ink-2'}`}
             >
                 <ShieldIcon />
                 {permissionModeLabel(mode)}

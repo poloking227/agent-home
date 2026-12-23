@@ -32,7 +32,7 @@ export function ModelMenu({ settings, running, onChangeModel, onChangeEffort }: 
                 title="Model and reasoning effort"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className={`flex h-7 max-w-full items-center rounded-lg px-2 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''}`}
+                className={`flex h-7 max-w-full items-center rounded-lg px-2 text-control text-ink-2 transition-colors duration-150 hover:bg-hover ${open ? 'bg-hover' : ''}`}
             >
                 <span className="truncate">{modelLabel(settings)}</span>
             </button>

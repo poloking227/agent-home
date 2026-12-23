@@ -74,12 +74,12 @@ export function Composer({
         <div className="px-6 pb-5">
             <div className="mx-auto max-w-180">
                 {notice && (
-                    <div role="status" className="mb-2 px-3.5 text-[13px] text-ink-2">
+                    <div role="status" className="mb-2 px-3.5 text-control text-ink-2">
                         {notice}
                     </div>
                 )}
                 {stillUsing && (
-                    <div role="alert" className="mb-2 px-3.5 text-[13px] text-bad">
+                    <div role="alert" className="mb-2 px-3.5 text-control text-bad">
                         Could not switch. Still using {stillUsing}.
                     </div>
                 )}

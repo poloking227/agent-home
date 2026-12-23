@@ -20,7 +20,7 @@ export function ThoughtBlock({ item, thinking }: ThoughtBlockProps) {
     const open = userOpen ?? thinking
 
     return (
-        <div className="text-[13px] text-ink-3">
+        <div className="text-control text-ink-3">
             <button type="button" aria-expanded={open} onClick={() => setUserOpen(!open)} className="flex items-center gap-2 rounded-lg transition-colors duration-150 hover:text-ink">
                 <ChevronRightIcon className={`size-4 ${open ? 'rotate-90' : ''}`} />
                 {thinking ? 'Thinking' : 'Thoughts'}

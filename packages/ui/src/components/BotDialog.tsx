@@ -77,7 +77,7 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
         <Dialog title={bot ? 'Edit bot' : 'New bot'} width="max-w-130" onClose={() => !saving && onClose()}>
             {/* 保存期间不能再改：保存的是点按钮那一刻的内容，之后改的会丢。contents 让它不影响布局 */}
             <fieldset disabled={saving} className="contents">
-                <div className="mt-4 text-[13px] text-ink-2">
+                <div className="mt-4 text-control text-ink-2">
                     {/* 不用 Field：它整个是一个 label，把图标按钮也包进去的话，点按钮会跑到输入框里 */}
                     <label htmlFor={nameId}>Name</label>
                     <div className="mt-1.5 flex gap-2">
@@ -134,8 +134,8 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
             </fieldset>
 
             <div role="alert">
-                {permissionMode === 'full-access' && <p className="mt-2 text-[13px] text-bad">With full access, this bot runs any command and edits any file without asking you.</p>}
-                {failure && <p className="mt-2 text-[13px] text-bad">{failure}</p>}
+                {permissionMode === 'full-access' && <p className="mt-2 text-control text-bad">With full access, this bot runs any command and edits any file without asking you.</p>}
+                {failure && <p className="mt-2 text-control text-bad">{failure}</p>}
             </div>
             <p className="mt-2 text-xs text-ink-3">You can still switch the model, effort and permission in a chat.{bot && ' Changes apply to new chats.'}</p>
 
@@ -159,7 +159,7 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
 /** 一项设定：上面是名字，下面是输入框。用 label 包住，点名字也能选中输入框 */
 function Field({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <label className="mt-4 block min-w-0 text-[13px] text-ink-2">
+        <label className="mt-4 block min-w-0 text-control text-ink-2">
             {label}
             {children}
         </label>

@@ -34,7 +34,7 @@ export function DeleteDialog({ kind, title, children, note, onDelete, onDeleted,
         <Dialog title={title} width="max-w-100" onClose={() => state !== 'deleting' && onClose()}>
             <p className="mt-1.5 wrap-anywhere text-ink-2">{children}</p>
             {note && <p className="mt-2 text-xs text-ink-3">{note}</p>}
-            <div role="alert">{state === 'failed' && <p className="mt-2 text-[13px] text-bad">The {kind} could not be deleted. Try again.</p>}</div>
+            <div role="alert">{state === 'failed' && <p className="mt-2 text-control text-bad">The {kind} could not be deleted. Try again.</p>}</div>
             <div className="mt-5 flex justify-end gap-2">
                 <DialogButton disabled={state === 'deleting'} onClick={onClose}>
                     Cancel

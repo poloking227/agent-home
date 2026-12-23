@@ -87,7 +87,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     <button
                         type="button"
                         onClick={onEditBot}
-                        className="ml-auto min-h-8 shrink-0 rounded-lg border border-line px-3.5 text-[13px] transition-colors duration-150 [-webkit-app-region:no-drag] hover:bg-hover"
+                        className="ml-auto min-h-8 shrink-0 rounded-lg border border-line px-3.5 text-control transition-colors duration-150 [-webkit-app-region:no-drag] hover:bg-hover"
                     >
                         Edit bot
                     </button>
@@ -120,10 +120,10 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                             ),
                         )}
                         {/* 等用户批准时不显示：卡片已经说清楚了，agent 也确实停着 */}
-                        {session.running && !waitingForUser && session.status === 'ready' && <div className="text-[13px] text-ink-3">{bot.name} is working</div>}
+                        {session.running && !waitingForUser && session.status === 'ready' && <div className="text-control text-ink-3">{bot.name} is working</div>}
                         {/* agent 还没启动好，用户就已经发了消息 */}
                         {session.running && session.status === 'starting' && (
-                            <div className="flex items-center gap-2 text-[13px] text-ink-3">
+                            <div className="flex items-center gap-2 text-control text-ink-3">
                                 <SpinnerIcon />
                                 Starting {session.agentName}
                             </div>
@@ -137,7 +137,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                 <button
                                     type="button"
                                     onClick={session.gone ? onStartOver : onRetry}
-                                    className="mt-3.5 min-h-8 rounded-lg bg-ink px-3.5 text-[13px] text-on-ink transition-colors duration-150 hover:bg-ink/85"
+                                    className="mt-3.5 min-h-8 rounded-lg bg-ink px-3.5 text-control text-on-ink transition-colors duration-150 hover:bg-ink/85"
                                 >
                                     {session.gone ? 'Start a new chat' : 'Try again'}
                                 </button>
@@ -216,7 +216,7 @@ function ErrorText({ text }: { text: string }) {
     // 按反引号切开后，第奇数段（从 0 数）就是反引号里面的
     return text.split('`').map((part, index) =>
         index % 2 === 1 ? (
-            <code key={index} className="rounded-sm bg-hover px-1 py-0.5 font-mono text-[12.5px] select-text">
+            <code key={index} className="rounded-sm bg-hover px-1 py-0.5 font-mono text-code select-text">
                 {part}
             </code>
         ) : (
@@ -239,7 +239,7 @@ type ChatItemViewProps = {
 function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItemViewProps) {
     switch (item.kind) {
         case 'user':
-            return <div className="max-w-140 self-end rounded-xl border border-line bg-card px-3.5 py-2.5 wrap-anywhere whitespace-pre-wrap select-text">{item.text}</div>
+            return <div className="max-w-140 self-end rounded-xl border border-line bg-card px-3.5 py-2.5 leading-5.5 wrap-anywhere whitespace-pre-wrap select-text">{item.text}</div>
         case 'agent':
             return <Markdown text={item.text} streaming={streaming} />
         case 'thought':
