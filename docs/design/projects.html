@@ -117,7 +117,7 @@ const SCREENS = [
     ['bot 的页面', '点 bot 的名字就到这里。直接在下面输入，就开始一个新会话，所以侧栏不再需要 New session 按钮。', () => reset({ session: -1 })],
     ['发消息时还没启动好', '进入 bot 的页面时就在后台启动 Codex。打字比它快时，消息先显示出来，启动好自动发出。', () => { reset({ stage: 'starting' }); s.projects[0].bots[1].sessions.unshift(['Add a gift card page', 'starting']) }],
     ['启动失败', '消息还在，不用重新打。点 Try again 会重新启动并补发。', () => { reset({ stage: 'failed' }); s.projects[0].bots[1].sessions.unshift(['Add a gift card page', 'failed']) }],
-    ['会话多了', '每个 bot 只列最近 5 个，点 Show all 看全部。', () => { reset(); s.projects[0].bots[1].sessions.push(...['Header on small screens', 'Product filters', 'Empty cart message', 'Search box'].map((x) => [x, ''])) }],
+    ['会话多了', '每个 bot 只列最近 5 个，点 Show all 看全部。正在运行和等你处理的一直显示。', () => { reset(); s.projects[0].bots[1].sessions.push(...['Header on small screens', 'Product filters', 'Empty cart message', 'Search box'].map((x) => [x, x === 'Search box' ? 'need' : ''])) }],
     ['新建 bot', '点 Bots 旁边的 +。只有名字和职责要填，模型和权限有默认值。', () => reset({ session: -1, dialog: { kind: 'bot', isNew: true, name: '', does: '' } })],
     ['刚建好的项目', '自带一个 General bot，不用先建 bot 就能开始。', () => reset({ current: 2, bot: 0, session: -1 })],
     ['切换项目', '点侧栏顶部的项目名打开。别的项目有事等你处理时，项目名旁边有橙点，菜单里写着是哪个。', () => reset({ menu: true })],
@@ -148,9 +148,11 @@ function botRow(bot, b) {
     // 收起时看不到会话，把最要紧的状态提到 bot 这一行：等你处理的优先于运行中的
     const status = bot.open ? '' : has(bot, 'need') ? 'need' : has(bot, 'run') ? 'run' : ''
     const active = b === s.bot
+    // 默认只列最近 5 个；有状态的（正在运行、等你处理）和正打开着的一直显示
+    const shown = bot.sessions.map(([title, x], i) => ({ title, x, i })).filter(({ x, i }) => s.all || i < 5 || x || (active && i === s.session))
     return `<div class="bot"><button class="row ${active && s.session < 0 ? 'sel' : ''}" data-do="bot" data-b="${b}">${avatar(bot)}<span class="grow cut">${esc(bot.name)}</span>${STATUS[status]}</button>
         ${bot.sessions.length ? `<button class="icon" title="${bot.open ? 'Hide sessions' : 'Show sessions'}" aria-expanded="${bot.open}" data-do="toggle" data-b="${b}">${icon(bot.open ? 'down' : 'right')}</button>` : ''}</div>
-        ${bot.open && bot.sessions.length ? `<div class="sessions">${bot.sessions.slice(0, s.all ? undefined : 5).map(([title, x], i) => `<button class="row ${active && i === s.session ? 'sel' : ''}" data-do="open" data-b="${b}" data-i="${i}"><span class="grow cut">${esc(title)}</span>${STATUS[x]}</button>`).join('')}${bot.sessions.length > 5 ? `<button class="row t3" data-do="all">${s.all ? 'Show fewer' : `Show all ${bot.sessions.length}`}</button>` : ''}</div>` : ''}`
+        ${bot.open && bot.sessions.length ? `<div class="sessions">${shown.map(({ title, x, i }) => `<button class="row ${active && i === s.session ? 'sel' : ''}" data-do="open" data-b="${b}" data-i="${i}"><span class="grow cut">${esc(title)}</span>${STATUS[x]}</button>`).join('')}${(s.all ? bot.sessions.length > 5 : shown.length < bot.sessions.length) ? `<button class="row t3" data-do="all">${s.all ? 'Show fewer' : `Show all ${bot.sessions.length}`}</button>` : ''}</div>` : ''}`
 }
 
 function sidebar() {
