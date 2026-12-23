@@ -98,8 +98,9 @@ export class ProjectStore {
     /**
      * 同一个项目的修改和删除排队执行，一个做完再做下一个。
      * 不排队的话，"读出来 → 改 → 写回去"的中间项目被删掉，写回去时它又会出现。
+     * 它不检查项目是否存在，要写东西时用 withProject。
      */
-    private exclusive<T>(id: string, work: () => Promise<T>): Promise<T> {
+    exclusive<T>(id: string, work: () => Promise<T>): Promise<T> {
         const previous = this.queues.get(id) ?? Promise.resolve()
         // 前一个失败了也要继续，所以成功和失败都执行 work
         const current = previous.then(work, work)

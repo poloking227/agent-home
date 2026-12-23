@@ -23,10 +23,11 @@ export class BotStore {
         this.projects = projects
     }
 
-    /** 项目的全部 Bot：General 在最前，其余先建的在前。某个文件读不出来就跳过并记日志；整个目录读不出来时抛出错误 */
+    /** 项目的全部 Bot：General 在最前，其余先建的在前。某个文件读不出来就跳过并记日志；项目不存在，或者整个目录读不出来时抛出错误 */
     async list(projectId: string): Promise<Bot[]> {
         const folder = this.folder(projectId)
-        if (!folder) return []
+        // 项目可能刚在别处被删掉。不检查的话会只返回 General，看起来像一个正常的空项目
+        if (!folder || !(await this.projects.get(projectId))) throw new Error('This project no longer exists.')
         const names = await readdir(folder).catch((error: unknown) => {
             // 不存在是正常的：这个项目还没有建过 Bot
             if (isNotFound(error)) return []
@@ -53,12 +54,13 @@ export class BotStore {
             const folder = path.join(projectFolder, 'bots')
             const existing = draft.id === undefined ? undefined : await this.read(folder, draft.id)
             if (draft.id !== undefined && !existing) return { ok: false, error: 'This bot no longer exists.' }
+            const modelId = draft.modelId?.trim() || undefined
             const bot: Bot = {
                 id: existing?.id ?? randomUUID(),
                 name,
                 instructions: draft.instructions.trim(),
-                modelId: draft.modelId,
-                effortId: draft.modelId === undefined ? undefined : draft.effortId,
+                modelId,
+                effortId: modelId === undefined ? undefined : draft.effortId?.trim() || undefined,
                 permissionMode: draft.permissionMode,
             }
             await mkdir(folder, { recursive: true, mode: 0o700 })
@@ -68,10 +70,11 @@ export class BotStore {
         return saved ?? { ok: false, error: 'This project no longer exists.' }
     }
 
-    /** 删除 Bot。不存在，或者是 General 时忽略 */
+    /** 删除 Bot。不存在，或者是 General 时忽略。不用 withProject：project.json 坏了的话它什么也不做，用户却会以为删掉了 */
     async delete(projectId: string, id: string): Promise<void> {
-        if (!ID_PATTERN.test(id)) return
-        await this.projects.withProject(projectId, (projectFolder) => rm(path.join(projectFolder, 'bots', `${id}.json`), { force: true }))
+        const folder = this.folder(projectId)
+        if (!folder || !ID_PATTERN.test(id)) return
+        await this.projects.exclusive(projectId, () => rm(path.join(folder, `${id}.json`), { force: true }))
     }
 
     private folder(projectId: string): string | undefined {

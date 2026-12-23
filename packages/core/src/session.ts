@@ -360,6 +360,7 @@ export class AgentSession {
             console.warn('[agent-session] could not read the reasoning efforts of every model:', error)
         }
         // 换不回来必须算启动失败：否则用户会在不知情的情况下用着别的模型
+        if (this.modelSettings?.modelId === original.modelId) return
         const { effortId } = await this.setModel(original.modelId)
         if (original.effortId !== undefined && effortId !== original.effortId) await this.setEffort(original.effortId)
     }
@@ -374,7 +375,7 @@ export class AgentSession {
         const settings = await this.setModel(modelId)
         if (effortId === undefined || effortId === settings.effortId) return
         if (settings.efforts.some((effort) => effort.id === effortId)) await this.setEffort(effortId)
-        else this.notice = `${modelId} does not support ${effortId} reasoning effort. This session uses ${settings.effortId ?? 'its default'}.`
+        else this.notice = `${modelId} does not support ${effortId} reasoning effort, so this session started with ${settings.effortId ?? 'its default'}.`
     }
 
     /** category 是 ACP 规定的分类。各家 agent 给设置起的 id 可能不同，所以按分类找，不写死 id */

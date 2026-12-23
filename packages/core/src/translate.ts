@@ -136,8 +136,10 @@ export function toModelSettings(configOptions: SessionConfigOption[], effortsByM
     const model = findSelect(configOptions, 'model')
     if (!model) return undefined
     const effort = findSelect(configOptions, 'thought_level')
-    const models = toChoices(model).map((choice) => ({ ...choice, efforts: effortsByModel.get(choice.id) }))
-    return { models, modelId: model.currentValue, efforts: effort ? toChoices(effort) : [], effortId: effort?.currentValue }
+    const efforts = effort ? toChoices(effort) : []
+    // 当前模型的以 agent 刚给的为准：启动时可能没查全
+    const models = toChoices(model).map((choice) => ({ ...choice, efforts: choice.id === model.currentValue ? efforts : effortsByModel.get(choice.id) }))
+    return { models, modelId: model.currentValue, efforts, effortId: effort?.currentValue }
 }
 
 /** 按 ACP 规定的分类找一项"单选"设置；设置还有开关（boolean）类型，这里用不到 */
