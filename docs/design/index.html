@@ -1077,26 +1077,32 @@ function show() {
         fit()
     }
     document.title = `${current?.title ?? '概览'} · Agent Home 设计稿`
-    for (const a of links.querySelectorAll('a')) a.toggleAttribute('aria-current', a.hash === `#${current?.id ?? 'overview'}`)
-    links.querySelector('[aria-current]').scrollIntoView({ block: 'nearest' })
+    links.querySelector('[aria-current]')?.removeAttribute('aria-current')
+    const here = links.querySelector(`[href="#${current?.id ?? 'overview'}"]`)
+    here.setAttribute('aria-current', 'page')
+    here.scrollIntoView({ block: 'nearest' })
     nav.classList.remove('open')
     measure()
 }
 
-/** 重画窗口。整段换掉以后焦点会丢，所以记下焦点在哪个按钮上，画完放回去 */
+/** 重画窗口。整段换掉以后焦点和光标会丢，所以先记下在哪里，画完放回去 */
 function draw() {
     const win = document.getElementById('win')
     if (!win) return
     const held = win.contains(document.activeElement) ? document.activeElement : null
     const same = held?.dataset.do ? `[data-do="${held.dataset.do}"]${held.dataset.a === undefined ? '' : `[data-a="${CSS.escape(held.dataset.a)}"]`}` : held?.dataset.field ? `[data-field="${held.dataset.field}"]` : held?.matches('textarea') ? '.composer textarea' : ''
+    // 只有能打字的才有光标位置，按钮和下拉框没有
+    const caret = held?.matches('input, textarea') ? [held.selectionStart, held.selectionEnd] : null
     const wasOpen = Boolean(win.querySelector('.dialog'))
     win.innerHTML = windowHtml(s)
     const scroll = win.querySelector('.scroll')
     // 会话停在最新的内容；bot 的页面从头看起
     if (scroll && s.c >= 0) scroll.scrollTop = scroll.scrollHeight
     if (!held) return
-    const next = !wasOpen && s.dialog ? '.dialog :is(input, button)' : same
-    if (next) win.querySelector(next)?.focus({ preventScroll: true })
+    if (!wasOpen && s.dialog) return win.querySelector('.dialog :is(input, button)').focus({ preventScroll: true })
+    const next = same ? win.querySelector(same) : null
+    next?.focus({ preventScroll: true })
+    if (next && caret) next.setSelectionRange(...caret)
 }
 
 /** 按实际大小画，放不下就整个缩小，保证一眼看全 */
