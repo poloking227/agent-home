@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, PermissionMode, PermissionOption, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -36,8 +36,10 @@ export type SessionView = {
     error?: string
     /** 当前的权限模式，启动成功以后才有。只在主进程确认切换成功后才更新，保证显示的就是实际的 */
     permissionMode?: PermissionMode
-    /** 最近一次切换权限模式失败了，permissionMode 仍是原来的；下次切换成功后清除 */
-    permissionModeFailed?: boolean
+    /** 当前的模型设置，启动成功以后才有；agent 不支持选模型时一直没有。同样只在确认切换成功后更新 */
+    modelSettings?: ModelSettings
+    /** 最近一次切换失败的是哪一项，它的值仍是原来的；下次任何一项切换成功后清除 */
+    switchFailed?: 'permissionMode' | 'model'
     /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
     title: string
     agentName: string
@@ -142,24 +144,29 @@ export function startingSession(title: string, cwd: string): SessionView {
     return { id: makeId('session'), status: 'starting', title, agentName: 'Codex', cwd, running: false, items: [] }
 }
 
-/** 会话启动有结果了：成功就记下主进程给的 sessionId 和权限模式，失败就记下原因 */
+/** 会话启动有结果了：成功就记下主进程给的 sessionId、权限模式和模型设置，失败就记下原因 */
 export function finishStarting(sessions: SessionView[], id: string, result: CreateSessionResult): SessionView[] {
     return sessions.map((session) => {
         if (session.id !== id) return session
         return result.ok
-            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode }
+            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode, modelSettings: result.modelSettings }
             : { ...session, status: 'failed', error: result.error }
     })
 }
 
 /** 权限模式已经切换成功，更新显示。id 是界面自己的 id */
 export function changePermissionMode(sessions: SessionView[], id: string, mode: PermissionMode): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode, permissionModeFailed: false } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode, switchFailed: undefined } : session))
 }
 
-/** 权限模式切换失败，模式保持不变，只记下失败，界面据此提示。id 是界面自己的 id */
-export function failPermissionModeChange(sessions: SessionView[], id: string): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, permissionModeFailed: true } : session))
+/** 模型或推理强度已经切换成功，换成 agent 返回的整份设置。id 是界面自己的 id */
+export function changeModelSettings(sessions: SessionView[], id: string, settings: ModelSettings): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, modelSettings: settings, switchFailed: undefined } : session))
+}
+
+/** 切换失败，原来的值保持不变，只记下是哪一项失败，界面据此提示。id 是界面自己的 id */
+export function failSwitch(sessions: SessionView[], id: string, what: 'permissionMode' | 'model'): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, switchFailed: what } : session))
 }
 
 /** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */

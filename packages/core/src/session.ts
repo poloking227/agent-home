@@ -12,11 +12,13 @@ import {
     type ClientConnection,
     type RequestPermissionRequest,
     type RequestPermissionResponse,
+    type SessionConfigOption,
 } from '@agentclientprotocol/sdk'
 import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
+import type { ModelSettings } from './model.ts'
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from './permission.ts'
-import { toAgentEvent, toTurnEnd } from './translate.ts'
+import { toAgentEvent, toModelSettings, toTurnEnd } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
 export type AgentEventListener = (event: AgentEvent) => void
@@ -72,6 +74,8 @@ export class AgentSession {
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
+    /** agent 提供的会话设置（模型、推理强度等）和它们当前的值，每次切换后换成 agent 返回的最新一份 */
+    private configOptions: SessionConfigOption[]
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
     private running = false
     /** close() 之后为 true，用来区分"被关掉"和"出错" */
@@ -92,6 +96,7 @@ export class AgentSession {
         this.session = session
         this.onEvent = onEvent
         this.stderr = stderr
+        this.configOptions = session.newSessionResponse.configOptions ?? []
     }
 
     /**
@@ -281,6 +286,40 @@ export class AgentSession {
      */
     async setPermissionMode(mode: PermissionMode): Promise<void> {
         await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.session.sessionId, modeId: CODEX_MODE_IDS[mode] })
+    }
+
+    /** 当前的模型设置。agent 不支持选模型时是 undefined */
+    get modelSettings(): ModelSettings | undefined {
+        return toModelSettings(this.configOptions)
+    }
+
+    /**
+     * 切换模型，只影响这个会话，不改用户的 Codex 配置。从下一轮开始生效。
+     * 返回切换后的整份设置：换模型后可选的推理强度可能变化，原来的强度不支持时 agent 会换一个。
+     * agent 不接受时抛出错误，设置保持不变。
+     */
+    setModel(modelId: string): Promise<ModelSettings> {
+        return this.setConfigOption('model', modelId)
+    }
+
+    /** 切换推理强度，规则和 setModel 相同。effortId 要是当前模型支持的 */
+    setEffort(effortId: string): Promise<ModelSettings> {
+        return this.setConfigOption('thought_level', effortId)
+    }
+
+    /** category 是 ACP 规定的分类。各家 agent 给设置起的 id 可能不同，所以按分类找，不写死 id */
+    private async setConfigOption(category: 'model' | 'thought_level', value: string): Promise<ModelSettings> {
+        const option = this.configOptions.find((item) => item.category === category)
+        if (!option) throw new Error(`The agent has no "${category}" setting`)
+        const response = await this.connection.agent.request(methods.agent.session.setConfigOption, {
+            sessionId: this.session.sessionId,
+            configId: option.id,
+            value,
+        })
+        this.configOptions = response.configOptions
+        const settings = this.modelSettings
+        if (!settings) throw new Error('The agent returned no model settings')
+        return settings
     }
 
     /**

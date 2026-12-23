@@ -13,10 +13,12 @@ type ChatViewProps = {
     onStop: () => void
     onChoosePermission: (requestId: string, option: PermissionOption) => void
     onChangePermissionMode: (mode: PermissionMode) => void
+    onChangeModel: (modelId: string) => void
+    onChangeEffort: (effortId: string) => void
 }
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, onSend, onStop, onChoosePermission, onChangePermissionMode }: ChatViewProps) {
+export function ChatView({ session, onSend, onStop, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const bottomRef = useRef<HTMLDivElement>(null)
 
     // 聊天记录一变（新消息、新片段），就滚到最底部
@@ -40,8 +42,8 @@ export function ChatView({ session, onSend, onStop, onChoosePermission, onChange
                 {session.items.length === 0 ? (
                     <EmptyChat session={session} />
                 ) : (
-                    // pb-28 给底部悬浮的输入框留出位置，避免最后一条消息被挡住
-                    <div className="mx-auto flex max-w-3xl flex-col gap-3.5 pt-5 pb-28">
+                    // pb-36 给底部悬浮的输入框留出位置，避免最后一条消息被挡住
+                    <div className="mx-auto flex max-w-3xl flex-col gap-3.5 pt-5 pb-36">
                         {session.items.map((item) => (
                             <ChatItemView key={item.id} item={item} running={session.running} isLast={item === last} onChoosePermission={onChoosePermission} />
                         ))}
@@ -61,10 +63,13 @@ export function ChatView({ session, onSend, onStop, onChoosePermission, onChange
                 running={session.running}
                 disabled={session.status !== 'ready'}
                 permissionMode={session.permissionMode}
-                permissionModeFailed={session.permissionModeFailed}
+                modelSettings={session.modelSettings}
+                switchFailed={session.switchFailed}
                 onSend={onSend}
                 onStop={onStop}
                 onChangePermissionMode={onChangePermissionMode}
+                onChangeModel={onChangeModel}
+                onChangeEffort={onChangeEffort}
             />
         </main>
     )

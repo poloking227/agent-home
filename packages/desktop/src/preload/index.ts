@@ -20,6 +20,8 @@ const api: AgentHomeApi = {
     sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),
+    setModel: (sessionId, modelId) => ipcRenderer.invoke('agent-home:set-model', sessionId, modelId),
+    setEffort: (sessionId, effortId) => ipcRenderer.invoke('agent-home:set-effort', sessionId, effortId),
     cancelTurn: (sessionId) => ipcRenderer.invoke('agent-home:cancel-turn', sessionId),
     closeSession: (sessionId) => ipcRenderer.invoke('agent-home:close-session', sessionId),
 

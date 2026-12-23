@@ -1,5 +1,6 @@
 import type { AgentEvent } from './event'
-import type { SessionUpdate, StopReason } from '@agentclientprotocol/sdk'
+import type { ModelChoice, ModelSettings } from './model'
+import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReason } from '@agentclientprotocol/sdk'
 
 /**
  * 把 ACP 的 SessionUpdate 翻译成界面认识的 AgentEvent。
@@ -69,4 +70,27 @@ export function toTurnEnd(reason: StopReason): AgentEvent {
         type: 'turn_end',
         reason: reason
     }
+}
+
+/**
+ * 从 ACP 的会话设置（configOptions）里取出模型和推理强度，翻译成界面用的 ModelSettings。
+ * configOptions 里还有权限模式等其他设置，这里不管。没有模型这一项时返回 undefined，界面就不显示模型菜单。
+ */
+export function toModelSettings(configOptions: SessionConfigOption[]): ModelSettings | undefined {
+    const model = findSelect(configOptions, 'model')
+    if (!model) return undefined
+    const effort = findSelect(configOptions, 'thought_level')
+    return { models: toChoices(model), modelId: model.currentValue, efforts: effort ? toChoices(effort) : [], effortId: effort?.currentValue }
+}
+
+/** 按 ACP 规定的分类找一项"单选"设置；设置还有开关（boolean）类型，这里用不到 */
+function findSelect(configOptions: SessionConfigOption[], category: string): SessionConfigSelect | undefined {
+    return configOptions.find((option) => option.type === 'select' && option.category === category) as SessionConfigSelect | undefined
+}
+
+/** ACP 允许把选项分组，界面不分组显示，全部摊平成一个列表 */
+function toChoices(select: SessionConfigSelect): ModelChoice[] {
+    return select.options
+        .flatMap((item) => ('options' in item ? item.options : [item]))
+        .map((option) => ({ id: option.value, label: option.name, description: option.description ?? undefined }))
 }
