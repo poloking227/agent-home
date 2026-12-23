@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
-import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
+import { BOT_ICONS, isBotIcon, type Bot, type BotDraft, type BotIcon, type SaveBotResult } from './bot.ts'
 import { DEFAULT_PERMISSION_MODE, isPermissionMode } from './permission.ts'
 import type { ProjectStore } from './projectStore.ts'
 import { ID_PATTERN, isNotFound, writeJson } from './storage.ts'
 
 /** 每个项目自带的通用 Bot，不用先新建就能开始对话。没有职责，就是 agent 本来的样子。它不存成文件，所以也改不了、删不掉 */
-const GENERAL_BOT: Bot = { id: 'general', name: 'General', instructions: '', permissionMode: DEFAULT_PERMISSION_MODE, builtIn: true }
+const GENERAL_BOT: Bot = { id: 'general', name: 'General', icon: 'classic', instructions: '', permissionMode: DEFAULT_PERMISSION_MODE, builtIn: true }
 
-/** 文件的内容。createdAt 只用来排序，不给界面 */
-type StoredBot = Omit<Bot, 'builtIn'> & { createdAt: string }
+/** 文件的内容。createdAt 只用来排序，不给界面。icon 可能没有（加图标之前建的），也可能被手动改成了不认识的 */
+type StoredBot = Omit<Bot, 'icon' | 'builtIn'> & { icon?: unknown; createdAt: string }
 
 /**
  * Bot 的保存和读取。每个 Bot 一个文件：<项目的文件夹>/bots/<Bot 的 id>.json，删除项目时一起删掉。
@@ -36,10 +36,11 @@ export class BotStore {
         const ids = names.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length))
         const found = await Promise.all(ids.map((id) => this.read(folder, id)))
         const own = found.filter((bot) => bot !== undefined).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        return [GENERAL_BOT, ...own.map(toBot)]
+        return [GENERAL_BOT, ...withIcons(own)]
     }
 
-    async get(projectId: string, id: string): Promise<Bot | undefined> {
+    /** 单独读一个 Bot，不带图标：文件里没有图标的，要和别的 Bot 放在一起才知道该用哪个 */
+    async get(projectId: string, id: string): Promise<Omit<Bot, 'icon'> | undefined> {
         if (id === GENERAL_BOT.id) return GENERAL_BOT
         const folder = this.folder(projectId)
         const stored = folder && (await this.read(folder, id))
@@ -58,6 +59,7 @@ export class BotStore {
             const bot: Bot = {
                 id: existing?.id ?? randomUUID(),
                 name,
+                icon: draft.icon,
                 instructions: draft.instructions.trim(),
                 modelId,
                 effortId: modelId === undefined ? undefined : draft.effortId?.trim() || undefined,
@@ -97,17 +99,42 @@ export class BotStore {
 }
 
 /** 只取认识的字段：文件可能被手动加过别的内容，比如 builtIn */
-function toBot({ id, name, instructions, modelId, effortId, permissionMode }: StoredBot): Bot {
+function toBot({ id, name, instructions, modelId, effortId, permissionMode }: StoredBot): Omit<Bot, 'icon'> {
     return { id, name, instructions, modelId, effortId, permissionMode }
 }
 
-/** 文件可能被手动改过，读出来先检查 */
+/**
+ * 给每个 Bot 配上图标。文件里没有的，按先后顺序分一个用得最少的，这样在用完之前不会重复。
+ * 只是读出来时这样显示，不写进文件，用户下次编辑保存时才存下来。
+ */
+function withIcons(stored: StoredBot[]): Bot[] {
+    const used = stored.map((bot) => bot.icon).filter(isBotIcon)
+    return stored.map((bot) => {
+        if (isBotIcon(bot.icon)) return { ...toBot(bot), icon: bot.icon }
+        const icon = leastUsed(used)
+        used.push(icon)
+        return { ...toBot(bot), icon }
+    })
+}
+
+/** 用得最少的图标，一样多时取排在前面的。界面新建 Bot 时用同样的规则（ui 的 botIcons.tsx） */
+function leastUsed(used: BotIcon[]): BotIcon {
+    const count = (icon: BotIcon) => used.filter((item) => item === icon).length
+    return BOT_ICONS.reduce<BotIcon>((best, icon) => (count(icon) < count(best) ? icon : best), BOT_ICONS[0])
+}
+
+/** 文件可能被手动改过，读出来先检查。图标有问题不算坏文件，换一个就行，不能因此让 Bot 消失 */
 function isStoredBot(data: unknown): data is StoredBot {
-    return isBotDraft(data) && typeof data.id === 'string' && 'createdAt' in data && typeof data.createdAt === 'string'
+    return hasBotFields(data) && typeof data.id === 'string' && 'createdAt' in data && typeof data.createdAt === 'string'
 }
 
 /** 检查一个值是不是 BotDraft。网页传来的参数类型不可信，主进程也用它检查 */
 export function isBotDraft(data: unknown): data is BotDraft {
+    return hasBotFields(data) && 'icon' in data && isBotIcon(data.icon)
+}
+
+/** 除了图标以外的内容对不对 */
+function hasBotFields(data: unknown): data is Omit<BotDraft, 'icon'> {
     if (typeof data !== 'object' || data === null) return false
     const { id, name, instructions, modelId, effortId, permissionMode } = data as Record<string, unknown>
     const optionalText = [id, modelId, effortId].every((value) => value === undefined || typeof value === 'string')

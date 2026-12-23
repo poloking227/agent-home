@@ -1,7 +1,9 @@
-import type { AgentModel, Bot, PermissionMode, SaveBotResult } from '@agent-home/core'
-import { useRef, useState, type ReactNode } from 'react'
+import type { AgentModel, Bot, BotIcon, PermissionMode, SaveBotResult } from '@agent-home/core'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { saveBot } from '../bridge'
 import { AgentPicker } from './AgentPicker'
+import { nextBotIcon } from './botIcons'
+import { BotIconPicker } from './BotIconPicker'
 import { Dialog, DialogButton } from './Dialog'
 import { PERMISSION_MODES } from './PermissionModeMenu'
 
@@ -9,6 +11,8 @@ type BotDialogProps = {
     projectId: string
     /** 要修改的 bot；没有就是新建 */
     bot?: Bot
+    /** 项目的全部 bot，新建时用来挑一个还没用过的图标 */
+    bots: readonly Bot[]
     /** 可选的模型。agent 一次都还没启动好时没有，这时只能用默认的 */
     models?: AgentModel[]
     onSaved: (bot: Bot) => void
@@ -17,11 +21,17 @@ type BotDialogProps = {
     onClose: () => void
 }
 
-const FIELD = 'mt-1.5 block w-full rounded-lg border border-line bg-page px-3 py-1.5 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-ink/45 disabled:text-ink-3'
+const INPUT = 'block w-full rounded-lg border border-line bg-page px-3 py-1.5 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-ink/45 disabled:text-ink-3'
+/** 放在 Field 里的，和上面的名字隔开一点 */
+const FIELD = `mt-1.5 ${INPUT}`
 
 /** 新建和编辑 bot 共用的窗口 */
-export function BotDialog({ projectId, bot, models, onSaved, onDelete, onClose }: BotDialogProps) {
+export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onClose }: BotDialogProps) {
     const [name, setName] = useState(bot?.name ?? '')
+    // classic 是 General 的，它不能编辑，走不到这里；写上只是为了让类型对得上
+    const [icon, setIcon] = useState<BotIcon>(() => (bot && bot.icon !== 'classic' ? bot.icon : nextBotIcon(bots)))
+    const nameId = useId()
+    const nameRef = useRef<HTMLInputElement>(null)
     const [instructions, setInstructions] = useState(bot?.instructions ?? '')
     // 模型和强度为 '' 表示用默认的：<select> 的值只能是字符串，不能是 undefined
     const [modelId, setModelId] = useState(bot?.modelId ?? '')
@@ -35,6 +45,9 @@ export function BotDialog({ projectId, bot, models, onSaved, onDelete, onClose }
     const model = models?.find((item) => item.id === modelId)
     const efforts = model?.efforts ?? []
 
+    // 对话框打开时，浏览器会把焦点放在第一个能操作的东西上，也就是图标按钮。用户要先填的是名字
+    useEffect(() => nameRef.current?.focus(), [])
+
     function handleModelChange(next: string) {
         setModelId(next)
         // 原来的强度新模型不一定支持，不支持就回到默认
@@ -46,7 +59,7 @@ export function BotDialog({ projectId, bot, models, onSaved, onDelete, onClose }
         savingRef.current = true
         setFailure(null)
         setSaving(true)
-        const draft = { id: bot?.id, name, instructions, modelId: modelId || undefined, effortId: effortId || undefined, permissionMode }
+        const draft = { id: bot?.id, name, icon, instructions, modelId: modelId || undefined, effortId: effortId || undefined, permissionMode }
         const result = await saveBot(projectId, draft).catch((error: unknown): SaveBotResult => {
             console.error('[bots] saving failed:', error)
             return { ok: false, error: 'The bot could not be saved. Try again.' }
@@ -64,9 +77,14 @@ export function BotDialog({ projectId, bot, models, onSaved, onDelete, onClose }
         <Dialog title={bot ? 'Edit bot' : 'New bot'} width="max-w-130" onClose={() => !saving && onClose()}>
             {/* 保存期间不能再改：保存的是点按钮那一刻的内容，之后改的会丢。contents 让它不影响布局 */}
             <fieldset disabled={saving} className="contents">
-                <Field label="Name">
-                    <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Frontend" className={FIELD} />
-                </Field>
+                <div className="mt-4 text-[13px] text-ink-2">
+                    {/* 不用 Field：它整个是一个 label，把图标按钮也包进去的话，点按钮会跑到输入框里 */}
+                    <label htmlFor={nameId}>Name</label>
+                    <div className="mt-1.5 flex gap-2">
+                        <BotIconPicker icon={icon} onChange={setIcon} />
+                        <input id={nameId} ref={nameRef} value={name} onChange={(event) => setName(event.target.value)} placeholder="Frontend" className={INPUT} />
+                    </div>
+                </div>
                 <Field label="What it does">
                     <textarea
                         value={instructions}
