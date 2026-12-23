@@ -92,7 +92,7 @@ async function loginShellPath(): Promise<string> {
     if (isWin) return current
     const marker = '__AGENT_HOME_PATH__'
     try {
-        const { stdout } = await execFileAsync(process.env.SHELL || '/bin/zsh', ['-ilc', `echo "${marker}$PATH${marker}"`], {
+        const { stdout } = await execFileAsync(process.env.SHELL || '/bin/zsh', ['-ilc', `printf '%s%s%s' '${marker}' "$PATH" '${marker}'`], {
             timeout: 10_000,
         })
         const found = stdout.split(marker)[1]

@@ -60,6 +60,7 @@ export function codexAcpEntry(): string {
  * 比如 Homebrew 的 /opt/homebrew/bin 不在里面，就会找不到 codex。
  * 做法：用 `zsh -ilc` 启动一个"登录 + 交互"的 shell，让它加载用户的配置后把 PATH 打印出来。
  * 前后加上标记字符串，是为了从可能混进来的其他输出（比如 shell 启动时打印的欢迎语）里准确截出 PATH。
+ * 标记和 $PATH 要分开传给 printf：连在一起写时，标记开头的下划线会被 shell 当成变量名的一部分，读到的就是空值。
  * Windows 没有这个问题，直接用当前的 PATH。读取失败（超时等）时也退回当前的 PATH。
  */
 async function loginShellPath(): Promise<string> {
@@ -67,7 +68,7 @@ async function loginShellPath(): Promise<string> {
     if (isWin) return current
     const marker = '__AGENT_HOME_PATH__'
     try {
-        const { stdout } = await execFileAsync(process.env.SHELL || '/bin/zsh', ['-ilc', `echo "${marker}$PATH${marker}"`], {
+        const { stdout } = await execFileAsync(process.env.SHELL || '/bin/zsh', ['-ilc', `printf '%s%s%s' '${marker}' "$PATH" '${marker}'`], {
             timeout: 10_000,
         })
         const found = stdout.split(marker)[1]
