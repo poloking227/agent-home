@@ -1,7 +1,7 @@
 import type { PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useState } from 'react'
 import { createSession, folderName, pickFolder } from './bridge'
-import { addUserMessage, applyEvent, changePermissionMode, choosePermission, finishStarting, startingSession, type SessionView } from './chat/chatState'
+import { addUserMessage, applyEvent, changePermissionMode, choosePermission, failPermissionModeChange, finishStarting, startingSession, type SessionView } from './chat/chatState'
 import { ChatView } from './components/ChatView'
 import { Sidebar } from './components/Sidebar'
 
@@ -48,7 +48,7 @@ export function App() {
         void window.agentHome?.respondPermission(sessionId, requestId, option.id)
     }
 
-    // 等主进程确认切换成功才更新界面。失败时按钮仍显示原来的模式，不会让用户误以为已经换了
+    // 等主进程确认切换成功才更新界面。失败时按钮仍显示原来的模式，并提示用户没有换成
     async function handleChangePermissionMode(mode: PermissionMode) {
         if (!selected?.sessionId) return
         const { id, sessionId } = selected
@@ -57,6 +57,7 @@ export function App() {
             setSessions((prev) => changePermissionMode(prev, id, mode))
         } catch (error) {
             console.error('[App] setPermissionMode failed:', error)
+            setSessions((prev) => failPermissionModeChange(prev, id))
         }
     }
 

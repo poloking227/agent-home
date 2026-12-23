@@ -61,6 +61,7 @@ export function ChatView({ session, onSend, onStop, onChoosePermission, onChange
                 running={session.running}
                 disabled={session.status !== 'ready'}
                 permissionMode={session.permissionMode}
+                permissionModeFailed={session.permissionModeFailed}
                 onSend={onSend}
                 onStop={onStop}
                 onChangePermissionMode={onChangePermissionMode}

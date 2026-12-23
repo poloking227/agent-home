@@ -36,6 +36,8 @@ export type SessionView = {
     error?: string
     /** 当前的权限模式，启动成功以后才有。只在主进程确认切换成功后才更新，保证显示的就是实际的 */
     permissionMode?: PermissionMode
+    /** 最近一次切换权限模式失败了，permissionMode 仍是原来的；下次切换成功后清除 */
+    permissionModeFailed?: boolean
     /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
     title: string
     agentName: string
@@ -152,7 +154,12 @@ export function finishStarting(sessions: SessionView[], id: string, result: Crea
 
 /** 权限模式已经切换成功，更新显示。id 是界面自己的 id */
 export function changePermissionMode(sessions: SessionView[], id: string, mode: PermissionMode): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode, permissionModeFailed: false } : session))
+}
+
+/** 权限模式切换失败，模式保持不变，只记下失败，界面据此提示。id 是界面自己的 id */
+export function failPermissionModeChange(sessions: SessionView[], id: string): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, permissionModeFailed: true } : session))
 }
 
 /** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */

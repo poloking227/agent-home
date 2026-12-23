@@ -17,6 +17,11 @@ const MODES: { mode: PermissionMode; label: string; description: string }[] = [
     { mode: 'full-access', label: 'Full access', description: 'Runs any command and edits any file without asking.' },
 ]
 
+/** 权限模式在界面上的名字 */
+export function permissionModeLabel(mode: PermissionMode): string {
+    return MODES.find((item) => item.mode === mode)?.label ?? mode
+}
+
 /** 输入框里的权限模式按钮，点开后向上弹出菜单。菜单是否打开只有它自己关心，所以用自己的 state */
 export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMenuProps) {
     const [open, setOpen] = useState(false)
@@ -58,7 +63,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                 }`}
             >
                 <ShieldIcon />
-                {MODES.find((item) => item.mode === mode)?.label}
+                {permissionModeLabel(mode)}
             </button>
 
             {open && (
