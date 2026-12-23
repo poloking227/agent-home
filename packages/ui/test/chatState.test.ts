@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AgentEvent, HistoryEntry, ModelSettings } from '@agent-home/core'
+import {
+    addUserMessage,
+    applyEvent,
+    changeModelSettings,
+    changePermissionMode,
+    choosePermission,
+    endTurnLocally,
+    failSwitch,
+    finishStarting,
+    hasUnsentMessage,
+    isWaitingForUser,
+    restoreHistory,
+    retryStarting,
+    savedSessionView,
+    startingSession,
+    type SessionView,
+} from '../src/chat/chatState.ts'
+
+const PROJECT = { id: 'p', name: 'Shop', folders: ['/work/app'] }
+const SESSION_ID = 'from-main'
+const MODEL: ModelSettings = { models: [], modelId: 'm1', efforts: [], effortId: 'low' }
+
+/** 改动传入的数据会直接报错：React 靠"是不是新对象"判断要不要重新渲染，改了旧的界面就不更新 */
+function freeze<T>(value: T): T {
+    if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+        Object.freeze(value)
+        Object.values(value).forEach(freeze)
+    }
+    return value
+}
+
+/** 一个已经启动好、还没发过消息的会话 */
+function ready(): SessionView {
+    const draft = startingSession(PROJECT, 'general')
+    return only(finishStarting([draft], draft.id, { ok: true, sessionId: SESSION_ID, permissionMode: 'ask', modelSettings: MODEL, notice: 'Using the default model.' }))
+}
+
+function only(sessions: SessionView[]): SessionView {
+    assert.equal(sessions.length, 1)
+    return freeze(sessions[0]!)
+}
+
+const say = (session: SessionView, text: string): SessionView => only(addUserMessage([session], session.id, text))
+const receive = (session: SessionView, ...events: AgentEvent[]): SessionView =>
+    events.reduce((current, event) => only(applyEvent([current], { sessionId: SESSION_ID, event })), session)
+
+/** 去掉界面自己生成的 id，它们每次都不一样 */
+const withoutIds = (session: SessionView) => session.items.map(({ id: _, ...item }) => item)
+
+const TOOL: AgentEvent = { type: 'tool_call', toolCallId: 't', kind: 'read', title: 'a.ts', status: 'in_progress' }
+const REQUEST: AgentEvent = { type: 'permission_request', requestId: 'r', title: 'pnpm test', options: [{ id: 'yes', label: 'Yes', kind: 'allow_once' }] }
+
+test('the first message names the session', () => {
+    const session = say(ready(), '  Fix the login\nIt fails on Windows')
+    assert.equal(session.title, 'Fix the login')
+    assert.equal(session.draft, false)
+    assert.equal(session.running, true)
+    assert.equal(say(session, 'Thanks').title, 'Fix the login')
+})
+
+test('pieces of a reply are joined until something else comes in between', () => {
+    const session = receive(
+        say(ready(), 'hi'),
+        { type: 'thought_delta', messageId: 'a', text: 'Hm' },
+        { type: 'message_delta', messageId: 'a', text: 'One ' },
+        // codex-acp 有时不给 messageId，接在上一段后面
+        { type: 'message_delta', text: 'reply' },
+        { type: 'message_delta', messageId: 'b', text: 'Another' },
+        TOOL,
+        { type: 'message_delta', messageId: 'b', text: 'Done' },
+    )
+    assert.deepEqual(
+        session.items.map((item) => ('text' in item ? `${item.kind}: ${item.text}` : item.kind)),
+        ['user: hi', 'thought: Hm', 'agent: One reply', 'agent: Another', 'tool', 'agent: Done'],
+    )
+})
+
+test('events only change the session they belong to', () => {
+    const session = say(ready(), 'hi')
+    assert.equal(applyEvent([session], { sessionId: 'another', event: TOOL })[0], session)
+})
+
+test('an update to a tool only changes what it contains', () => {
+    const running = receive(say(ready(), 'hi'), TOOL)
+    const tool = { kind: 'tool', id: 't', action: 'read', title: 'a.ts' }
+    assert.deepEqual(receive(running, { type: 'tool_call_update', toolCallId: 't', title: undefined, status: 'completed' }).items[1], { ...tool, status: 'completed' })
+    // 换了 title 时 action 也跟着换，没给就是没有
+    assert.deepEqual(receive(running, { type: 'tool_call_update', toolCallId: 't', title: 'Search' }).items[1], {
+        ...tool,
+        action: undefined,
+        title: 'Search',
+        status: 'in_progress',
+    })
+    assert.deepEqual(receive(running, { type: 'tool_call_update', toolCallId: 'unknown', status: 'failed' }).items, running.items)
+    assert.equal(receive(running, TOOL).items.length, 2)
+})
+
+test('stopping a turn settles everything that was still open', () => {
+    const session = receive(say(ready(), 'hi'), TOOL, REQUEST)
+    assert.equal(isWaitingForUser(session), true)
+    const stopped = receive(session, { type: 'turn_end', reason: 'cancelled' })
+    assert.equal(stopped.running, false)
+    assert.equal(isWaitingForUser(stopped), false)
+    assert.deepEqual(withoutIds(stopped).slice(1), [
+        { kind: 'tool', action: 'read', title: 'a.ts', status: 'failed' },
+        { kind: 'permission', title: 'pnpm test', options: REQUEST.options, expired: true },
+        { kind: 'notice', reason: 'cancelled' },
+    ])
+})
+
+test('ending a turn leaves earlier turns alone', () => {
+    // 正常结束的一轮不会把没完成的工具改成失败；之后停止下一轮，也不能动它
+    const first = receive(say(ready(), 'one'), TOOL, { type: 'turn_end', reason: 'end_turn' })
+    assert.deepEqual(withoutIds(first)[1], { kind: 'tool', action: 'read', title: 'a.ts', status: 'in_progress' })
+    const second = receive(say(first, 'two'), { type: 'turn_end', reason: 'cancelled' })
+    assert.deepEqual(second.items[1], first.items[1])
+})
+
+test('the session waits until every request is answered', () => {
+    let session = receive(say(ready(), 'hi'), REQUEST, { ...REQUEST, requestId: 'r2' })
+    // 先回答后面那个：只看最后一项的话，会以为都回答完了
+    session = only(choosePermission([session], session.id, 'r2', 'yes'))
+    assert.equal(isWaitingForUser(session), true)
+    session = only(choosePermission([session], session.id, 'r', 'yes'))
+    assert.equal(isWaitingForUser(session), false)
+})
+
+test('a restored chat looks the same as when it happened', () => {
+    const events: AgentEvent[] = [{ type: 'message_delta', text: 'Let me check.' }, TOOL, REQUEST]
+    const end: AgentEvent = { type: 'turn_end', reason: 'cancelled' }
+    const asked = receive(say(ready(), 'hi'), ...events)
+    const live = receive(only(choosePermission([asked], asked.id, 'r', 'yes')), end)
+
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, ...events, { type: 'permission_answer', requestId: 'r', optionId: 'yes' }, end]
+    const restored = only(restoreHistory([freeze(saved)], saved.id, entries))
+    assert.deepEqual(withoutIds(restored), withoutIds(live))
+    assert.equal(restored.history, undefined)
+    assert.equal(restored.running, false)
+})
+
+test('a turn cut off by closing the app is shown as interrupted', () => {
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const restored = only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, TOOL, { type: 'interrupted' }]))
+    assert.equal(restored.running, false)
+    assert.deepEqual(withoutIds(restored).slice(1), [
+        { kind: 'tool', action: 'read', title: 'a.ts', status: 'failed' },
+        { kind: 'notice', reason: 'interrupted' },
+    ])
+})
+
+test('a failed switch keeps the old value until the same switch succeeds', () => {
+    const session = ready()
+    const failed = only(failSwitch([session], session.id, 'permissionMode'))
+    assert.equal(failed.permissionMode, 'ask')
+    // 换模型成功了，权限模式的失败提示还要留着
+    assert.equal(only(changeModelSettings([failed], session.id, MODEL)).switchFailed, 'permissionMode')
+    const switched = only(changePermissionMode([failed], session.id, 'auto'))
+    assert.equal(switched.permissionMode, 'auto')
+    assert.equal(switched.switchFailed, undefined)
+})
+
+test('the start notice goes away with a new model, not with a new effort', () => {
+    const session = ready()
+    assert.equal(only(changeModelSettings([session], session.id, { ...MODEL, effortId: 'high' })).notice, 'Using the default model.')
+    assert.equal(only(changeModelSettings([session], session.id, { ...MODEL, modelId: 'm2' })).notice, undefined)
+})
+
+test('a message sent while the agent fails to start is sent again on retry', () => {
+    const draft = startingSession(PROJECT, 'general')
+    const failed = only(finishStarting([say(draft, 'hi')], draft.id, { ok: false, error: 'Codex CLI not found' }))
+    assert.equal(failed.status, 'failed')
+    assert.equal(failed.running, false)
+    assert.equal(hasUnsentMessage(failed), true)
+    assert.equal(only(retryStarting([failed], draft.id, ['/work/api'])).running, true)
+
+    // 等启动时点了停止：那条消息不能再发出去
+    const stopped = only(endTurnLocally([say(draft, 'hi')], draft.id, 'cancelled'))
+    assert.equal(hasUnsentMessage(stopped), false)
+    assert.equal(only(retryStarting([stopped], draft.id, undefined)).running, false)
+})

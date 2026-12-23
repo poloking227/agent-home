@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import type { TestContext } from 'node:test'
+import { ProjectStore } from '../src/projectStore.ts'
+
+/** 几个测试文件共用的准备工作。文件名不带 .test，所以不会被当成测试运行 */
+
+export type Workspace = {
+    /** 这次测试专用的临时目录，下面几个都在它里面 */
+    root: string
+    /** 相当于 ~/.agent-home，一开始不存在，和第一次使用时一样 */
+    dataDir: string
+    /** 相当于用户的代码文件夹 */
+    app: string
+    projects: ProjectStore
+}
+
+/** 每个测试用自己的临时目录，结束后删掉。绝不能用默认的位置，那是用户真实的数据 */
+export async function createWorkspace(t: TestContext): Promise<Workspace> {
+    // macOS 的临时目录本身是符号链接（/var → /private/var），先换成真实路径，否则比较路径时会对不上
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), 'agent-home-test-')))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const dataDir = path.join(root, 'data')
+    const app = path.join(root, 'app')
+    await mkdir(app)
+    return { root, dataDir, app, projects: new ProjectStore(dataDir) }
+}
+
+/** 新建一个项目，返回它的 id */
+export async function createProject({ projects, app }: Workspace, name = 'Shop'): Promise<string> {
+    const saved = await projects.save({ name, folders: [app] })
+    assert.ok(saved.ok)
+    return saved.project.id
+}
+
+/** 不让预料之中的日志混进测试结果，返回一个函数，告诉你记了几次 */
+export function muteConsole(t: TestContext, method: 'warn' | 'error'): () => number {
+    const muted = t.mock.method(console, method, () => {})
+    return () => muted.mock.callCount()
+}
