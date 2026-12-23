@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentEvent, CreateSessionResult, ModelSettings, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, Bot, CreateSessionResult, ModelSettings, SessionEvent } from '@agent-home/core'
+import { AgentSession, isPermissionMode } from '@agent-home/core/node'
+import { botStore } from './bots'
 import { projectStore } from './projects'
-import { AgentSession, DEFAULT_PERMISSION_MODE, isPermissionMode } from '@agent-home/core/node'
 
 /**
  * 主进程里的会话管理：把 core 的 AgentSession 接到 IPC 上。
@@ -19,6 +20,7 @@ type OpenSession = {
     /** 发起这个会话的窗口（的网页内容）。事件只推给它，也只有它能操作这个会话 */
     owner: WebContents
     projectId: string
+    botId: string
 }
 
 /** 所有开着的会话，键是主进程生成的 sessionId */
@@ -26,7 +28,7 @@ const sessions = new Map<string, OpenSession>()
 
 /**
  * 正在启动、还没有放进 sessions 的会话，键用来中途放弃启动。
- * 启动要几秒，这期间窗口可能关闭或刷新、项目可能被删除，要能找到它们并结束进程。
+ * 启动要几秒，这期间窗口可能关闭或刷新、项目或 bot 可能被删除，要能找到它们并结束进程。
  */
 const startingSessions = new Map<AbortController, Omit<OpenSession, 'session'>>()
 
@@ -38,9 +40,9 @@ const watchedOwners = new WeakSet<WebContents>()
  * 要在创建窗口之前调用（和 ping、pick-folder 一样），网页一加载就可能发请求。
  */
 export function registerSessionHandlers(): void {
-    ipcMain.handle('agent-home:create-session', async (event, projectId: unknown): Promise<CreateSessionResult> => {
-        if (typeof projectId !== 'string') {
-            return { ok: false, error: 'Invalid project' }
+    ipcMain.handle('agent-home:create-session', async (event, projectId: unknown, botId: unknown): Promise<CreateSessionResult> => {
+        if (typeof projectId !== 'string' || typeof botId !== 'string') {
+            return { ok: false, error: 'Invalid project or bot' }
         }
         const owner = event.sender
         // 先生成 id：启动过程中还用不到，但回调里推事件要带上它
@@ -52,20 +54,26 @@ export function registerSessionHandlers(): void {
             owner.send(SESSION_EVENT_CHANNEL, message)
         }
 
-        // 这几行要在第一个 await 之前：之后的任何时候窗口关闭、刷新或项目被删除，都能找到它并停下来
+        // 这几行要在第一个 await 之前：之后的任何时候窗口关闭、刷新，项目或 bot 被删除，都能找到它并停下来
         closeSessionsWhenPageGone(owner)
         const starting = new AbortController()
-        startingSessions.set(starting, { owner, projectId })
+        startingSessions.set(starting, { owner, projectId, botId })
         try {
             const project = await projectStore.get(projectId)
             if (!project) throw new Error('This project no longer exists.')
+            const bot = await botStore.get(projectId, botId)
+            if (!bot) throw new Error('This bot no longer exists.')
             // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
             const problem = (await projectStore.checkFolders(project.folders)).find((item) => item !== null)
             if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
             starting.signal.throwIfAborted()
-            const session = await AgentSession.start(project.folders, send, starting.signal)
-            sessions.set(sessionId, { session, owner, projectId })
-            return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE, modelSettings: session.modelSettings }
+            const session = await AgentSession.start(
+                { folders: project.folders, permissionMode: bot.permissionMode, instructions: toInstructions(bot), modelId: bot.modelId, effortId: bot.effortId },
+                send,
+                starting.signal,
+            )
+            sessions.set(sessionId, { session, owner, projectId, botId })
+            return { ok: true, sessionId, permissionMode: bot.permissionMode, modelSettings: session.modelSettings, notice: session.notice }
         } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) }
         } finally {
@@ -167,6 +175,17 @@ function closeWhere(matches: (item: Omit<OpenSession, 'session'>) => boolean, re
 /** 关闭一个项目的所有会话，删除项目时用 */
 export function closeProjectSessions(projectId: string): void {
     closeWhere((item) => item.projectId === projectId, 'The project was deleted')
+}
+
+/** 关闭和一个 bot 的所有会话，删除 bot 时用。General 的 id 在每个项目里都一样，所以还要看项目 */
+export function closeBotSessions(projectId: string, botId: string): void {
+    closeWhere((item) => item.projectId === projectId && item.botId === botId, 'The bot was deleted')
+}
+
+/** 告诉 agent 它是谁、做什么。没写职责时不说，就是 agent 本来的样子 */
+function toInstructions(bot: Bot): string | undefined {
+    if (!bot.instructions) return undefined
+    return `The user set you up as a bot named "${bot.name}" with this role:\n\n${bot.instructions}`
 }
 
 /**

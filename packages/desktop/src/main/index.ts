@@ -1,7 +1,9 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme } from 'electron'
+import { registerAgentHandlers } from './agents'
+import { registerBotHandlers } from './bots'
 import { registerProjectHandlers } from './projects'
-import { closeProjectSessions, registerSessionHandlers } from './sessions'
+import { closeBotSessions, closeProjectSessions, registerSessionHandlers } from './sessions'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -81,6 +83,10 @@ app.whenReady().then(() => {
     registerSessionHandlers()
     /** 项目相关的频道在 projects.ts 里登记 */
     registerProjectHandlers(closeProjectSessions)
+    /** bot 相关的频道在 bots.ts 里登记 */
+    registerBotHandlers(closeBotSessions)
+    /** agent 相关的频道在 agents.ts 里登记 */
+    registerAgentHandlers()
 
     createWindow()
     app.on('activate', () => {

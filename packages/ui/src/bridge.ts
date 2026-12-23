@@ -1,4 +1,4 @@
-import type { AgentHomeApi, CreateSessionResult, ProjectDraft, SaveProjectResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, ProjectDraft, SaveBotResult, SaveProjectResult } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -25,14 +25,14 @@ export async function pickFolder(): Promise<string | null> {
 }
 
 /**
- * 在项目里启动一个 agent 会话，要等几秒。
+ * 和项目里的一个 bot 开始会话，要等几秒。
  * 在浏览器里预览时没有主进程，直接返回失败，界面会像真的启动失败那样显示这句话。
  */
-export async function createSession(projectId: string): Promise<CreateSessionResult> {
+export async function createSession(projectId: string, botId: string): Promise<CreateSessionResult> {
     if (!window.agentHome) {
         return { ok: false, error: 'The browser preview cannot connect to an agent. Run pnpm dev and use the desktop window.' }
     }
-    return window.agentHome.createSession(projectId)
+    return window.agentHome.createSession(projectId, botId)
 }
 
 /** 保存项目。在浏览器里预览时不真的保存，直接当作成功，方便调界面 */
@@ -41,6 +41,21 @@ export async function saveProject(draft: ProjectDraft): Promise<SaveProjectResul
         return { ok: true, project: { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders } }
     }
     return window.agentHome.saveProject(draft)
+}
+
+/** 本机的 agent。在浏览器里预览时返回假的，方便调界面 */
+export async function listAgents(): Promise<AgentInfo[]> {
+    return window.agentHome?.listAgents() ?? [{ id: 'codex', name: 'Codex', path: '/usr/local/bin/codex', version: '0.0.0' }]
+}
+
+/** 项目的全部 bot。在浏览器里预览时只有 General */
+export async function listBots(projectId: string): Promise<Bot[]> {
+    return window.agentHome?.listBots(projectId) ?? [{ id: 'general', name: 'General', instructions: '', permissionMode: 'ask', builtIn: true }]
+}
+
+/** 保存 bot。在浏览器里预览时不真的保存，直接当作成功 */
+export async function saveBot(projectId: string, draft: BotDraft): Promise<SaveBotResult> {
+    return window.agentHome?.saveBot(projectId, draft) ?? { ok: true, bot: { ...draft, id: draft.id ?? `preview-${Date.now()}` } }
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */

@@ -6,6 +6,9 @@ import { PermissionModeMenu, permissionModeLabel } from './PermissionModeMenu'
 
 type ComposerProps = {
     botName: string
+    /** 打开时输入框里已有的文字。之后的变化由 Composer 自己管，用 onTextChange 通知外面记下来 */
+    initialText: string
+    onTextChange: (text: string) => void
     running: boolean
     /** 会话启动失败，不能输入。正在启动时可以，发出的消息会等启动好再送出去 */
     disabled: boolean
@@ -15,6 +18,8 @@ type ComposerProps = {
     modelSettings?: ModelSettings
     /** 最近一次切换失败的是哪一项，要告诉用户现在实际用的是什么 */
     switchFailed?: 'permissionMode' | 'model'
+    /** 启动时有什么没能照 bot 的设定来，比如模型没有了 */
+    notice?: string
     onSend: (text: string) => void
     onStop: () => void
     onChangePermissionMode: (mode: PermissionMode) => void
@@ -25,28 +30,36 @@ type ComposerProps = {
 /** 底部的输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
 export function Composer({
     botName,
+    initialText,
+    onTextChange,
     running,
     disabled,
     permissionMode,
     modelSettings,
     switchFailed,
+    notice,
     onSend,
     onStop,
     onChangePermissionMode,
     onChangeModel,
     onChangeEffort,
 }: ComposerProps) {
-    const [text, setText] = useState('')
+    const [text, setText] = useState(initialText)
     const canSend = text.trim() !== '' && !running && !disabled
 
     // 切换失败时，提示里要写的"现在实际用的是什么"；没有失败时是 undefined，不显示提示
     const stillUsing =
         switchFailed === 'permissionMode' && permissionMode ? permissionModeLabel(permissionMode) : switchFailed === 'model' && modelSettings ? modelLabel(modelSettings) : undefined
 
+    function change(next: string) {
+        setText(next)
+        onTextChange(next)
+    }
+
     function send() {
         if (!canSend) return
+        change('')
         onSend(text.trim())
-        setText('')
     }
 
     function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -60,6 +73,11 @@ export function Composer({
     return (
         <div className="px-6 pb-5">
             <div className="mx-auto max-w-180">
+                {notice && (
+                    <div role="status" className="mb-2 px-3.5 text-[13px] text-ink-2">
+                        {notice}
+                    </div>
+                )}
                 {stillUsing && (
                     <div role="alert" className="mb-2 px-3.5 text-[13px] text-bad">
                         Could not switch. Still using {stillUsing}.
@@ -71,7 +89,7 @@ export function Composer({
                         rows={1}
                         value={text}
                         disabled={disabled}
-                        onChange={(event) => setText(event.target.value)}
+                        onChange={(event) => change(event.target.value)}
                         onKeyDown={handleKeyDown}
                         placeholder={`Message ${botName}`}
                         className="field-sizing-content block max-h-40 min-h-7 w-full resize-none bg-transparent px-1.5 py-1 leading-5 outline-none placeholder:text-ink-3"

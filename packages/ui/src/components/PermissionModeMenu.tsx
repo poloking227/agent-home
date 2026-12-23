@@ -10,8 +10,8 @@ type PermissionModeMenuProps = {
     onChange: (mode: PermissionMode) => void
 }
 
-/** 菜单里的几项，按从严到宽排列 */
-const MODES: { mode: PermissionMode; label: string; description: string }[] = [
+/** 可选的几种权限模式，按从严到宽排列。编辑 bot 的窗口也用它 */
+export const PERMISSION_MODES: { mode: PermissionMode; label: string; description: string }[] = [
     { mode: 'ask', label: 'Ask me', description: 'Can edit files in the folder. Asks before using the network or editing files elsewhere.' },
     { mode: 'auto', label: 'Auto review', description: 'The agent decides whether to allow network use or edits outside the folder.' },
     { mode: 'full-access', label: 'Full access', description: 'Runs any command and edits any file without asking.' },
@@ -19,7 +19,7 @@ const MODES: { mode: PermissionMode; label: string; description: string }[] = [
 
 /** 权限模式在界面上的名字 */
 export function permissionModeLabel(mode: PermissionMode): string {
-    return MODES.find((item) => item.mode === mode)?.label ?? mode
+    return PERMISSION_MODES.find((item) => item.mode === mode)?.label ?? mode
 }
 
 /** 输入框里的权限模式按钮，点开后向上弹出菜单 */
@@ -47,7 +47,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
 
             {open && (
                 <div role="menu" className="absolute bottom-full left-0 z-10 mb-2 w-80 animate-menu-in rounded-xl border border-line bg-page p-1 shadow-[0_8px_24px_#00000018] motion-reduce:animate-none">
-                    {MODES.map((item) => (
+                    {PERMISSION_MODES.map((item) => (
                         <button
                             key={item.mode}
                             type="button"

@@ -132,11 +132,14 @@ export function toTurnEnd(reason: StopReason): AgentEvent {
  * 从 ACP 的会话设置（configOptions）里取出模型和推理强度，翻译成界面用的 ModelSettings。
  * configOptions 里还有权限模式等其他设置，这里不管。没有模型这一项时返回 undefined，界面就不显示模型菜单。
  */
-export function toModelSettings(configOptions: SessionConfigOption[]): ModelSettings | undefined {
+export function toModelSettings(configOptions: SessionConfigOption[], effortsByModel: ReadonlyMap<string, ModelChoice[]>): ModelSettings | undefined {
     const model = findSelect(configOptions, 'model')
     if (!model) return undefined
     const effort = findSelect(configOptions, 'thought_level')
-    return { models: toChoices(model), modelId: model.currentValue, efforts: effort ? toChoices(effort) : [], effortId: effort?.currentValue }
+    const efforts = effort ? toChoices(effort) : []
+    // 当前模型的以 agent 刚给的为准：启动时可能没查全
+    const models = toChoices(model).map((choice) => ({ ...choice, efforts: choice.id === model.currentValue ? efforts : effortsByModel.get(choice.id) }))
+    return { models, modelId: model.currentValue, efforts, effortId: effort?.currentValue }
 }
 
 /** 按 ACP 规定的分类找一项"单选"设置；设置还有开关（boolean）类型，这里用不到 */

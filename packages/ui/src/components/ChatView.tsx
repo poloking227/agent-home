@@ -1,6 +1,5 @@
-import type { PermissionMode, PermissionOption } from '@agent-home/core'
+import type { Bot, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import type { Bot } from '../bots'
 import { folderName } from '../bridge'
 import { isDraft, isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
@@ -16,6 +15,11 @@ type ChatViewProps = {
     session: SessionView
     /** 和哪个 bot 聊 */
     bot: Bot
+    /** 点了右上角的 Edit bot。自带的 General 不能改，没有这个按钮 */
+    onEditBot: () => void
+    /** 上次离开时没发出去的文字，和它变化时的通知。只在打开时读一次 */
+    initialText: string
+    onTextChange: (text: string) => void
     onSend: (text: string) => void
     onStop: () => void
     /** 启动失败后再试一次 */
@@ -30,10 +34,11 @@ type ChatViewProps = {
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
-    const followRef = useRef(true)
+    // bot 的页面要从头看起，职责可能很长，所以一开始不跟；发出消息后下面会改成 true
+    const followRef = useRef(!isDraft(session))
 
     const last = session.items.at(-1)
 
@@ -73,6 +78,16 @@ export function ChatView({ session, bot, onSend, onStop, onRetry, onChoosePermis
                 <span title={session.folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
                     {isDraft(session) ? session.folders.map(folderName).join(', ') : bot.name}
                 </span>
+                {isDraft(session) && !bot.builtIn && (
+                    // 顶栏是拖动窗口的区域，不去掉的话点不了
+                    <button
+                        type="button"
+                        onClick={onEditBot}
+                        className="ml-auto min-h-8 shrink-0 rounded-lg border border-line px-3.5 text-[13px] transition-colors duration-150 [-webkit-app-region:no-drag] hover:bg-hover"
+                    >
+                        Edit bot
+                    </button>
+                )}
             </header>
 
             {/* scrollbar-gutter：两边都给滚动条留位置，出现滚动条时内容不会左移，始终和输入框对齐 */}
@@ -120,11 +135,14 @@ export function ChatView({ session, bot, onSend, onStop, onRetry, onChoosePermis
 
             <Composer
                 botName={bot.name}
+                initialText={initialText}
+                onTextChange={onTextChange}
                 running={session.running}
                 disabled={session.status === 'failed'}
                 permissionMode={session.permissionMode}
                 modelSettings={session.modelSettings}
                 switchFailed={session.switchFailed}
+                notice={session.notice}
                 onSend={onSend}
                 onStop={onStop}
                 onChangePermissionMode={onChangePermissionMode}
@@ -158,18 +176,21 @@ function groupItems(session: SessionView): ItemGroup[] {
 
 /** bot 的页面：还没发消息时，聊天区中间显示它的介绍；启动失败时显示原因 */
 function BotPage({ session, bot, onRetry }: { session: SessionView; bot: Bot; onRetry: () => void }) {
-    if (session.status === 'failed') {
-        return (
-            <EmptyState title={`${session.agentName} could not start`} action="Try again" onAction={onRetry}>
-                <ErrorText text={session.error ?? ''} />
-            </EmptyState>
-        )
-    }
-    // 启动中不特别说明：用户可以直接打字，发出去以后再显示 Starting
+    // min-h-full：内容少时撑满，好让它居中；内容多时跟着变高，可以滚动
     return (
-        <EmptyState icon={<BotAvatar bot={bot} large />} title={bot.name}>
-            {bot.description}
-        </EmptyState>
+        <div className="flex min-h-full flex-col">
+            {session.status === 'failed' ? (
+                <EmptyState title={`${session.agentName} could not start`} action="Try again" onAction={onRetry}>
+                    <ErrorText text={session.error ?? ''} />
+                </EmptyState>
+            ) : (
+                // 启动中不特别说明：用户可以直接打字，发出去以后再显示 Starting
+                <EmptyState icon={<BotAvatar bot={bot} large />} title={bot.name}>
+                    {/* 职责是用户写的，可能有好几段，保留换行 */}
+                    <span className="wrap-anywhere whitespace-pre-line select-text">{bot.builtIn ? 'Helps with anything in this project.' : bot.instructions || 'No instructions yet.'}</span>
+                </EmptyState>
+            )}
+        </div>
     )
 }
 

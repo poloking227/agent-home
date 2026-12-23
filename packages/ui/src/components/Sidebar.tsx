@@ -1,9 +1,8 @@
-import type { ReactNode } from 'react'
-import { useState } from 'react'
-import type { Bot } from '../bots'
+import type { Bot } from '@agent-home/core'
+import { useState, type ReactNode } from 'react'
 import { isDraft, isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
-import { ChevronRightIcon } from './icons'
+import { ChevronRightIcon, PlusIcon } from './icons'
 
 /** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
@@ -18,12 +17,13 @@ type SidebarProps = {
     botId: string
     /** 正在看哪个会话；null 表示停在 bot 自己的页面 */
     sessionId: string | null
+    onNewBot: () => void
     onOpenBot: (botId: string) => void
     onOpenSession: (session: SessionView) => void
 }
 
 /** 左侧栏：第一层是 bot，展开后是和它的会话 */
-export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onOpenBot, onOpenSession }: SidebarProps) {
+export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBot, onOpenBot, onOpenSession }: SidebarProps) {
     return (
         <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
             {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
@@ -31,7 +31,15 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onOpenB
             {projectMenu && (
                 <>
                     <div className="px-3">{projectMenu}</div>
-                    <div className="px-5.5 pt-5 pb-1 text-[13px] text-ink-3">Bots</div>
+                    <div className="flex h-10.5 items-center justify-between pt-4 pr-4.5 pb-0.5 pl-5.5 text-[13px] text-ink-3">
+                        Bots
+                        {/* 正常时至少有 General。一个都没有说明没读出来，这时先不让新建，否则侧栏会只剩新建的那个 */}
+                        {bots.length > 0 && (
+                            <button type="button" title="New bot" onClick={onNewBot} className="flex size-6 items-center justify-center rounded-md hover:bg-hover">
+                                <PlusIcon className="size-3.5" />
+                            </button>
+                        )}
+                    </div>
                     <nav className="flex-1 overflow-y-auto px-3 pb-3">
                         {bots.map((bot) => (
                             <BotItem

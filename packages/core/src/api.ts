@@ -1,3 +1,5 @@
+import type { AgentInfo } from './agent.ts'
+import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
 import type { SessionEvent } from './event.ts'
 import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
@@ -8,8 +10,11 @@ import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
  * "Error invoking remote method ..." 前缀，界面拿到的文字没法直接给用户看。
  */
 export type CreateSessionResult =
-    /** 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式；agent 不支持选模型时没有 modelSettings */
-    | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings }
+    /**
+     * 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式；agent 不支持选模型时没有 modelSettings。
+     * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个；一切照设定时没有
+     */
+    | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings; notice?: string }
     /** 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found */
     | { ok: false; error: string }
 
@@ -45,12 +50,22 @@ export type AgentHomeApi = {
     /** 删除项目和它的会话，不能撤销，不动用户的文件夹。正在运行的会话会先关闭。项目不存在时忽略 */
     deleteProject: (projectId: string) => Promise<void>
 
+    /** 支持的 agent 在本机的位置和版本，没有安装的也会返回，只是没有 path。每次都重新查，要几百毫秒 */
+    listAgents: () => Promise<AgentInfo[]>
+
+    /** 项目的全部 bot，自带的 General 在最前，其余先建的在前 */
+    listBots: (projectId: string) => Promise<Bot[]>
+    /** 新建或修改 bot。General 不能修改。修改只影响之后启动的会话 */
+    saveBot: (projectId: string, draft: BotDraft) => Promise<SaveBotResult>
+    /** 删除 bot 和它的会话，不能撤销。正在运行的会话会关闭。不存在，或者是 General 时忽略 */
+    deleteBot: (projectId: string, botId: string) => Promise<void>
+
     /**
-     * 在项目里启动一个 agent 会话（目前固定是 Codex），要等几秒；太久没启动好会返回失败。
-     * agent 能读写项目的全部文件夹。之后修改项目的文件夹，不影响已经启动的会话。
+     * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。
+     * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动。之后修改项目或 bot，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
      */
-    createSession: (projectId: string) => Promise<CreateSessionResult>
+    createSession: (projectId: string, botId: string) => Promise<CreateSessionResult>
     /**
      * 发一条消息，发出去就返回，不等这一轮结束。
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。

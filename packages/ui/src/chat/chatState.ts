@@ -42,6 +42,8 @@ export type SessionView = {
     switchFailed?: 'permissionMode' | 'model'
     /** 显示在列表和顶栏里的名字：发第一条消息之前是 NEW_SESSION_TITLE，之后是那条消息的第一行 */
     title: string
+    /** 启动时有什么没能照 bot 的设定来，可以直接显示。用户换了模型或者发了消息，就算看到了，清除；只换推理强度时保留 */
+    notice?: string
     /** 背后干活的 agent。平时界面上显示 bot 的名字，只有启动和启动失败时才提到它 */
     agentName: string
     /** 属于哪个项目、和哪个 bot 聊，新建后不变 */
@@ -181,7 +183,7 @@ export function finishStarting(sessions: SessionView[], id: string, result: Crea
     return sessions.map((session) => {
         if (session.id !== id) return session
         return result.ok
-            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode, modelSettings: result.modelSettings }
+            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode, modelSettings: result.modelSettings, notice: result.notice }
             : { ...session, status: 'failed', error: result.error, running: false }
     })
 }
@@ -198,7 +200,7 @@ export function changePermissionMode(sessions: SessionView[], id: string, mode: 
 
 /** 模型或推理强度已经切换成功，换成 agent 返回的整份设置。id 是界面自己的 id */
 export function changeModelSettings(sessions: SessionView[], id: string, settings: ModelSettings): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, modelSettings: settings, switchFailed: clearFailed(session, 'model') } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, modelSettings: settings, notice: settings.modelId === session.modelSettings?.modelId ? session.notice : undefined, switchFailed: clearFailed(session, 'model') } : session))
 }
 
 /** what 切换成功后，只清掉它自己的失败提示；另一项的失败用户可能还没看到，要留着 */
@@ -217,7 +219,7 @@ export function addUserMessage(sessions: SessionView[], id: string, text: string
         if (session.id !== id) return session
         const isFirst = !session.items.some((item) => item.kind === 'user')
         const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
-        return { ...session, title, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
+        return { ...session, title, notice: undefined, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
     })
 }
 

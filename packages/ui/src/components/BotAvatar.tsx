@@ -1,4 +1,4 @@
-import type { Bot } from '../bots'
+import type { Bot } from '@agent-home/core'
 
 /** bot 的头像：名字的第一个字放在灰色方块里。large 用在 bot 的页面上 */
 export function BotAvatar({ bot, large = false }: { bot: Bot; large?: boolean }) {

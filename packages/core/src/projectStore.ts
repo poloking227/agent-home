@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { checkFolders } from './folders.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
-
-/** 项目文件夹的名字就是 id，只允许 randomUUID 的格式。id 来自网页，不检查的话 '../..' 会让我们读写或删除别处的文件 */
-const ID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+import { ID_PATTERN, isNotFound, writeJson } from './storage.ts'
 
 /** project.json 的内容。createdAt 只用来排序，不给界面 */
 type StoredProject = Project & { createdAt: string }
@@ -84,11 +82,25 @@ export class ProjectStore {
         await this.exclusive(id, () => rm(path.join(this.dir, id), { recursive: true, force: true }))
     }
 
+    /** 项目存数据的文件夹，不检查它是否存在。id 的格式不对时是 undefined */
+    folderOf(id: string): string | undefined {
+        return ID_PATTERN.test(id) ? path.join(this.dir, id) : undefined
+    }
+
+    /**
+     * 在项目的文件夹里做一次写操作，和这个项目的修改、删除一起排队。项目不存在时什么也不做，返回 undefined。
+     * 项目里的其他东西（比如 Bot）都要通过它来写：不排队的话，项目刚删掉，文件夹又会被建出来。
+     */
+    withProject<T>(id: string, work: (folder: string) => Promise<T>): Promise<T | undefined> {
+        return this.exclusive(id, async () => ((await this.read(id)) ? work(path.join(this.dir, id)) : undefined))
+    }
+
     /**
      * 同一个项目的修改和删除排队执行，一个做完再做下一个。
      * 不排队的话，"读出来 → 改 → 写回去"的中间项目被删掉，写回去时它又会出现。
+     * 它不检查项目是否存在，要写东西时用 withProject。
      */
-    private exclusive<T>(id: string, work: () => Promise<T>): Promise<T> {
+    exclusive<T>(id: string, work: () => Promise<T>): Promise<T> {
         const previous = this.queues.get(id) ?? Promise.resolve()
         // 前一个失败了也要继续，所以成功和失败都执行 work
         const current = previous.then(work, work)
@@ -113,26 +125,9 @@ export class ProjectStore {
         return undefined
     }
 
-    /**
-     * 先写到临时文件，写完再改名。改名是一步完成的，写到一半被强制结束时，
-     * 原来的 project.json 还是完整的；直接写的话会留下半截内容，项目就打不开了。
-     */
-    private async write(project: StoredProject): Promise<void> {
-        const folder = path.join(this.dir, project.id)
-        const temporary = path.join(folder, `project.json.${randomUUID()}.tmp`)
-        try {
-            await writeFile(temporary, `${JSON.stringify(project, null, 4)}\n`)
-            await rename(temporary, path.join(folder, 'project.json'))
-        } catch (error) {
-            // 比如磁盘满了。不清理的话，每重试一次就多一个残留的文件
-            await rm(temporary, { force: true }).catch(() => {})
-            throw error
-        }
+    private write(project: StoredProject): Promise<void> {
+        return writeJson(path.join(this.dir, project.id, 'project.json'), project)
     }
-}
-
-function isNotFound(error: unknown): boolean {
-    return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 /** 文件可能被手动改过，读出来先检查，不能直接当成 StoredProject 用 */
