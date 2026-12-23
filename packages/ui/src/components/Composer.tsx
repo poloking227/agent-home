@@ -4,14 +4,16 @@ import { ArrowUpIcon, StopIcon } from './icons'
 type ComposerProps = {
     agentName: string
     running: boolean
+    /** 会话还不能用（正在启动或启动失败），此时不能输入 */
+    disabled: boolean
     onSend: (text: string) => void
     onStop: () => void
 }
 
 /** 底部悬浮的玻璃输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
-export function Composer({ agentName, running, onSend, onStop }: ComposerProps) {
+export function Composer({ agentName, running, disabled, onSend, onStop }: ComposerProps) {
     const [text, setText] = useState('')
-    const canSend = text.trim() !== '' && !running
+    const canSend = text.trim() !== '' && !running && !disabled
 
     function send() {
         if (!canSend) return
@@ -34,6 +36,7 @@ export function Composer({ agentName, running, onSend, onStop }: ComposerProps) 
                 <textarea
                     rows={1}
                     value={text}
+                    disabled={disabled}
                     onChange={(event) => setText(event.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder={`给 ${agentName} 发消息`}

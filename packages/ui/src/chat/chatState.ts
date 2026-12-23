@@ -1,4 +1,4 @@
-import type { AgentEvent, PermissionOption, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, PermissionOption, SessionEvent } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -23,7 +23,14 @@ export type ChatItem =
 
 /** 左侧列表里的一个会话，以及它的全部聊天记录 */
 export type SessionView = {
+    /** 界面自己生成的 id，从头到尾不变，用作 React 的 key 和"当前选中哪个会话" */
     id: string
+    /** 主进程给的会话 id，启动成功以后才有。发消息、收事件都用它，不要和上面的 id 混用 */
+    sessionId?: string
+    /** agent 进程的启动情况：启动要几秒，成功后变成 ready，才能发消息 */
+    status: 'starting' | 'ready' | 'failed'
+    /** 启动失败的原因，可以直接显示给用户；只在 status 为 failed 时有值 */
+    error?: string
     /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
     title: string
     agentName: string
@@ -44,9 +51,10 @@ export function makeId(prefix: string): string {
 /**
  * 把一个事件合并进会话列表，返回新的会话列表。
  * 不修改传入的数组和对象，而是创建新的：React 靠"是不是新对象"来判断要不要重新渲染。
+ * 事件里的 sessionId 是主进程给的那个，所以要和 session.sessionId 比，不是 session.id。
  */
 export function applyEvent(sessions: SessionView[], { sessionId, event }: SessionEvent): SessionView[] {
-    return sessions.map((session) => (session.id === sessionId ? applyToSession(session, event) : session))
+    return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
 function applyToSession(session: SessionView, event: AgentEvent): SessionView {
@@ -108,17 +116,30 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
     return { ...session, items: [...session.items, { kind, id: makeId(kind), messageId, text }] }
 }
 
-/** 用户发出一条消息：加进聊天记录，并标记这一轮开始 */
-export function addUserMessage(sessions: SessionView[], sessionId: string, text: string): SessionView[] {
+/** 新建一个还在启动的会话，先显示在列表里，等主进程返回结果后再用 finishStarting 更新 */
+export function startingSession(title: string, cwd: string): SessionView {
+    return { id: makeId('session'), status: 'starting', title, agentName: 'Codex', cwd, running: false, items: [] }
+}
+
+/** 会话启动有结果了：成功就记下主进程给的 sessionId，失败就记下原因 */
+export function finishStarting(sessions: SessionView[], id: string, result: CreateSessionResult): SessionView[] {
+    return sessions.map((session) => {
+        if (session.id !== id) return session
+        return result.ok ? { ...session, status: 'ready', sessionId: result.sessionId } : { ...session, status: 'failed', error: result.error }
+    })
+}
+
+/** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */
+export function addUserMessage(sessions: SessionView[], id: string, text: string): SessionView[] {
     return sessions.map((session) =>
-        session.id === sessionId ? { ...session, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] } : session,
+        session.id === id ? { ...session, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] } : session,
     )
 }
 
-/** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点 */
-export function choosePermission(sessions: SessionView[], sessionId: string, requestId: string, optionId: string): SessionView[] {
+/** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点。id 是界面自己的 id */
+export function choosePermission(sessions: SessionView[], id: string, requestId: string, optionId: string): SessionView[] {
     return sessions.map((session) =>
-        session.id === sessionId
+        session.id === id
             ? {
                   ...session,
                   items: session.items.map((item) => (item.kind === 'permission' && item.id === requestId ? { ...item, chosenOptionId: optionId } : item)),

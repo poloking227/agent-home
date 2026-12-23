@@ -1,52 +1,63 @@
 import type { PermissionOption } from '@agent-home/core'
-import { useRef, useState } from 'react'
-import { folderName, pickFolder } from './bridge'
-import { addUserMessage, applyEvent, choosePermission, makeId, type SessionView } from './chat/chatState'
-import { INITIAL_SESSIONS, startFakeTurn, type FakeTurn } from './chat/fakeAgent'
+import { useEffect, useState } from 'react'
+import { createSession, folderName, pickFolder } from './bridge'
+import { addUserMessage, applyEvent, choosePermission, finishStarting, startingSession, type SessionView } from './chat/chatState'
 import { ChatView } from './components/ChatView'
 import { Sidebar } from './components/Sidebar'
 
 /**
  * 整个界面的根组件。所有会话的数据都放在这里，子组件只负责显示，
- * 用户的操作通过 onXxx 回调传回这里，由这里更新数据。
+ * 用户的操作通过 onXxx 回调传回这里，由这里更新数据，并通过 window.agentHome 告诉主进程。
  */
 export function App() {
-    const [sessions, setSessions] = useState<SessionView[]>(INITIAL_SESSIONS)
-    const [selectedId, setSelectedId] = useState<string | null>(INITIAL_SESSIONS[0]?.id ?? null)
-    // 每个会话正在进行的那一轮假对话。它不用显示在界面上，所以放 ref 而不是 state
-    const turns = useRef(new Map<string, FakeTurn>())
+    const [sessions, setSessions] = useState<SessionView[]>([])
+    const [selectedId, setSelectedId] = useState<string | null>(null)
 
     const selected = sessions.find((session) => session.id === selectedId)
 
-    function handleSend(text: string) {
-        if (!selected) return
-        const sessionId = selected.id
-        setSessions((prev) => addUserMessage(prev, sessionId, text))
-        const turn = startFakeTurn(sessionId, text, (event) => {
+    // 订阅 agent 的事件，所有会话共用这一个订阅。
+    // 最后的 [] 表示只在组件第一次显示时执行一次；return 的是取消订阅的函数，组件卸载时由 React 调用
+    useEffect(() => {
+        return window.agentHome?.onSessionEvent((event) => {
             setSessions((prev) => applyEvent(prev, event))
         })
-        turns.current.set(sessionId, turn)
+    }, [])
+
+    function handleSend(text: string) {
+        // sessionId 启动成功后才有；没有的时候输入框是禁用的，正常走不到这里
+        if (!selected?.sessionId) return
+        const { id, sessionId } = selected
+        setSessions((prev) => addUserMessage(prev, id, text))
+        window.agentHome?.sendPrompt(sessionId, text).catch((error: unknown) => {
+            // 消息没发出去，主进程就不会发 turn_end，要自己补一个，否则界面会一直显示"正在处理"
+            console.error('[App] sendPrompt failed:', error)
+            setSessions((prev) => applyEvent(prev, { sessionId, event: { type: 'turn_end', reason: 'error' } }))
+        })
     }
 
+    // 这里不改界面：真正停下来以后，主进程会发来 turn_end，由 applyEvent 更新
     function handleStop() {
-        if (!selected) return
-        turns.current.get(selected.id)?.stop()
+        if (!selected?.sessionId) return
+        void window.agentHome?.cancelTurn(selected.sessionId)
     }
 
     function handleChoosePermission(requestId: string, option: PermissionOption) {
-        if (!selected) return
-        const sessionId = selected.id
-        setSessions((prev) => choosePermission(prev, sessionId, requestId, option.id))
-        turns.current.get(sessionId)?.respond(option)
+        if (!selected?.sessionId) return
+        const { id, sessionId } = selected
+        setSessions((prev) => choosePermission(prev, id, requestId, option.id))
+        void window.agentHome?.respondPermission(sessionId, requestId, option.id)
     }
 
-    // 先让用户选工作目录，选好了才新建会话；点了取消就什么都不做
+    // 先让用户选工作目录；点了取消就什么都不做。
+    // 选好后会话立刻出现在列表里，不等 agent 启动完（要几秒），否则用户会以为没点上
     async function handleNewSession() {
         const cwd = await pickFolder()
         if (cwd === null) return
-        const session: SessionView = { id: makeId('session'), title: folderName(cwd), agentName: 'Codex', cwd, running: false, items: [] }
+        const session = startingSession(folderName(cwd), cwd)
         setSessions((prev) => [...prev, session])
         setSelectedId(session.id)
+        const result = await createSession(cwd)
+        setSessions((prev) => finishStarting(prev, session.id, result))
     }
 
     return (

@@ -40,7 +40,7 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: Sideba
                             <div className="truncate font-medium">{session.title}</div>
                             <div className={`flex items-center gap-1.5 text-[11px] ${selected ? 'text-white/80' : 'text-black/45 dark:text-white/45'}`}>
                                 {session.running && <span className="size-1.5 rounded-full bg-green-500" />}
-                                {session.agentName} · {session.running ? '运行中' : '空闲'}
+                                {session.agentName} · {statusText(session)}
                             </div>
                         </button>
                     )
@@ -48,4 +48,11 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: Sideba
             </nav>
         </aside>
     )
+}
+
+/** 列表里显示的状态文字。先看有没有启动好，启动好了再看是否正在进行一轮对话 */
+function statusText(session: SessionView): string {
+    if (session.status === 'starting') return '启动中'
+    if (session.status === 'failed') return '启动失败'
+    return session.running ? '运行中' : '空闲'
 }

@@ -37,10 +37,7 @@ export function ChatView({ session, onSend, onStop, onChoosePermission }: ChatVi
 
             <div className="flex-1 overflow-y-auto px-5">
                 {session.items.length === 0 ? (
-                    <div className="flex h-full flex-col items-center justify-center gap-1 pb-24 text-black/45 dark:text-white/45">
-                        <div className="text-base text-black/80 dark:text-white/80">给 {session.agentName} 发第一条消息</div>
-                        <div className="text-xs">工作目录：{session.cwd}</div>
-                    </div>
+                    <EmptyChat session={session} />
                 ) : (
                     // pb-28 给底部悬浮的输入框留出位置，避免最后一条消息被挡住
                     <div className="mx-auto flex max-w-3xl flex-col gap-3.5 pt-5 pb-28">
@@ -58,8 +55,31 @@ export function ChatView({ session, onSend, onStop, onChoosePermission }: ChatVi
                 )}
             </div>
 
-            <Composer agentName={session.agentName} running={session.running} onSend={onSend} onStop={onStop} />
+            <Composer agentName={session.agentName} running={session.running} disabled={session.status !== 'ready'} onSend={onSend} onStop={onStop} />
         </main>
+    )
+}
+
+/** 还没有聊天记录时，聊天区中间显示的内容：启动中、启动失败的原因，或提示发第一条消息 */
+function EmptyChat({ session }: { session: SessionView }) {
+    const titleClass = 'flex items-center gap-2 text-base text-black/80 dark:text-white/80'
+    return (
+        <div className="flex h-full flex-col items-center justify-center gap-1 pb-24 text-center text-black/45 dark:text-white/45">
+            {session.status === 'starting' && (
+                <div className={titleClass}>
+                    <SpinnerIcon />
+                    正在启动 {session.agentName}…
+                </div>
+            )}
+            {session.status === 'failed' && (
+                <>
+                    <div className={titleClass}>{session.agentName} 启动失败</div>
+                    <div className="max-w-md whitespace-pre-wrap text-red-500 select-text">{session.error}</div>
+                </>
+            )}
+            {session.status === 'ready' && <div className={titleClass}>给 {session.agentName} 发第一条消息</div>}
+            <div className="text-xs">工作目录：{session.cwd}</div>
+        </div>
     )
 }
 
