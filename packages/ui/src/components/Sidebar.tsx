@@ -123,12 +123,13 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession,
                                 <SessionStatus session={session} />
                             </span>
                         </button>
-                        {/* 平时看不见，鼠标移上来或者用键盘切过来时出现。不能放在上面的按钮里面，按钮不能套按钮 */}
+                        {/* 平时看不见也点不到，鼠标移上来或者用键盘切过来时出现。不能放在上面的按钮里面，按钮不能套按钮 */}
                         <button
                             type="button"
                             title="Delete chat"
+                            aria-label={`Delete chat: ${session.title}`}
                             onClick={() => onDeleteSession(session)}
-                            className="absolute top-[3px] right-1.5 flex size-6 items-center justify-center rounded-md text-ink-3 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-hover"
+                            className="absolute top-[3px] right-1.5 flex size-6 items-center justify-center rounded-md text-ink-3 opacity-0 pointer-events-none group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-hover"
                         >
                             <TrashIcon className="size-3.5" />
                         </button>

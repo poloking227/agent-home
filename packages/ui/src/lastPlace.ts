@@ -5,7 +5,11 @@ const KEY = 'agent-home:last-place'
 
 /** 存在浏览器的 localStorage 里：只是界面的小习惯，丢了也没关系，不值得为它加一个文件 */
 export function saveLastPlace(place: LastPlace): void {
-    localStorage.setItem(KEY, JSON.stringify(place))
+    try {
+        localStorage.setItem(KEY, JSON.stringify(place))
+    } catch {
+        // 存储满了或者不能用。只是下次不会回到这里，不能影响打开会话
+    }
 }
 
 /** 没有存过，或者内容看不懂时返回 undefined。项目和 bot 可能已经删掉了，由调用方检查 */

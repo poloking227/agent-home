@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { AgentEvent, Bot, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent } from '@agent-home/core'
-import { AgentSession, isPermissionMode, SessionGoneError, type SessionOptions, type SessionRecorder } from '@agent-home/core/node'
+import { AgentSession, isPermissionMode, SessionGoneError, type SessionOptions, type SessionRecorder, type StoredSession } from '@agent-home/core/node'
 import { botStore } from './bots'
 import { projectStore } from './projects'
 import { sessionStore } from './sessionStore'
@@ -31,8 +31,14 @@ type OpenSession = SessionInfo & {
     /** 启动时用的设定，第一次保存时要写下来 */
     options: SessionOptions
     permissionMode: PermissionMode
+    /** 把事件记下来并推给网页 */
+    send: (event: AgentEvent) => void
     /** 写聊天记录用。还没发过消息的会话不保存，这时没有 */
     recorder?: SessionRecorder
+    /** 正在为发消息做准备（保存会话），消息还没交给 agent。这期间用户点了停止就变成 stopped */
+    preparing?: 'waiting' | 'stopped'
+    /** 会话、bot 或项目被删掉了，不只是关闭 */
+    deleted?: boolean
 }
 
 /** 所有开着的会话，键是 sessionId */
@@ -43,6 +49,15 @@ const sessions = new Map<string, OpenSession>()
  * 启动要几秒，这期间窗口可能关闭或刷新、项目或 bot 可能被删除，要能找到它们并结束进程。
  */
 const startingSessions = new Map<AbortController, SessionInfo>()
+
+/**
+ * 发过消息、但没能保存的会话（比如磁盘满了），键是 sessionId。
+ * 聊完离开后 agent 会关掉，恢复时要用这些信息。只在 App 开着时有用。
+ */
+const unsaved = new Map<string, StoredSession>()
+
+/** 还没写完的保存操作，退出 App 前要等它们 */
+const pendingWrites = new Set<Promise<void>>()
 
 /** 已经监听过的窗口，避免同一个窗口重复监听 */
 const watchedOwners = new WeakSet<WebContents>()
@@ -79,7 +94,7 @@ export function registerSessionHandlers(): void {
         // 是哪个 bot 要读了文件才知道。但登记不能等：读的时候窗口也可能刷新，那样就找不到它了
         const info: SessionInfo = { id: sessionId, owner: event.sender, projectId, botId: '' }
         return startSession(info, async () => {
-            const saved = await sessionStore.get(projectId, sessionId)
+            const saved = (await sessionStore.get(projectId, sessionId)) ?? unsaved.get(sessionId)
             if (!saved) throw new Error('This chat no longer exists.')
             info.botId = saved.botId
             const problem = await findFolderProblem(saved.folders)
@@ -102,7 +117,8 @@ export function registerSessionHandlers(): void {
         if (typeof projectId !== 'string' || typeof sessionId !== 'string') return
         // 先删再关，原因和删除项目时一样
         await sessionStore.delete(projectId, sessionId)
-        closeWhere((item) => item.id === sessionId, 'The chat was deleted')
+        unsaved.delete(sessionId)
+        closeWhere((item) => item.id === sessionId && item.projectId === projectId, 'The chat was deleted', true)
     })
 
     ipcMain.handle('agent-home:send-prompt', async (event, sessionId: unknown, text: unknown) => {
@@ -110,8 +126,21 @@ export function registerSessionHandlers(): void {
         if (typeof text !== 'string') {
             throw new Error('Invalid message text')
         }
-        await saveBeforePrompt(open, text)
-        open.recorder?.add({ type: 'user', text })
+        if (open.preparing || open.session.busy) throw new Error('The previous turn is still running')
+        open.preparing = 'waiting'
+        await saveMessage(open, text)
+        // 重新读一遍再清掉：等待期间用户可能点了停止
+        const stopped = isStopped(open)
+        open.preparing = undefined
+        if (sessions.get(open.id) !== open) {
+            // 保存期间会话被删掉了，刚存的也要删。只是窗口关了的话留着，下次打开会写明没跑完
+            if (open.deleted) await sessionStore.delete(open.projectId, open.id)
+            throw new Error('The session was closed')
+        }
+        if (stopped) {
+            open.send({ type: 'turn_end', reason: 'cancelled' })
+            return
+        }
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
         open.session.prompt(text).catch((error: unknown) => {
@@ -122,8 +151,7 @@ export function registerSessionHandlers(): void {
     ipcMain.handle('agent-home:respond-permission', (event, sessionId: unknown, requestId: unknown, optionId: unknown) => {
         if (typeof requestId !== 'string' || typeof optionId !== 'string') return
         const open = findSession(event, sessionId)
-        open?.recorder?.add({ type: 'permission_answer', requestId, optionId })
-        open?.session.respondPermission(requestId, optionId)
+        if (open?.session.respondPermission(requestId, optionId)) open.recorder?.add({ type: 'permission_answer', requestId, optionId })
     })
 
     ipcMain.handle('agent-home:set-permission-mode', async (event, sessionId: unknown, mode: unknown) => {
@@ -158,7 +186,9 @@ export function registerSessionHandlers(): void {
     })
 
     ipcMain.handle('agent-home:cancel-turn', (event, sessionId: unknown) => {
-        findSession(event, sessionId)?.session.cancel()
+        const open = findSession(event, sessionId)
+        if (open?.preparing) open.preparing = 'stopped'
+        else open?.session.cancel()
     })
 
     ipcMain.handle('agent-home:close-session', (event, sessionId: unknown) => {
@@ -168,8 +198,15 @@ export function registerSessionHandlers(): void {
     })
 
     // 退出 App 时结束所有 agent 进程，不留在后台
-    app.on('will-quit', () => {
+    app.on('will-quit', (event) => {
         closeWhere(() => true, 'The app is quitting')
+        if (pendingWrites.size === 0) return
+        // 刚换的模型、权限可能还在写，写完再退出。最多等 2 秒，不能因为磁盘卡住就退不掉
+        event.preventDefault()
+        void Promise.race([Promise.allSettled(pendingWrites), new Promise((resolve) => setTimeout(resolve, 2_000))]).then(() => {
+            pendingWrites.clear()
+            app.quit()
+        })
     })
 }
 
@@ -197,8 +234,10 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionOpt
         starting.signal.throwIfAborted()
         const session = await AgentSession.start(options, send, starting.signal)
         const { permissionMode } = options
-        const recorder = options.resumeId === undefined ? undefined : sessionStore.recorder(info.projectId, id)
-        sessions.set(id, { ...info, session, options, permissionMode, recorder })
+        // 上次没存上的，等下次发消息时再试着保存
+        const saved = options.resumeId !== undefined && !unsaved.has(id)
+        const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
+        sessions.set(id, { ...info, session, options, permissionMode, send, recorder })
         return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice: session.notice }
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -208,28 +247,39 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionOpt
     }
 }
 
-/** 发消息之前保存会话：第一次发消息时新建，之后更新时间和设定。存不了也不影响聊天，只是关掉 App 后就没有了 */
-async function saveBeforePrompt(open: OpenSession, text: string): Promise<void> {
+/** 用函数来读：直接比较的话，TypeScript 会认为 await 前后的值没有变 */
+function isStopped(open: OpenSession): boolean {
+    return open.preparing === 'stopped'
+}
+
+/** 发消息之前先存下它：第一次发消息时新建会话，之后接着写，并更新时间和设定。存不了也不影响聊天，只是关掉 App 后就没有了 */
+async function saveMessage(open: OpenSession, text: string): Promise<void> {
     if (open.recorder) {
+        open.recorder.add({ type: 'user', text })
         saveSettings(open, Date.now())
         return
     }
     const { id, projectId, botId, session, options, permissionMode } = open
+    const stored: StoredSession = {
+        id,
+        botId,
+        title: text.trim().split('\n')[0] ?? '',
+        folders: session.folders,
+        permissionMode,
+        modelSettings: session.modelSettings,
+        updatedAt: Date.now(),
+        agentSessionId: session.id,
+        instructions: options.instructions,
+    }
     try {
-        await sessionStore.create(projectId, {
-            id,
-            botId,
-            title: text.trim().split('\n')[0] ?? '',
-            folders: options.folders,
-            permissionMode,
-            modelSettings: session.modelSettings,
-            updatedAt: Date.now(),
-            agentSessionId: session.id,
-            instructions: options.instructions,
-        })
+        await track(sessionStore.create(projectId, stored, { type: 'user', text }))
         open.recorder = sessionStore.recorder(projectId, id)
+        unsaved.delete(id)
+        // 保存期间可能刚好换了模型或权限
+        saveSettings(open)
     } catch (error) {
         console.error('[sessions] could not save the chat:', error)
+        unsaved.set(id, stored)
     }
 }
 
@@ -237,7 +287,15 @@ async function saveBeforePrompt(open: OpenSession, text: string): Promise<void> 
 function saveSettings({ recorder, projectId, id, permissionMode, session }: OpenSession, updatedAt?: number): void {
     if (!recorder) return
     const change = { permissionMode, modelSettings: session.modelSettings, ...(updatedAt === undefined ? {} : { updatedAt }) }
-    sessionStore.update(projectId, id, change).catch((error: unknown) => console.error('[sessions] could not save the settings:', error))
+    track(sessionStore.update(projectId, id, change)).catch((error: unknown) => console.error('[sessions] could not save the settings:', error))
+}
+
+/** 登记一个保存操作，退出 App 前会等它写完 */
+function track(write: Promise<void>): Promise<void> {
+    pendingWrites.add(write)
+    const done = (): void => void pendingWrites.delete(write)
+    write.then(done, done)
+    return write
 }
 
 /** 几个文件夹里第一个有问题的，返回可以直接显示的说明 */
@@ -279,24 +337,26 @@ function closeSession(sessionId: string): void {
     open.session.close()
 }
 
-/** 关闭符合条件的所有会话，包括正在启动的。reason 只用在正在启动的会话上，作为启动失败的原因 */
-function closeWhere(matches: (item: SessionInfo) => boolean, reason: string): void {
+/** 关闭符合条件的所有会话，包括正在启动的。reason 只用在正在启动的会话上，作为启动失败的原因；deleted 表示它们的记录也已经删掉 */
+function closeWhere(matches: (item: SessionInfo) => boolean, reason: string, deleted = false): void {
     for (const [starting, item] of startingSessions) {
         if (matches(item)) starting.abort(new Error(reason))
     }
     for (const [sessionId, item] of sessions) {
-        if (matches(item)) closeSession(sessionId)
+        if (!matches(item)) continue
+        item.deleted = deleted
+        closeSession(sessionId)
     }
 }
 
 /** 关闭一个项目的所有会话，删除项目时用 */
 export function closeProjectSessions(projectId: string): void {
-    closeWhere((item) => item.projectId === projectId, 'The project was deleted')
+    closeWhere((item) => item.projectId === projectId, 'The project was deleted', true)
 }
 
 /** 关闭和一个 bot 的所有会话，删除 bot 时用。General 的 id 在每个项目里都一样，所以还要看项目 */
 export function closeBotSessions(projectId: string, botId: string): void {
-    closeWhere((item) => item.projectId === projectId && item.botId === botId, 'The bot was deleted')
+    closeWhere((item) => item.projectId === projectId && item.botId === botId, 'The bot was deleted', true)
 }
 
 /** 告诉 agent 它是谁、做什么。没写职责时不说，就是 agent 本来的样子 */

@@ -37,5 +37,7 @@ export function registerBotHandlers(closeBotSessions: (projectId: string, botId:
         await sessionStore.deleteByBot(projectId, botId)
         await botStore.delete(projectId, botId)
         closeBotSessions(projectId, botId)
+        // 删除期间可能刚好有一个会话发出第一条消息、存了下来，关掉以后再清一遍
+        await sessionStore.deleteByBot(projectId, botId)
     })
 }

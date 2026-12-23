@@ -1,6 +1,6 @@
 import type { Bot, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { listBots } from './bridge'
+import { listBots, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
@@ -19,8 +19,8 @@ import { readLastPlace, saveLastPlace } from './lastPlace'
 export function App() {
     /** null 表示还没有读完，这时什么都不显示，免得先闪一下"还没有项目" */
     const [projects, setProjects] = useState<Project[] | null>(null)
-    /** 没读出来的是什么，中间显示说明和重试按钮 */
-    const [loadFailed, setLoadFailed] = useState<'projects' | 'project' | null>(null)
+    /** 没读出来的是什么，中间显示说明和重试按钮。botId 是原本要去的 bot，重试成功后还去那里 */
+    const [loadFailed, setLoadFailed] = useState<{ kind: 'projects' } | { kind: 'project'; botId?: string } | null>(null)
     const [projectId, setProjectId] = useState<string | null>(null)
     /** 当前项目的 bot，自带的 General 在最前 */
     const [bots, setBots] = useState<Bot[]>([])
@@ -62,7 +62,7 @@ export function App() {
             if (next) void openProject(next, last?.botId)
         } catch (error) {
             console.error('[projects] loading failed:', error)
-            if (isCurrent()) setLoadFailed('projects')
+            if (isCurrent()) setLoadFailed({ kind: 'projects' })
         }
     }
 
@@ -83,8 +83,9 @@ export function App() {
         const opening = openingRef.current
         setLoadFailed(null)
         try {
-            const [loaded] = await Promise.all([listBots(next.id), chat.loadSaved(next.id)])
+            const [loaded, saved] = await Promise.all([listBots(next.id), listSessions(next.id)])
             if (openingRef.current !== opening) return
+            chat.addSaved(next.id, saved)
             setBots(loaded)
             const nextBot = loaded.find((item) => item.id === nextBotId) ?? loaded[0]
             if (nextBot) showBot(next, nextBot.id)
@@ -95,7 +96,9 @@ export function App() {
             chat.remove((item) => item.draft)
             setBots([])
             setProjectId(next.id)
-            setLoadFailed('project')
+            // 不再看着上一个项目的会话，它的 agent 才能关掉
+            setOpenSessionId(null)
+            setLoadFailed({ kind: 'project', botId: nextBotId })
         }
     }
 
@@ -156,10 +159,11 @@ export function App() {
         if (deleted.id === openSessionId) showBot(owner, deleted.botId)
     }
 
-    /** 会话接不上了，换一个新的：回到 bot 的页面，刚才没发出去的话放进输入框 */
+    /** 会话接不上了，换一个新的：回到 bot 的页面，没发出去的话放进输入框，包括发出后又接着写的 */
     function startOver(owner: Project, from: SessionView) {
         const key = `bot:${from.projectId}:${from.botId}`
-        const texts = [unsentRef.current.get(key), chat.takeUnsent(from.id)]
+        const texts = [unsentRef.current.get(key), chat.takeUnsent(from.id), unsentRef.current.get(textKey(from))]
+        unsentRef.current.delete(textKey(from))
         unsentRef.current.set(key, texts.filter(Boolean).join('\n'))
         showBot(owner, from.botId)
     }
@@ -236,13 +240,13 @@ export function App() {
             ) : (
                 <main className="flex min-w-0 flex-1 flex-col">
                     <div className="h-13 shrink-0 [-webkit-app-region:drag]" />
-                    {loadFailed === 'projects' && (
+                    {loadFailed?.kind === 'projects' && (
                         <EmptyState title="Your projects could not be loaded" action="Try again" onAction={() => void loadProjects()}>
                             They are still on this computer. Check that you can open the .agent-home folder in your home folder.
                         </EmptyState>
                     )}
-                    {loadFailed === 'project' && project && (
-                        <EmptyState title="This project could not be loaded" action="Try again" onAction={() => void openProject(project)}>
+                    {loadFailed?.kind === 'project' && project && (
+                        <EmptyState title="This project could not be loaded" action="Try again" onAction={() => void openProject(project, loadFailed.botId)}>
                             They are still on this computer. Check that you can open the .agent-home folder in your home folder.
                         </EmptyState>
                     )}

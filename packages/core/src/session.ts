@@ -39,10 +39,10 @@ export type SessionOptions = {
     resumeId?: string
 }
 
-/** 要恢复的会话在 agent 那边已经没有了，重试也没有用 */
+/** 要恢复的会话 agent 打不开了：它自己的记录被删掉或者归档了，重试也没有用 */
 export class SessionGoneError extends Error {
     constructor() {
-        super('Codex no longer has its own record of this chat. You can still read it here.')
+        super('Codex can no longer open this chat. It may have been archived or deleted in Codex. You can still read it here.')
     }
 }
 
@@ -113,8 +113,8 @@ export class AgentSession {
     private readonly connection: ClientConnection
     /** ACP 的会话 id，由 agent 生成。以后恢复会话时要用它 */
     readonly id: string
-    /** agent 能用的文件夹，第一个是主文件夹。用来缩短步骤里的完整路径 */
-    private readonly folders: string[]
+    /** agent 实际使用的文件夹，都是真实路径，第一个是主文件夹。保存会话时要存它：用户选的可能是符号链接，以后会指向别处 */
+    readonly folders: string[]
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
@@ -197,7 +197,10 @@ export class AgentSession {
         let instance: AgentSession | undefined
         const app = client({ name: 'agent-home' })
             .onRequest(methods.client.session.requestPermission, ({ params }) => (instance ? instance.askPermission(params) : CANCELLED))
-            .onNotification(methods.client.session.update, ({ params }) => instance?.handleUpdate(params.update))
+            .onNotification(methods.client.session.update, ({ params }) => {
+                // agent 派出的子任务有自己的会话 id，用的是同一个连接，它们的内容不属于这个会话
+                if (params.sessionId === instance?.id) instance.handleUpdate(params.update)
+            })
 
         // 用 connect 而不是 M0 的 connectWith：connectWith 的回调一结束连接就关了，
         // 而会话要一直开着，等用户发下一条消息。connect 返回的连接会保持到 close() 为止。
@@ -271,6 +274,11 @@ export class AgentSession {
         }
     }
 
+    /** 是否有一轮正在进行，这时不能发消息 */
+    get busy(): boolean {
+        return this.running
+    }
+
     /**
      * 发出一条消息，并把这一轮的事件陆续交给 onEvent，直到这一轮结束才返回。
      * 不管怎么结束（正常、取消、出错），最后都会发出一个 turn_end，界面靠它恢复输入框。
@@ -312,17 +320,19 @@ export class AgentSession {
      * 回答一个权限请求。由界面上用户点选项后调用（经过主进程转过来）。
      * requestId 来自 permission_request 事件，optionId 是其中某个选项的 id。
      * 找不到这个请求时直接忽略：用户连点两下，或者这一轮刚好已经取消，都会出现这种情况。
+     * 返回这个回答有没有被接受。
      */
-    respondPermission(requestId: string, optionId: string): void {
+    respondPermission(requestId: string, optionId: string): boolean {
         const request = this.pendingPermissions.get(requestId)
-        if (!request) return
+        if (!request) return false
         if (!request.optionIds.includes(optionId)) {
             // agent 没给过这个选项，转给它结果不可预测；不回答，请求继续等着
             console.warn(`[agent-session] permission request ${requestId} has no option ${optionId}, ignored`)
-            return
+            return false
         }
         this.pendingPermissions.delete(requestId)
         request.resolve({ outcome: { outcome: 'selected', optionId } })
+        return true
     }
 
     /**

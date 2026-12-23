@@ -1,7 +1,8 @@
 import { appendFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isPermissionMode } from './permission.ts'
+import type { ModelSettings } from './model.ts'
 import type { ProjectStore } from './projectStore.ts'
 import type { HistoryEntry, SavedSession } from './savedSession.ts'
 import { ID_PATTERN, isNotFound, writeJson } from './storage.ts'
@@ -40,7 +41,8 @@ export class SessionStore {
         if (!folder) return undefined
         try {
             const data: unknown = JSON.parse(await readFile(path.join(folder, 'meta.json'), 'utf8'))
-            if (isStoredSession(data) && data.id === id) return data
+            // 模型设定坏了不影响看记录，去掉它，恢复时用默认的
+            if (isStoredSession(data) && data.id === id) return { ...data, modelSettings: isModelSettings(data.modelSettings) ? data.modelSettings : undefined }
             console.warn(`[session-store] meta.json of ${id} has unexpected content, skipped`)
         } catch (error) {
             // 不存在是正常的：会话刚被删掉
@@ -49,11 +51,16 @@ export class SessionStore {
         return undefined
     }
 
-    /** 保存一个新的会话，之后用 recorder 往里写聊天记录。项目不存在时抛出错误 */
-    async create(projectId: string, session: StoredSession): Promise<void> {
-        const done = await this.projects.withProject(projectId, async (projectFolder) => {
-            const folder = path.join(projectFolder, 'sessions', session.id)
+    /**
+     * 保存一个新的会话和它的第一条记录，之后用 recorder 接着写。项目不存在时抛出错误。
+     * 先写记录再写 meta.json：列出会话时只看 meta.json，这样中途失败的话，不会留下一个打不开的会话。
+     */
+    async create(projectId: string, session: StoredSession, first: HistoryEntry): Promise<void> {
+        const folder = this.folder(projectId, session.id)
+        if (!folder) throw new Error(`Invalid session: ${session.id}`)
+        const done = await this.projects.withProject(projectId, async () => {
             await mkdir(folder, { recursive: true, mode: 0o700 })
+            await writeFile(path.join(folder, 'events.jsonl'), JSON.stringify(first), { mode: 0o600 })
             await writeJson(path.join(folder, 'meta.json'), session)
             return true
         })
@@ -171,7 +178,7 @@ export class SessionRecorder {
     private write(entry: HistoryEntry): void {
         try {
             // 换行放在前面：上次如果只写了半行，新的一条也能从新的一行开始
-            appendFileSync(this.file, `\n${JSON.stringify(entry)}`)
+            appendFileSync(this.file, `\n${JSON.stringify(entry)}`, { mode: 0o600 })
         } catch (error) {
             // 会话刚被删掉时文件夹已经不在了，是正常的
             if (!isNotFound(error)) console.error('[session-store] could not save a chat entry:', error)
@@ -179,45 +186,74 @@ export class SessionRecorder {
     }
 }
 
-/** 文件可能被手动改过，或者来自更新的版本，字段不对的不要，否则界面会出错 */
+/** 文件可能被手动改过，或者来自更新的版本。每一项都要检查，漏掉一处就可能让整个界面出错 */
 function parseEntry(line: string): HistoryEntry | undefined {
     if (!line) return undefined
-    let data: Record<string, unknown>
     try {
-        data = JSON.parse(line) as Record<string, unknown>
+        const data: unknown = JSON.parse(line)
+        return isHistoryEntry(data) ? data : undefined
     } catch {
         return undefined
     }
-    if (typeof data !== 'object' || data === null) return undefined
-    const text = (...keys: string[]): boolean => keys.every((key) => typeof data[key] === 'string')
-    const valid =
-        (data.type === 'user' && text('text')) ||
-        ((data.type === 'message_delta' || data.type === 'thought_delta') && text('text')) ||
-        (data.type === 'tool_call' && text('toolCallId', 'title', 'status')) ||
-        (data.type === 'tool_call_update' && text('toolCallId')) ||
-        (data.type === 'permission_request' && text('requestId', 'title') && Array.isArray(data.options)) ||
-        (data.type === 'permission_answer' && text('requestId', 'optionId')) ||
-        (data.type === 'turn_end' && text('reason'))
-    return valid ? (data as HistoryEntry) : undefined
 }
 
+type Fields = Record<string, unknown>
+
+function isObject(value: unknown): value is Fields {
+    return typeof value === 'object' && value !== null
+}
+
+const isText = (value: unknown): boolean => typeof value === 'string'
+const isOptionalText = (value: unknown): boolean => value === undefined || isText(value)
+const isOneOf = (value: unknown, ...allowed: (string | undefined)[]): boolean => allowed.some((item) => item === value)
+
+function isHistoryEntry(data: unknown): data is HistoryEntry {
+    if (!isObject(data)) return false
+    switch (data.type) {
+        case 'user':
+            return isText(data.text)
+        case 'message_delta':
+        case 'thought_delta':
+            return isText(data.text) && isOptionalText(data.messageId)
+        case 'tool_call':
+            return isText(data.toolCallId) && isText(data.title) && isToolKind(data.kind) && isToolStatus(data.status)
+        case 'tool_call_update':
+            return isText(data.toolCallId) && isOptionalText(data.title) && isToolKind(data.kind) && (data.status === undefined || isToolStatus(data.status))
+        case 'permission_request':
+            return isText(data.requestId) && isText(data.title) && Array.isArray(data.options) && data.options.every(isPermissionOption)
+        case 'permission_answer':
+            return isText(data.requestId) && isText(data.optionId)
+        case 'turn_end':
+            return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
+        default:
+            return false
+    }
+}
+
+const isToolKind = (value: unknown): boolean => isOneOf(value, undefined, 'read', 'edit', 'run')
+const isToolStatus = (value: unknown): boolean => isOneOf(value, 'pending', 'in_progress', 'completed', 'failed')
+
+function isPermissionOption(value: unknown): boolean {
+    return isObject(value) && isText(value.id) && isText(value.label) && isOneOf(value.kind, 'allow_once', 'allow_always', 'reject_once', 'reject_always')
+}
+
+/** 不检查 modelSettings，由调用方单独处理 */
 function isStoredSession(data: unknown): data is StoredSession {
-    if (typeof data !== 'object' || data === null) return false
-    const { id, botId, title, folders, permissionMode, modelSettings, updatedAt, agentSessionId, instructions } = data as Record<string, unknown>
+    if (!isObject(data)) return false
+    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions } = data
     return (
-        [id, botId, title, agentSessionId].every((value) => typeof value === 'string') &&
+        [id, botId, title, agentSessionId].every(isText) &&
         typeof updatedAt === 'number' &&
-        (instructions === undefined || typeof instructions === 'string') &&
+        isOptionalText(instructions) &&
         isPermissionMode(permissionMode) &&
         Array.isArray(folders) &&
         folders.length > 0 &&
-        folders.every((folder) => typeof folder === 'string' && path.isAbsolute(folder)) &&
-        (modelSettings === undefined || isModelSettings(modelSettings))
+        folders.every((folder) => typeof folder === 'string' && path.isAbsolute(folder))
     )
 }
 
-function isModelSettings(data: unknown): boolean {
-    if (typeof data !== 'object' || data === null) return false
-    const { models, modelId, efforts } = data as Record<string, unknown>
-    return Array.isArray(models) && typeof modelId === 'string' && Array.isArray(efforts)
+function isModelSettings(data: unknown): data is ModelSettings {
+    if (!isObject(data) || !isText(data.modelId) || !isOptionalText(data.effortId)) return false
+    const isChoices = (value: unknown): value is Fields[] => Array.isArray(value) && value.every((item) => isObject(item) && isText(item.id) && isText(item.label) && isOptionalText(item.description))
+    return isChoices(data.efforts) && isChoices(data.models) && data.models.every((model) => model.efforts === undefined || isChoices(model.efforts))
 }

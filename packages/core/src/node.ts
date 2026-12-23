@@ -8,6 +8,6 @@
 export { AgentSession, SessionGoneError, type AgentEventListener, type SessionOptions } from './session.ts'
 export { describeCodex } from './codex.ts'
 export { ProjectStore } from './projectStore.ts'
-export { SessionStore, type SessionRecorder } from './sessionStore.ts'
+export { SessionStore, type SessionRecorder, type StoredSession } from './sessionStore.ts'
 export { BotStore, isBotDraft } from './botStore.ts'
 export { isPermissionMode } from './permission.ts'

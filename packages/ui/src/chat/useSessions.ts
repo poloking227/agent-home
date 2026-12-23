@@ -1,6 +1,6 @@
-import type { AgentModel, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project } from '@agent-home/core'
+import type { AgentModel, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { createSession, listSessions, readSession, resumeSession } from '../bridge'
+import { createSession, readSession, resumeSession } from '../bridge'
 import {
     addUserMessage,
     applyEvent,
@@ -12,6 +12,7 @@ import {
     failSwitch,
     finishStarting,
     hasUnsentMessage,
+    markSent,
     restoreHistory,
     retryStarting,
     savedSessionView,
@@ -65,9 +66,8 @@ export function useSessions(viewedId: string | null) {
         }
     }, [sessions, viewedId])
 
-    /** 读出项目里保存过的会话，放进列表。已经在列表里的不动：它可能正在运行 */
-    async function loadSaved(projectId: string) {
-        const saved = await listSessions(projectId)
+    /** 把项目里保存过的会话放进列表。已经在列表里的不动：它可能正在运行 */
+    function addSaved(projectId: string, saved: SavedSession[]) {
         update((prev) => [...prev, ...saved.filter(({ id }) => !prev.some((session) => session.sessionId === id)).map((item) => savedSessionView(projectId, item))])
     }
 
@@ -89,9 +89,9 @@ export function useSessions(viewedId: string | null) {
         return latest.current.find((session) => session.id === id)
     }
 
-    /** 启动 agent，把结果记到会话上：保存过的恢复，其他的新建。会话在等待期间可能已经被丢弃 */
-    async function launch({ id, sessionId, projectId, botId, permissionMode = 'ask', modelSettings }: SessionView) {
-        const started = sessionId
+    /** 启动 agent，把结果记到会话上：发过消息的恢复，其他的新建。会话在等待期间可能已经被丢弃 */
+    async function launch({ id, sessionId, sent, projectId, botId, permissionMode = 'ask', modelSettings }: SessionView) {
+        const started = sent && sessionId
             ? resumeSession(projectId, sessionId, { permissionMode, modelId: modelSettings?.modelId, effortId: modelSettings?.effortId })
             : createSession(projectId, botId)
         // 正常的失败会返回 ok: false；catch 防的是调用本身出错，不处理的话会一直停在"启动中"
@@ -115,6 +115,7 @@ export function useSessions(viewedId: string | null) {
     function deliver(sessionId: string, session: SessionView) {
         const last = session.items.at(-1)
         if (last?.kind !== 'user') return
+        update((prev) => markSent(prev, session.id))
         window.agentHome?.sendPrompt(sessionId, last.text).catch((error: unknown) => {
             // 消息没发出去，主进程就不会发 turn_end，要自己补一个，否则界面会一直显示 is working
             console.error('[sessions] sendPrompt failed:', error)
@@ -166,7 +167,7 @@ export function useSessions(viewedId: string | null) {
         // 连点两下只算一次，否则会启动两个 agent，其中一个没人管
         const session = find(id)
         if (session?.status !== 'failed') return
-        update((prev) => retryStarting(prev, id, session.sessionId ? undefined : project.folders))
+        update((prev) => retryStarting(prev, id, session.sent ? undefined : project.folders))
         void launch(session)
     }
 
@@ -187,10 +188,10 @@ export function useSessions(viewedId: string | null) {
 
     /**
      * 切换权限模式。等主进程确认切换成功才更新界面，失败时按钮仍显示原来的模式，并提示用户没有换成。
-     * agent 没有启动时只记在界面上，恢复时会带过去。
+     * agent 没有启动（包括启动失败）时只记在界面上，恢复时会带过去。
      */
     async function changeMode({ id, sessionId, status }: SessionView, mode: PermissionMode) {
-        if (status === 'idle') return update((prev) => changePermissionMode(prev, id, mode))
+        if (status === 'idle' || status === 'failed') return update((prev) => changePermissionMode(prev, id, mode))
         try {
             // 正在启动时用的是切换之前的设定，这时换不了
             if (status !== 'ready' || !sessionId) throw new Error('The agent is not ready')
@@ -218,7 +219,7 @@ export function useSessions(viewedId: string | null) {
 
     /** 模型和推理强度的切换共用。expected 是 agent 没有启动时，直接记在界面上的设置 */
     async function switchModel({ id, sessionId, status }: SessionView, expected: ModelSettings | undefined, change: (sessionId: string) => Promise<ModelSettings> | undefined) {
-        if (status === 'idle') {
+        if (status === 'idle' || status === 'failed') {
             if (expected) update((prev) => changeModelSettings(prev, id, expected))
             return
         }
@@ -234,5 +235,5 @@ export function useSessions(viewedId: string | null) {
         }
     }
 
-    return { sessions, models, loadSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, changeMode, changeModel, changeEffort }
+    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, changeMode, changeModel, changeEffort }
 }

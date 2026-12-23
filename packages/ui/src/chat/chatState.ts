@@ -44,6 +44,11 @@ export type SessionView = {
     gone?: true
     /** 是不是草稿：还没发过消息，不出现在侧栏里，也不保存 */
     draft: boolean
+    /**
+     * 是否有消息真的交给过 agent。没有的话，主进程没有保存它，agent 那边也没有内容，关掉以后要新建，不能恢复。
+     * 和 draft 不一样：启动时就点了停止的，消息没有交出去，但会话已经不是草稿了
+     */
+    sent: boolean
     /** 保存过的会话，聊天记录要打开时才读。读完以后没有这一项，这之前 items 是空的 */
     history?: 'unloaded' | 'loading' | 'failed'
     /** 最近一次发消息的时间，毫秒。侧栏按它排序，新的在前 */
@@ -166,13 +171,13 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
 
 /** 新建一个还在启动的会话，等主进程返回结果后再用 finishStarting 更新 */
 export function startingSession(project: Project, botId: string): SessionView {
-    return { id: makeId('session'), status: 'starting', draft: true, updatedAt: Date.now(), title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
+    return { id: makeId('session'), status: 'starting', draft: true, sent: false, updatedAt: Date.now(), title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
 }
 
 /** 把保存过的会话变成界面用的格式。聊天记录还没读，agent 也没有启动 */
 export function savedSessionView(projectId: string, saved: SavedSession): SessionView {
     const { id, botId, title, folders, permissionMode, modelSettings, updatedAt } = saved
-    return { id, sessionId: id, status: 'idle', draft: false, history: 'unloaded', updatedAt, title, agentName: 'Codex', projectId, botId, folders, permissionMode, modelSettings, running: false, items: [] }
+    return { id, sessionId: id, status: 'idle', draft: false, sent: true, history: 'unloaded', updatedAt, title, agentName: 'Codex', projectId, botId, folders, permissionMode, modelSettings, running: false, items: [] }
 }
 
 /** 读聊天记录的进展。id 是界面自己的 id */
@@ -201,6 +206,11 @@ function replay(session: SessionView, entry: HistoryEntry): SessionView {
 /** agent 启动或关闭了，只改 status。id 是界面自己的 id */
 export function setStatus(sessions: SessionView[], id: string, status: 'idle' | 'starting'): SessionView[] {
     return sessions.map((session) => (session.id === id ? { ...session, status, error: undefined, gone: undefined } : session))
+}
+
+/** 消息已经交给 agent，以后可以恢复。id 是界面自己的 id */
+export function markSent(sessions: SessionView[], id: string): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, sent: true } : session))
 }
 
 /** 去掉最后那条没交给 agent 的消息：接不上的会话要改到新会话里发时用 */

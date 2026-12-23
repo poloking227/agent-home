@@ -101,7 +101,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                 ) : session.history === 'failed' ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="This chat could not be loaded" action="Try again" onAction={onReload}>
-                            It is still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            Its file may be missing or damaged. Check that you can open the .agent-home folder in your home folder.
                         </EmptyState>
                     </div>
                 ) : (
