@@ -16,7 +16,7 @@ import {
     type SessionUpdate,
     type SystemPrompt,
 } from '@agentclientprotocol/sdk'
-import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
+import { CODEX_MODE_IDS, codexAcpEntry, findCodex, globalAgentsMdNote } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
@@ -169,10 +169,13 @@ export class AgentSession {
         const [cwd, ...additionalDirectories] = realFolders
         if (cwd === undefined) throw new Error('No folder to work in')
 
-        const { command, searchPath } = await findCodex()
+        const [{ command, searchPath }, agentsMdNote] = await Promise.all([findCodex(), globalAgentsMdNote(cwd)])
         if (!command) {
             throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
         }
+        // 没有职责的 bot（比如 General）也要忽略全局的 AGENTS.md，所以两段各自可以没有
+        const startInstructions = [instructions, agentsMdNote].filter(Boolean).join('\n\n')
+
         // 查找 codex 要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
         signal?.throwIfAborted()
 
@@ -218,10 +221,10 @@ export class AgentSession {
                 throw new Error('This agent can only work in one folder')
             }
             // 同样宁可报错：忽略职责的话，bot 会做它不该做的事，用户却看不出来
-            if (instructions && !agentCapabilities?.sessionCapabilities?.systemPrompt) {
+            if (startInstructions && !agentCapabilities?.sessionCapabilities?.systemPrompt) {
                 throw new Error('This agent does not support instructions')
             }
-            const systemPrompt: SystemPrompt | undefined = instructions ? { mode: 'append', content: [{ type: 'text', text: instructions }] } : undefined
+            const systemPrompt: SystemPrompt | undefined = startInstructions ? { mode: 'append', content: [{ type: 'text', text: startInstructions }] } : undefined
             const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers: [], systemPrompt }
             let id = resumeId
             let configOptions: SessionConfigOption[] | null | undefined
