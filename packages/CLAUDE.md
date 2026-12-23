@@ -37,7 +37,7 @@ desktop ──▶ core
 
 `window.agentHome` 是 core、desktop、ui 三方共享的约定，要一起改，并放在**同一个提交**里：
 
-1. 在 core 里实现功能，并在 core 中定义或更新 `window.agentHome` 的 TS 接口类型（计划中，目前还没有这个类型）。
+1. 在 core 里实现功能，并更新 `window.agentHome` 的类型 `AgentHomeApi`，在 [core/src/api.ts](core/src/api.ts)。
 2. 在 [desktop/src/main](desktop/src/main) 里用 `ipcMain.handle` 注册，调用 core。
 3. 在 [desktop/src/preload/index.ts](desktop/src/preload/index.ts) 里用 `ipcRenderer.invoke` 暴露对应方法。
 4. 在 ui 里调用。
@@ -66,6 +66,7 @@ pnpm --filter @agent-home/desktop add -D <包名>
 - 开启了 `strict` 和 `noUncheckedIndexedAccess`：数组下标和 Record 取值的类型都可能是 `undefined`，要显式处理。
 - 开启了 `verbatimModuleSyntax`：只用作类型的导入必须写成 `import type`。
 - 开启了 `noUnusedLocals` / `noUnusedParameters`：不留未使用的变量和参数。
+- 注释用 `/** */`，写代码本身看不出来的信息：谁产生、谁使用、容易用错的地方。
 - 代码注释用中文（配置文件里的也是），其余一律用英文：界面文案、日志、报错、脚本输出。注释里提到界面上的字时，写它实际显示的英文。
 - core 和 ui 直接以源码（`src/index.ts`）被引用，不单独编译，所以不需要写 build 脚本。
 
@@ -113,9 +114,9 @@ pnpm build
 pnpm dev
 ```
 
-用真实的 Codex 测试会消耗用户的用量，所以：
+用真实的 agent 测试会消耗使用者自己的用量，所以：
 
-- 模型固定用 `gpt-6.2-sol`，推理强度用 `low`。在测试里指定，不要改用户的 `~/.codex/config.toml`：写一个包装脚本执行 `codex -c model=gpt-6.2-sol -c model_reasoning_effort=low "$@"`，用环境变量 `CODEX_PATH` 指向它。
+- 测试要换模型或推理强度时，不要改用户的 `~/.codex/config.toml`：写一个包装脚本执行 `codex -c model=<模型> -c model_reasoning_effort=<强度> "$@"`，用环境变量 `CODEX_PATH` 指向它。
 - 界面状态、出错处理这类不依赖模型的，用模拟数据测；真实的只跑必要的一次。
 - 用 `AGENT_HOME_DIR` 指向临时目录，不要动用户的 `~/.agent-home`。
 
