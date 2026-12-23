@@ -16,6 +16,6 @@ export type { AgentInfo } from './agent'
 
 export type { HistoryEntry, SavedSession, SessionChoice } from './savedSession'
 
-export type { Bot, BotDraft, SaveBotResult } from './bot'
+export type { Bot, BotDraft, BotIcon, SaveBotResult } from './bot'
 
 export type { AgentHomeApi, CreateSessionResult } from './api'

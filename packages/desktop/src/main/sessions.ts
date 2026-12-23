@@ -360,7 +360,7 @@ export function closeBotSessions(projectId: string, botId: string): void {
 }
 
 /** 告诉 agent 它是谁、做什么。没写职责时不说，就是 agent 本来的样子 */
-function toInstructions(bot: Bot): string | undefined {
+function toInstructions(bot: Pick<Bot, 'name' | 'instructions'>): string | undefined {
     if (!bot.instructions) return undefined
     return `The user set you up as a bot named "${bot.name}" with this role:\n\n${bot.instructions}`
 }

@@ -89,7 +89,7 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession,
                     }}
                     className="flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 text-left"
                 >
-                    <BotAvatar bot={bot} />
+                    <BotAvatar icon={bot.icon} />
                     <span className="min-w-0 flex-1 truncate">{bot.name}</span>
                     {urgent && <SessionStatus session={urgent} />}
                 </button>

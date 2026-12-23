@@ -160,7 +160,20 @@ table { border-collapse: collapse; }
 .side-plan button:hover { background: var(--color-hover); }
 
 .avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; background: var(--color-selected); color: var(--color-ink-2); font-size: 11px; font-weight: 500; }
-.avatar.large { width: 44px; height: 44px; border-radius: 12px; font-size: 20px; line-height: 28px; font-weight: 400; }
+
+/* ---------- bot 的图标，以及窗口里换图标的按钮和菜单 ---------- */
+.app svg.character { width: 20px; height: 20px; flex: none; }
+.app svg.character.large { width: 56px; height: 56px; }
+.app svg.character.medium { width: 28px; height: 28px; }
+.name-row { display: flex; gap: 8px; margin-top: 6px; }
+.name-row .input { margin-top: 0; }
+.icon-pick { position: relative; flex: none; }
+.icon-pick > button { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid var(--color-line); border-radius: 8px; transition: background-color .15s; }
+.icon-pick > button:is(:hover, .is-hover, [aria-expanded=true]) { background: var(--color-hover); }
+.menu.icons { top: 100%; display: grid; grid-template-columns: repeat(6, 40px); gap: 2px; margin-top: 4px; }
+.menu.icons button { display: flex; align-items: center; justify-content: center; height: 40px; border-radius: 8px; }
+.menu.icons button:is(:hover, .is-hover) { background: var(--color-hover); }
+.menu.icons button[aria-checked=true] { background: var(--color-selected); }
 
 /* ---------- 菜单 ---------- */
 .menu { position: absolute; z-index: 10; left: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-page); box-shadow: 0 8px 24px #00000018; text-align: left; font-weight: 400; animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); }
@@ -342,6 +355,7 @@ body { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 1
 .doc-spec > figcaption { margin-top: 8px; font: 400 12px/18px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--color-ink-3); }
 .doc-spec .menu { position: static; margin: 0; }
 .doc-spec .menu.model { max-height: none; }
+.doc-spec .menu.icons { width: max-content; }
 .doc-spec .dialog { width: 100%; max-height: none; margin: 0; }
 .doc-spec .composer { padding: 0; }
 .doc-side { padding: 0 12px; border-radius: 8px; background: var(--color-sidebar); }
@@ -405,6 +419,37 @@ const icon = (name, cls = '') => `<svg viewBox="0 0 16 16" class="${cls}" fill="
 /** Codex 的 logo，和 packages/ui/src/assets/agents/codex.svg 相同。来源和许可见那个文件夹里的说明 */
 const CODEX_LOGO = `<img class="logo" alt="" src="data:image/svg+xml,${encodeURIComponent(`<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Codex</title><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg>`)}">`
 
+/**
+ * bot 的图标，和 components/botIcons.tsx 一致：每个是一个小机器人，头的形状各不相同，画在 24×24 里。
+ * 深浅两种模式用同样的颜色：颜色偏灰，而且只属于这个机器人，不表示状态。脸是白色的，在两种模式下都看得清。
+ */
+const eye = (x, y, r = 1.7) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`
+const tallEye = (x, y) => `<rect x="${x - 1.2}" y="${y - 2.2}" width="2.4" height="4.4" rx="1.2" fill="#fff"/>`
+const stroke = (d, width = 1.5) => `<path d="${d}" fill="none" stroke="#fff" stroke-width="${width}" stroke-linecap="round"/>`
+const antenna = (x) => `<path d="M${x} 8V3.6" stroke="currentColor" stroke-width="1.6"/><circle cx="${x}" cy="2.9" r="1.9"/>`
+const CHARACTERS = {
+    classic: { label: 'Classic', color: '#7b6fd0', art: `${antenna(12)}<rect x="3" y="6" width="18" height="15" rx="5"/>${eye(8.6, 12.6)}${eye(15.4, 12.6)}${stroke('M9.4 16.6q2.6 1.8 5.2 0')}` },
+    browser: { label: 'Browser', color: '#4f78b8', art: `<rect x="2.5" y="4" width="19" height="17" rx="4"/><path d="M2.5 8.2h19v1.2h-19z" fill="#fff"/>${eye(5.8, 6.2, 0.8)}${eye(8.4, 6.2, 0.8)}${tallEye(8.8, 14.2)}${tallEye(15.2, 14.2)}` },
+    server: { label: 'Server', color: '#4a8d9e', art: `<rect x="3" y="3" width="18" height="9.8" rx="3"/><rect x="3" y="14" width="18" height="7.4" rx="3"/>${eye(8.6, 7.9)}${eye(15.4, 7.9)}${stroke('M7 17.7h6')}${eye(17, 17.7, 1)}` },
+    glasses: { label: 'Glasses', color: '#8f7c37', art: `<circle cx="12" cy="12.4" r="9.6"/>${eye(8, 12, 3.7)}${eye(16, 12, 3.7)}<circle cx="8.6" cy="12.4" r="1.5"/><circle cx="15.4" cy="12.4" r="1.5"/>` },
+    lens: { label: 'Lens', color: '#a35f93', art: `<rect x="1" y="10" width="3" height="6" rx="1.5"/><rect x="20" y="10" width="3" height="6" rx="1.5"/><rect x="3.6" y="4.5" width="16.8" height="17" rx="5"/>${eye(12, 12.8, 5)}<circle cx="12" cy="12.8" r="2.3"/>` },
+    rocket: { label: 'Rocket', color: '#c2608f', art: `<path d="M12 1.6c4.6 3 6.6 7.2 6.6 11.6v.8l3.4 4.2v3.2H2v-3.2L5.4 14v-.8C5.4 8.8 7.4 4.6 12 1.6Z"/>${eye(9.2, 12)}${eye(14.8, 12)}${stroke('M10 16.6h4')}` },
+    page: { label: 'Page', color: '#a8705a', art: `<path d="M7 2.5h7.5L20 8v10.5a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-13a3 3 0 0 1 3-3Z"/><path d="M14.5 2.5V6A2 2 0 0 0 16.5 8H20Z" fill="#fff" opacity=".55"/>${eye(8.8, 11.8)}${eye(15.2, 11.8)}${stroke('M8.5 16.8h7')}` },
+    chart: { label: 'Chart', color: '#3f8c86', art: `<path d="M12 3a9 9 0 0 1 9 9v6.4a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V12a9 9 0 0 1 9-9Z"/>${eye(8.6, 10.6)}${eye(15.4, 10.6)}${stroke('M8 18v-1.6M12 18v-3.4M16 18v-2.4', 1.9)}` },
+    drop: { label: 'Drop', color: '#9463b8', art: `<path d="M12 1.8c3.8 4 7.8 7.2 7.8 11.8a7.8 7.8 0 0 1-15.6 0c0-4.6 4-7.8 7.8-11.8Z"/>${eye(9.2, 13)}${stroke('M13.6 13.2q1.3-1.4 2.6 0')}${stroke('M10 17q2 1.3 4 0')}` },
+    shield: { label: 'Shield', color: '#66758a', art: `<path d="M12 1.8 20.5 5v7c0 4.8-3.5 8-8.5 10-5-2-8.5-5.2-8.5-10V5Z"/>${stroke('M7.2 9.8l3 1.4M16.8 9.8l-3 1.4', 1.9)}${stroke('M10 16h4')}` },
+    antenna: { label: 'Antennas', color: '#7a8240', art: `${antenna(7)}${antenna(17)}<rect x="2.5" y="7" width="19" height="14.4" rx="5"/><rect x="5.5" y="10.4" width="13" height="5.4" rx="2.7" fill="#fff"/><circle cx="9.2" cy="13.1" r="1.4"/><circle cx="14.8" cy="13.1" r="1.4"/>` },
+    fox: { label: 'Fox', color: '#9a6a8f', art: `<path d="M3.5 3.5 9 6.2h6l5.5-2.7v10.3a7.8 7.8 0 0 1-7.8 7.8h-1.4a7.8 7.8 0 0 1-7.8-7.8Z"/>${tallEye(8.6, 12.6)}${tallEye(15.4, 12.6)}${stroke('M11 17h2')}` },
+    bubble: { label: 'Bubble', color: '#b06a6a', art: `<path d="M6 3h12a3.5 3.5 0 0 1 3.5 3.5V15a3.5 3.5 0 0 1-3.5 3.5h-6.2L7.5 22v-3.5H6A3.5 3.5 0 0 1 2.5 15V6.5A3.5 3.5 0 0 1 6 3Z"/>${eye(8.4, 9.4)}${eye(15.6, 9.4)}${stroke('M8.8 13.4q3.2 2.4 6.4 0')}` },
+}
+/** 可以选的。classic 只给 General 用 */
+const CHOICES = Object.keys(CHARACTERS).filter((id) => id !== 'classic')
+/** 新建时自动给的：用得最少的，一样多时取排在前面的，所以用完之前不会重复 */
+function nextCharacter(bots) {
+    const count = (id) => bots.filter((bot) => bot.icon === id).length
+    return CHOICES.reduce((best, id) => (count(id) < count(best) ? id : best))
+}
+
 const esc = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 /** 报错的原文，只有反引号里的命令换成等宽字体。切开以后，第奇数段就是反引号里面的 */
 const rich = (text) => text.split('`').map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : `<span>${esc(part)}</span>`)).join('')
@@ -459,14 +504,14 @@ function statusText(chat) {
     if (chat.running) return '<span class="status ok">Running</span>'
     return ''
 }
-const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc([...name][0] ?? '')}</span>`
+const character = (id, cls = '') => `<svg viewBox="0 0 24 24" class="character ${cls}" fill="currentColor" style="color:${CHARACTERS[id].color}" aria-hidden="true">${CHARACTERS[id].art}</svg>`
 
 const projectButton = (name, { dot = false, open = false, cls = '' } = {}) =>
     `<button class="project-btn ${cls}" aria-haspopup="menu" aria-expanded="${open}" ${act('menu', 'project')}><span class="grow cut">${esc(name)}</span>${dot ? '<span class="dot" role="img" aria-label="Another project needs you" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>`
 
 function botRow(bot, { at = 0, selected = false, status = '', cls = '' } = {}) {
     const toggle = bot.chats.length ? `<button class="icon-btn" title="${bot.closed ? 'Show' : 'Hide'} sessions with ${esc(bot.name)}" aria-expanded="${!bot.closed}" ${act('toggle', at)}>${icon('right', bot.closed ? 's14' : 's14 turn')}</button>` : ''
-    return `<div class="bot-row ${selected ? 'sel' : ''} ${cls}"><button ${act('bot', at)}>${avatar(bot.name)}<span class="grow cut">${esc(bot.name)}</span>${status}</button>${toggle}</div>`
+    return `<div class="bot-row ${selected ? 'sel' : ''} ${cls}"><button ${act('bot', at)}>${character(bot.icon)}<span class="grow cut">${esc(bot.name)}</span>${status}</button>${toggle}</div>`
 }
 const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
     `<div class="chat-row ${selected ? 'sel' : ''} ${cls}"><button ${act('chat', at)}><span class="grow cut">${esc(chat.title)}</span>${statusText(chat)}</button><button class="icon-btn" title="Delete chat" aria-label="Delete chat: ${esc(chat.title)}" ${act('askChat', at)}>${icon('trash', 's14')}</button></div>`
@@ -595,7 +640,7 @@ function content(s) {
         ? `<span class="title cut">${esc(bot.name)}</span><span class="where cut">${esc(project.folders.map(base).join(', '))}</span>${bot.builtIn ? '' : `<button class="btn s13 keep" style="margin-left:auto" ${act('editBot')}>Edit bot</button>`}`
         : `<span class="title cut">${esc(chat.title)}</span><span class="where cut">${esc(bot.name)}</span>`
     let body = `<div class="col">${page ? '' : chatItems(chat, bot.name)}</div>`
-    if (page) body = `<div class="fill">${chat.status === 'failed' ? empty({ title: 'Codex could not start', error: chat.error, button: 'Try again', action: act('retry') }) : empty({ top: avatar(bot.name, 'large'), title: bot.name, text: bot.does || 'No instructions yet.' })}</div>`
+    if (page) body = `<div class="fill">${chat.status === 'failed' ? empty({ title: 'Codex could not start', error: chat.error, button: 'Try again', action: act('retry') }) : empty({ top: character(bot.icon, 'large'), title: bot.name, text: bot.does || 'No instructions yet.' })}</div>`
     if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
     return `<main class="main"><header class="top">${head}</header><div class="scroll">${body}</div>
         ${composer({ ...chat, bot: bot.name, disabled: chat.status === 'failed' || chat.unread, menu: s.menu })}</main>`
@@ -633,11 +678,13 @@ function projectDialog(d) {
         ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'project')}>Delete project</button>`, main: `<button class="btn primary" ${ready ? '' : 'disabled'} ${act('saveProject')}>${d.isNew ? 'Create project' : 'Save'}</button>` })}</div>`
 }
 
+/** 还没有 logo 的 agent，先用首字母代替 */
+const letter = (name) => `<span class="avatar" aria-hidden="true">${name[0]}</span>`
 /** 本机的 agent。现在只有 Codex；后两个是以后的样子，还没有 logo，先用首字母代替，版本和位置是示例 */
 const AGENTS = [
     { name: 'Codex', logo: CODEX_LOGO, version: '0.172.0', path: '/opt/homebrew/bin/codex' },
-    { name: 'Claude Code', logo: avatar('C'), version: '3.1.4', path: '~/.local/bin/claude' },
-    { name: 'Gemini CLI', logo: avatar('G'), version: '1.8.0', path: '~/.nvm/versions/node/v24.4.0/bin/gemini' },
+    { name: 'Claude Code', logo: letter('Claude Code'), version: '3.1.4', path: '~/.local/bin/claude' },
+    { name: 'Gemini CLI', logo: letter('Gemini CLI'), version: '1.8.0', path: '~/.nvm/versions/node/v24.4.0/bin/gemini' },
 ]
 /** found：found 找到了，finding 正在找，missing 没找到，many 以后有多个 */
 function agentPicker(found, chosen = 'Codex') {
@@ -647,10 +694,15 @@ function agentPicker(found, chosen = 'Codex') {
         ${found === 'missing' ? '<p class="help" role="status">Install it with <code>brew install codex</code> or <code>npm install -g @openai/codex</code>, then open this window again.</p>' : ''}`
 }
 
-function botDialog(d, found) {
+/** 名字左边是图标，点开可以换 */
+const iconMenu = (chosen) => `<div class="menu icons" role="menu">${CHOICES.map((id) => `<button role="menuitemradio" aria-checked="${id === chosen}" aria-label="${CHARACTERS[id].label}" title="${CHARACTERS[id].label}" ${act('icon', id)}>${character(id, 'medium')}</button>`).join('')}</div>`
+const iconButton = (id, { open = false, cls = '' } = {}) => `<div class="icon-pick"><button class="${cls}" title="Change icon" aria-haspopup="menu" aria-expanded="${open}" ${act('menu', 'icon')}>${character(id)}</button>${open ? iconMenu(id) : ''}</div>`
+const nameWithIcon = (d, open) => `<div class="field">Name<div class="name-row">${iconButton(d.icon, { open })}${textInput('name', d.name, 'Frontend', 'aria-label="Name"')}</div></div>`
+
+function botDialog(d, found, menu) {
     const efforts = effortsOf(d.model), gone = d.model && !efforts.length
     return `<div class="dialog" role="dialog" aria-label="${d.isNew ? 'New bot' : 'Edit bot'}"><h2>${d.isNew ? 'New bot' : 'Edit bot'}</h2>
-        ${field('Name', textInput('name', d.name, 'Frontend'))}
+        ${nameWithIcon(d, menu === 'icon')}
         ${field('What it does', `<textarea class="input" data-field="does" placeholder="Builds pages in shop-web. Follows the design guide.">${esc(d.does)}</textarea>`)}
         ${agentPicker(found, d.agent)}
         <div class="three">${field('Model', select('model', [['', 'Default'], ...(gone ? [[d.model, `${d.model} (not available)`]] : []), ...MODELS.map(({ name }) => [name, name])], d.model))}
@@ -679,7 +731,7 @@ function deleteContent(s) {
 function dialog(s) {
     if (!s.dialog) return ''
     const { kind } = s.dialog
-    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent) : deleteDialog(deleteContent(s))}</div>`
+    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : deleteDialog(deleteContent(s))}</div>`
 }
 
 /** 整个窗口。同样的 s 总是画出同样的界面，所以缩略图和大图用的是同一个函数 */
@@ -688,7 +740,7 @@ const windowHtml = (s) => `<div class="lights"><i style="background:#ff5f57"></i
 /* ==================== 4. 设计稿的内容 ==================== */
 
 /* ---------- 示例数据 ---------- */
-const GENERAL = { name: 'General', does: 'Helps with anything in this project.', builtIn: true, model: '', effort: '', mode: 'Ask me' }
+const GENERAL = { name: 'General', icon: 'classic', does: 'Helps with anything in this project.', builtIn: true, model: '', effort: '', mode: 'Ask me' }
 /** 没有指定模型的 bot 用 agent 自己的默认模型 */
 const settingsOf = (bot) => ({ mode: bot.mode, model: effortsOf(bot.model).length ? bot.model : '6.3 Astra', effort: bot.effort || (effortsOf(bot.model).length ? 'Medium' : 'High') })
 /** 保存过的会话。idle 表示 agent 没有启动，发消息时才启动 */
@@ -698,7 +750,7 @@ const READ = [step('Read', 'shop-web/src/pages/checkout.tsx'), step('Read', 'sho
 const samples = () => [
     { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], bots: [
         { ...GENERAL, closed: true, chats: [chat('Explain the tax module', [user('Explain the tax module'), reply('<p>It has two parts: rates by region, and rounding.</p>')])] },
-        { name: 'Frontend', does: 'Builds pages in shop-web. Follows the design guide and reuses existing components.', model: '6.3 Astra', effort: 'High', mode: 'Ask me', chats: [
+        { name: 'Frontend', icon: 'browser', does: 'Builds pages in shop-web. Follows the design guide and reuses existing components.', model: '6.3 Astra', effort: 'High', mode: 'Ask me', chats: [
             chat('Add a coupon page to the shop', [
                 user('Add a coupon page to the shop'), ...READ, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Edit', 'shop-api/src/routes/coupons.ts'), step('Run', 'pnpm test'),
                 reply('<p>Done. The page is in <code>shop-web</code> and the endpoint it calls is in <code>shop-api</code>. All tests pass.</p>'),
@@ -708,7 +760,7 @@ const samples = () => [
             chat('Fix the cart rounding error', [user('Fix the cart rounding error'), step('Read', 'shop-web/src/cart/total.ts'), step('Edit', 'shop-web/src/cart/total.ts'), reply('<p>The total was rounded twice. It is now rounded once, at the end.</p>')]),
             chat('Make the checkout button larger', [user('Make the checkout button larger'), step('Edit', 'shop-web/src/pages/checkout.tsx'), reply('<p>It is now 44 pixels tall.</p>')]),
         ] },
-        { name: 'Reviewer', does: 'Reviews changes for bugs and missing tests. Does not edit code.', model: '6.2 Sol', effort: '', mode: 'Auto review', closed: true, chats: [
+        { name: 'Reviewer', icon: 'glasses', does: 'Reviews changes for bugs and missing tests. Does not edit code.', model: '6.2 Sol', effort: '', mode: 'Auto review', closed: true, chats: [
             chat('Review the coupon page', [user('Review the coupon page'), ...READ, reply('<p>Two problems: the code field accepts spaces, and there is no test for expired codes.</p>')], { mode: 'Auto review', model: '6.2 Sol', effort: 'Medium' }),
             chat('Review the tax change', [user('Review the tax change'), step('Read', 'shop-api/src/tax.ts'), reply('<p>No problems found.</p>')], { mode: 'Auto review', model: '6.2 Sol', effort: 'Medium' }),
         ] },
@@ -719,7 +771,7 @@ const samples = () => [
 
 /**
  * 一个画面的全部状态。p、b、c 是第几个项目、bot、会话；c 为 -1 表示停在 bot 自己的页面。
- * menu 是打开的菜单：project、mode、model。load 是没读出来的东西：projects、project。
+ * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
 function state(more = {}, change) {
     const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', plan: false, ...more }
@@ -737,8 +789,9 @@ const run = (item) => Object.assign(item, { status: 'ready', running: true })
 const shop = (s) => s.projects[0].bots
 /** 停在 Frontend 的第一个会话，内容换成 items */
 const talk = (items, more = {}, view = {}) => state(view, (s) => Object.assign(shop(s)[1].chats[0], { items: [user('Add a coupon page to the shop'), ...items], ...more }))
-const newBot = (more = {}) => ({ kind: 'bot', isNew: true, name: '', does: '', agent: 'Codex', model: '', effort: '', mode: 'Ask me', ...more })
-const editBot = ({ name, does, model, effort, mode }) => ({ kind: 'bot', isNew: false, name, does, agent: 'Codex', model, effort, mode })
+/** icon 是自动给的：示例项目里 browser 和 glasses 用过了，第一个没用过的是 server */
+const newBot = (more = {}) => ({ kind: 'bot', isNew: true, name: '', icon: 'server', does: '', agent: 'Codex', model: '', effort: '', mode: 'Ask me', ...more })
+const editBot = ({ name, does, model, effort, mode, icon }) => ({ kind: 'bot', isNew: false, name, does, agent: 'Codex', model, effort, mode, icon })
 const newProject = (more = {}) => ({ kind: 'project', isNew: true, name: '', folders: [], ...more })
 const editProject = ({ name, folders }) => ({ kind: 'project', isNew: false, name, folders: [...folders] })
 /** 点 Add folder 时依次加入的文件夹，第三个故意和第二个重叠 */
@@ -791,7 +844,7 @@ const SCREENS = [
 
     /* ---------- Bot ---------- */
     { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New session 按钮。', make: () => state({ c: -1 }) },
-    { id: 'bot-new', title: '新建 Bot', code: ['BotDialog', 'AgentPicker'], note: '点 Bots 旁边的加号。只有名字必填，其余都有默认值。不同模型支持的强度不同，所以选了模型才能选强度。agent 下面是它在本机的位置，右边是版本。', make: () => state({ c: -1, dialog: newBot() }) },
+    { id: 'bot-new', title: '新建 Bot', code: ['BotDialog', 'AgentPicker'], note: '点 Bots 旁边的加号。只有名字必填，其余都有默认值。图标自动给一个这个项目里还没用过的，12 个都用过了才会重复。不同模型支持的强度不同，所以选了模型才能选强度。agent 下面是它在本机的位置，右边是版本。', make: () => state({ c: -1, dialog: newBot() }) },
     { id: 'bot-finding', title: '正在查找 agent', code: ['AgentPicker'], note: '每次打开窗口都重新查，要几百毫秒。这期间可以先填别的。', make: () => state({ c: -1, agent: 'finding', dialog: newBot() }) },
     { id: 'bot-no-agent', title: '找不到 agent', code: ['AgentPicker'], note: '写明怎么安装，装好后重新打开窗口就能认出来。照样可以先把 Bot 建好。Windows 上没有 Homebrew，只写 npm 那条命令。', make: () => state({ c: -1, agent: 'missing', dialog: newBot({ name: 'Docs' }) }) },
     { id: 'bot-full-access', title: 'Bot 用 Full access', code: ['BotDialog'], note: '可以选，但用红字写明后果：它的每个新会话都不会再来问你。', make: () => state({ c: -1, dialog: newBot({ name: 'Release', does: 'Runs the release script and publishes the notes.', mode: 'Full access' }) }) },
@@ -799,6 +852,8 @@ const SCREENS = [
     { id: 'bot-delete', title: '删除 Bot', code: ['DeleteDialog'], note: '在编辑窗口的左下角点 Delete bot。写清楚会一起删掉几个会话。', make: () => state({ c: -1, dialog: { kind: 'delete', what: 'bot' } }) },
     { id: 'bot-model-gone', title: '设定的模型没有了', code: ['Composer'], note: '改用默认模型，在输入框上面说明。换了模型或发出消息后，这句话消失。编辑窗口里原来的模型标着 not available。', make: () => state({ c: -1 }, (s) => { const bot = Object.assign(shop(s)[1], { model: 'gpt-5-sol', effort: '' }); bot.page = { title: 'New session', items: [], status: 'ready', ...settingsOf(bot), notice: 'gpt-5-sol is no longer available. This session uses the default model.' } }) },
     { id: 'bot-not-started', title: 'agent 启动失败', code: ['ChatView', 'EmptyState'], note: '进入 Bot 的页面时就在后台启动 Codex。还没发消息就失败了，原因直接写在正中，不能输入。', make: () => state({ c: -1 }, (s) => { shop(s)[1].page = { title: 'New session', items: [], status: 'failed', error: NOT_SIGNED_IN } }) },
+
+    { id: 'bot-icon', title: '换图标', code: ['BotIconPicker', 'BotAvatar'], note: '点名字左边的图标打开，新建和编辑时都能换，点 Create bot 或 Save 才生效。General 用的那个不在里面，免得认错。选别的 Bot 用过的也可以。按 Esc 只关菜单，不关窗口。', make: () => state({ c: -1, menu: 'icon' }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
 
     /* ---------- 会话 ---------- */
     { id: 'session-list', title: '侧栏里的状态', code: ['Sidebar'], note: '第一层是 Bot，展开后是和它的会话，最近聊过的在前。右边的箭头只展开和收起。Reviewer 收着，它有会话在等你，所以状态显示在 Bot 这一行。', make: () => state({}, (s) => { run(shop(s)[1].chats[1]); const item = run(shop(s)[2].chats[0]); item.items = [item.items[0], ...READ, ask('git fetch origin')] }) },
@@ -925,11 +980,12 @@ const DO = {
         if (isNew) { s.projects.push({ ...saved, bots: [{ ...GENERAL, chats: [] }] }); Object.assign(s, { p: s.projects.length - 1, b: 0, c: -1 }) } else Object.assign(project(), saved)
         s.dialog = null
     },
-    newBot: () => { s.dialog = newBot() },
+    newBot: () => { s.dialog = newBot({ icon: nextCharacter(bots()) }) },
+    icon: (id) => { s.dialog.icon = id; s.menu = '' },
     editBot: () => { s.dialog = editBot(bots()[s.b]) },
     agent: (name) => { if (s.agent === 'many') s.dialog.agent = name },
     saveBot: () => {
-        const { isNew, name, does, model, effort, mode } = s.dialog, saved = { name: name.trim(), does, model, effort, mode }
+        const { isNew, name, does, model, effort, mode, icon } = s.dialog, saved = { name: name.trim(), does, model, effort, mode, icon }
         if (isNew) s.b = bots().push({ ...saved, chats: [] }) - 1
         else Object.assign(bots()[s.b], saved, { page: undefined })
         Object.assign(s, { c: -1, dialog: null })
@@ -969,7 +1025,7 @@ const specs = (title, text, items) => `<section class="doc-group"><h2>${title}</
 /** 同一个按钮的几种状态。inner 是按钮里的内容 */
 const states = (cls, inner, list = ['默认', '悬停', '键盘焦点', '不可用']) => list.map((name) => spec(name, `<button class="${cls} ${{ 悬停: 'is-hover', 键盘焦点: 'is-focus' }[name] ?? ''}" ${name === '不可用' ? 'disabled' : ''}>${inner}</button>`))
 const inSide = (html) => `<div class="doc-side">${html}</div>`
-const demoBot = (more = {}) => ({ name: 'Frontend', chats: [{}], ...more })
+const demoBot = (more = {}) => ({ name: 'Frontend', icon: 'browser', chats: [{}], ...more })
 const demoChat = (more = {}) => ({ title: 'Add a coupon page to the shop', items: [], ...more })
 const settings = { mode: 'Ask me', model: '6.3 Astra', effort: 'High' }
 
@@ -987,13 +1043,12 @@ const PAGES = [
         [sample('font-size:13px', 'Edit bot'), '13', '400', '侧栏里的会话、步骤、输入框里的按钮、顶栏和卡片里的按钮'],
         [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '400', '状态、说明'],
         [sample('font-family:var(--mono);font-size:12.5px', 'pnpm test'), '12.5 等宽', '400', '命令、路径、代码'],
-        [sample('font-size:11px;font-weight:500', 'F'), '11', '500', '小头像里的字'],
     ].map(([look, ...rest]) => [look, ...rest.map((text) => `<span class="num">${text}</span>`)])) },
     { id: 'shape', group: '基础', title: '形状和间距', note: '间距用 4 的倍数，同一类东西用同样的高度和间距。不用胶囊形按钮。靠细线和深浅区分层次，只有浮在内容上面的东西才有很淡的阴影。', body: () => `
-        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮、小头像')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
+        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
         <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
         <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
-    { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。', body: () => `
+    { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。Bot 用的小机器人见“Bot 的图标”。', body: () => `
         <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
         <section class="doc-group"><h2>动效</h2><p>只用来说明变化。系统开启“减弱动态效果”时，菜单直接出现，加载图标转得更慢。</p>${table(['什么时候', '怎么动'], [['悬停', '底色在 150ms 内变化'], ['菜单出现', '180ms，从下方 4px 处移上来并淡入'], ['正在进行', '加载图标一直转，这是唯一的循环动画']])}</section>` },
 
@@ -1008,13 +1063,18 @@ const PAGES = [
     { id: 'form', group: '组件', title: '表单', code: ['ProjectDialog', 'BotDialog', 'AgentPicker'], note: '名字写在上面，提示文字只举例子，不代替名字。有问题时在旁边用红字说明，不弹窗。', body: () => [
         specs('输入框和选择', '', [spec('空的', field('Name', textInput('', '', 'Frontend'))), spec('填好了', field('Name', textInput('', 'Frontend', ''))), spec('有光标', `<label class="field">Name<input class="input is-focus" value="Frontend"></label>`), spec('选择', field('Model', select('', [['', 'Default']], ''))), spec('还不能选', field('Effort', select('', [['', 'Default']], '', 'disabled')))]),
         specs('文件夹列表', '第一个是主文件夹，命令在这里运行。有问题的整行标红。', [spec('正常和找不到', `<div class="box">${[PICKS[0], PICKS[1], MISSING].map((folder, i) => folderRow(folder, i, folder === MISSING)).join('')}</div>`, 'wide')]),
-        specs('选择 agent', 'agent 的 logo 用它自己的颜色，这是彩色只表示状态的唯一例外。', [spec('找到了', agentPicker('found'), 'wide'), spec('正在查找', agentPicker('finding'), 'wide'), spec('没找到', `<div class="dialog" style="border:0;box-shadow:none;padding:0;max-width:none">${agentPicker('missing')}</div>`, 'wide')]),
+        specs('选择 agent', 'agent 的 logo 用它自己的颜色，不改色。', [spec('找到了', agentPicker('found'), 'wide'), spec('正在查找', agentPicker('finding'), 'wide'), spec('没找到', `<div class="dialog" style="border:0;box-shadow:none;padding:0;max-width:none">${agentPicker('missing')}</div>`, 'wide')]),
     ].join('') },
-    { id: 'side', group: '组件', title: '侧栏', code: ['Sidebar', 'ProjectMenu', 'BotAvatar'], note: '第一层是 Bot，第二层是会话，会话缩进到和 Bot 的名字对齐。状态写出文字，不只靠颜色。', body: () => [
+    { id: 'side', group: '组件', title: '侧栏', code: ['Sidebar', 'ProjectMenu'], note: '第一层是 Bot，第二层是会话，会话缩进到和 Bot 的名字对齐。状态写出文字，不只靠颜色。', body: () => [
         specs('项目名', '', [spec('默认', inSide(projectButton('Shop')), 'side-wide'), spec('悬停', inSide(projectButton('Shop', { cls: 'is-hover' })), 'side-wide'), spec('别的项目在等你', inSide(projectButton('Shop', { dot: true })), 'side-wide')]),
         specs('Bot', '点名字进入它的页面，点右边的箭头只展开和收起。', [spec('默认', inSide(botRow(demoBot())), 'side-wide'), spec('悬停', inSide(botRow(demoBot(), { cls: 'is-hover' })), 'side-wide'), spec('选中', inSide(botRow(demoBot(), { selected: true })), 'side-wide'), spec('收起，里面有会话在等你', inSide(botRow(demoBot({ closed: true }), { status: '<span class="status warn">Needs you</span>' })), 'side-wide'), spec('还没有会话', inSide(botRow(demoBot({ chats: [] }))), 'side-wide')]),
         specs('会话', '', [['默认', {}], ['选中', {}, { selected: true }], ['悬停，出现删除按钮', {}, { cls: 'is-hover' }], ['正在启动', { status: 'starting' }], ['正在运行', { running: true }], ['等你处理', { running: true, items: [INSTALL] }], ['启动失败', { status: 'failed' }]].map(([label, more, opts]) => spec(label, inSide(chatRow(demoChat(more), opts)), 'side-wide'))),
-        specs('头像', '名字的第一个字放在灰色方块里。大的只用在 Bot 的页面上。', [spec('20', avatar('Frontend')), spec('44', avatar('Frontend', 'large'))]),
+    ].join('') },
+    { id: 'bot-look', group: '组件', title: 'Bot 的图标', code: ['botIcons', 'BotAvatar', 'BotIconPicker'], note: '每个 Bot 是一个小机器人，靠头的形状区分，颜色只是帮忙认。颜色偏灰，不表示状态。彩色只用来表示状态，例外只有它和 agent 的 logo。一个机器人固定配一种颜色，深浅两种模式相同。', body: () => [
+        specs('全部', 'Classic 只给 General 用，其余的可以选。', Object.keys(CHARACTERS).map((id) => spec(CHARACTERS[id].label, character(id, 'large')))),
+        specs('三种大小', '', [spec('20，侧栏和名字旁边', character('rocket')), spec('28，选图标的菜单', character('rocket', 'medium')), spec('56，Bot 的页面', character('rocket', 'large'))]),
+        specs('在侧栏里', '状态仍然要最显眼。', [['默认', {}, 'browser'], ['悬停', { cls: 'is-hover' }, 'server'], ['选中', { selected: true }, 'glasses'], ['等你处理', { status: '<span class="status warn">Needs you</span>' }, 'page'], ['正在运行', { status: '<span class="status ok">Running</span>' }, 'chart']].map(([label, opts, icon]) => spec(label, inSide(botRow(demoBot({ icon, closed: true }), opts)), 'side-wide'))),
+        specs('换图标的按钮和菜单', '和名字的输入框一样高。', [spec('默认', iconButton('browser')), spec('悬停', iconButton('browser', { cls: 'is-hover' })), spec('键盘焦点', iconButton('browser', { cls: 'is-focus' })), spec('菜单', iconMenu('browser'))]),
     ].join('') },
     { id: 'menu', group: '组件', title: '菜单', code: ['ProjectMenu', 'ModelMenu', 'PermissionModeMenu'], note: '点外面、按 Esc 或者切到别处就关掉。当前选中的一项左边打勾，没选中的也空出这个位置，文字才能对齐。', body: () => [
         specs('项目菜单', '向下打开，除了切换项目，还有设置和新建。', [spec('有项目在等你', projectMenu({ projects: samples(), p: 0 }, [false, true, false]))]),
@@ -1033,7 +1093,7 @@ const PAGES = [
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
     ].join('') },
     { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This session uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
-    { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: avatar('Frontend', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
+    { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: character('browser', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
 ]
 
 /* ---------- 概览 ---------- */
@@ -1053,7 +1113,7 @@ const ALL = [...PAGES, ...SCREENS]
 const SIZES = [[1200, 800, '默认窗口'], [800, 500, '最小窗口']]
 let current = null, size = SIZES[0]
 
-const link = (item) => `<a href="#${item.id}">${item.title}${item.make ? note(item) : ''}</a>`
+const link = (item) => `<a href="#${item.id}">${item.title}${note(item)}</a>`
 links.innerHTML = `<a href="#overview">概览</a>${['基础', '组件'].map((group) => `<h2>${group}</h2>${PAGES.filter((item) => item.group === group).map(link).join('')}`).join('')}
     ${GROUPS.map(([id, title]) => `<h2>${title}</h2>${SCREENS.filter((screen) => screen.id.startsWith(`${id}-`)).map(link).join('')}`).join('')}`
 
@@ -1067,7 +1127,7 @@ function show() {
     current = ALL.find((item) => item.id === id) ?? null
     const top = `<button class="doc-button doc-menu" data-doc="nav" aria-controls="nav">目录</button>`
     if (!current) page.innerHTML = `${top}${overview()}`
-    else if (current.body) page.innerHTML = `${top}<div class="doc-head"><h1>${current.title}</h1></div><p class="doc-say">${current.note}</p>${files(current.code)}<div class="doc-bar">${theme()}</div>${current.body()}`
+    else if (current.body) page.innerHTML = `${top}<div class="doc-head"><h1>${current.title}</h1>${current.status ? `<span class="doc-tag">${STATUS[current.status]}</span>` : ''}</div><p class="doc-say">${current.note}</p>${files(current.code)}<div class="doc-bar">${theme()}</div>${current.body()}`
     else {
         page.innerHTML = `${top}<div class="doc-head"><h1>${current.title}</h1><span class="doc-tag">${STATUS[statusOf(current)]}</span></div><p class="doc-say">${current.note}</p>${files(current.code)}
             <div class="doc-bar">${SIZES.map(([w, h, name], i) => button(`${name} ${w} × ${h}`, `data-doc="size" data-i="${i}" aria-pressed="${size === SIZES[i]}"`)).join('')}${theme()}${button('恢复原样', 'data-doc="reset"')}<span class="doc-turn">${button('上一个', 'data-doc="prev"')}${button('下一个', 'data-doc="next"')}</span></div>
@@ -1099,7 +1159,8 @@ function draw() {
     // 会话停在最新的内容；bot 的页面从头看起
     if (scroll && s.c >= 0) scroll.scrollTop = scroll.scrollHeight
     if (!held) return
-    if (!wasOpen && s.dialog) return win.querySelector('.dialog :is(input, button)').focus({ preventScroll: true })
+    // 窗口刚打开：有名字要填的停在名字上，否则停在第一个按钮
+    if (!wasOpen && s.dialog) return (win.querySelector('.dialog input') ?? win.querySelector('.dialog button')).focus({ preventScroll: true })
     const next = same ? win.querySelector(same) : null
     next?.focus({ preventScroll: true })
     if (next && caret) next.setSelectionRange(...caret)
@@ -1150,6 +1211,8 @@ document.addEventListener('click', (event) => {
     if (event.target.closest('.markdown a')) return event.preventDefault()
     if (!inside) return
     s.hover = ''
+    // 点菜单外面的按钮，菜单也要关；开关菜单的按钮自己会处理
+    if (target && target.dataset.do !== 'menu' && !target.closest('.menu')) s.menu = ''
     if (target) { DO[target.dataset.do](target.dataset.a); draw() } else if (s.menu && !event.target.closest('.menu')) { s.menu = ''; draw() }
 })
 document.addEventListener('input', (event) => {
@@ -1171,7 +1234,7 @@ document.addEventListener('input', (event) => {
 document.addEventListener('keydown', (event) => {
     const typing = event.target.matches('input, textarea, select')
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches('#win .composer textarea')) { event.preventDefault(); DO.send(); draw() }
-    if (event.key === 'Escape') { nav.classList.remove('open'); if (current?.make && (s.menu || s.dialog)) { Object.assign(s, { menu: '', dialog: null }); draw() } }
+    if (event.key === 'Escape') { nav.classList.remove('open'); if (current?.make && (s.menu || s.dialog)) { Object.assign(s, s.menu ? { menu: '' } : { dialog: null }); draw() } }
     if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) turn(event.key === 'ArrowLeft' ? -1 : 1)
 })
 addEventListener('hashchange', () => { show(); scrollTo(0, 0) })

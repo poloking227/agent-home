@@ -199,7 +199,7 @@ function BotPage({ session, bot, onRetry }: { session: SessionView; bot: Bot; on
                 </EmptyState>
             ) : (
                 // 启动中不特别说明：用户可以直接打字，发出去以后再显示 Starting
-                <EmptyState icon={<BotAvatar bot={bot} large />} title={bot.name}>
+                <EmptyState icon={<BotAvatar icon={bot.icon} size="large" />} title={bot.name}>
                     {/* 职责是用户写的，可能有好几段，保留换行 */}
                     <span className="wrap-anywhere whitespace-pre-line select-text">{bot.builtIn ? 'Helps with anything in this project.' : bot.instructions || 'No instructions yet.'}</span>
                 </EmptyState>

@@ -269,6 +269,7 @@ export function App() {
                 <BotDialog
                     projectId={project.id}
                     bot={dialog === 'edit-bot' ? bot : undefined}
+                    bots={bots}
                     models={chat.models}
                     onSaved={(saved) => handleBotSaved(project, saved)}
                     onDelete={dialog === 'edit-bot' ? () => setDialog('delete-bot') : undefined}
