@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { Readable, Writable } from 'node:stream'
 import {
     client,
@@ -71,8 +71,8 @@ export class AgentSession {
     private readonly child: ChildProcessWithoutNullStreams
     private readonly connection: ClientConnection
     private readonly session: ActiveSession
-    /** 工作目录，用来把步骤里的完整路径缩短成相对路径 */
-    private readonly cwd: string
+    /** agent 能用的文件夹，第一个是主文件夹。用来缩短步骤里的完整路径 */
+    private readonly folders: string[]
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
@@ -92,11 +92,11 @@ export class AgentSession {
      * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
      * 因为启动要 await 好几步，而 constructor 不能是 async 的。
      */
-    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, cwd: string, onEvent: AgentEventListener, stderr: () => string) {
+    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, folders: string[], onEvent: AgentEventListener, stderr: () => string) {
         this.child = child
         this.connection = connection
         this.session = session
-        this.cwd = cwd
+        this.folders = folders
         this.onEvent = onEvent
         this.stderr = stderr
         this.configOptions = session.newSessionResponse.configOptions ?? []
@@ -106,19 +106,22 @@ export class AgentSession {
      * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话 → 设置权限模式。
      * 任何一步失败都会关掉已经启动的进程，然后抛出错误，错误信息可以直接给用户看。
      *
-     * @param cwd agent 的工作目录，agent 在这里读写文件
+     * @param folders agent 能读写的文件夹，至少一个，完整路径。第一个是主文件夹，命令默认在这里运行
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start(cwd: string, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
-        // 先检查工作目录：目录不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示
-        const isDirectory = await stat(cwd).then(
-            (info) => info.isDirectory(),
-            () => false,
+    static async start(folders: string[], onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+        // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
+        // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
+        const realFolders = await Promise.all(
+            folders.map(async (folder) => {
+                const real = await realpath(folder).catch(() => undefined)
+                if (real === undefined || !(await stat(real)).isDirectory()) throw new Error(`Folder does not exist: ${folder}`)
+                return real
+            }),
         )
-        if (!isDirectory) {
-            throw new Error(`Folder does not exist: ${cwd}`)
-        }
+        const [cwd, ...additionalDirectories] = realFolders
+        if (cwd === undefined) throw new Error('No folder to work in')
 
         const codexPath = await findCodex()
         if (!codexPath) {
@@ -156,13 +159,17 @@ export class AgentSession {
 
         /** 和 agent 握手的几步，全部成功才算启动完成 */
         const handshake = async (): Promise<AgentSession> => {
-            await connection.agent.request(methods.agent.initialize, {
+            const { agentCapabilities } = await connection.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
                 clientCapabilities: {},
                 clientInfo: { name: 'agent-home', version: '0.1.0' },
             })
-            const session = await connection.agent.buildSession(cwd).start()
-            instance = new AgentSession(child, connection, session, cwd, onEvent, stderr)
+            // 不支持多个文件夹的 agent 可能直接忽略多出来的，用户会以为它看得到，所以宁可报错
+            if (additionalDirectories.length > 0 && !agentCapabilities?.sessionCapabilities?.additionalDirectories) {
+                throw new Error('This agent can only work in one folder')
+            }
+            const session = await connection.agent.buildSession({ cwd, additionalDirectories, mcpServers: [] }).start()
+            instance = new AgentSession(child, connection, session, realFolders, onEvent, stderr)
             // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
@@ -224,7 +231,7 @@ export class AgentSession {
                     this.onEvent(toTurnEnd(message.stopReason))
                     return
                 }
-                const event = toAgentEvent(message.update, this.cwd)
+                const event = toAgentEvent(message.update, this.folders)
                 if (event) this.onEvent(event)
             }
         } catch (error) {
@@ -271,7 +278,7 @@ export class AgentSession {
         return new Promise((resolve) => {
             // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
             this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
-            this.onEvent({ type: 'permission_request', requestId, title: toPermissionTitle(params.toolCall, this.cwd), options })
+            this.onEvent({ type: 'permission_request', requestId, title: toPermissionTitle(params.toolCall, this.folders), options })
         })
     }
 

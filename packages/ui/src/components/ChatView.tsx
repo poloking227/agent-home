@@ -1,7 +1,9 @@
 import type { PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import type { Bot } from '../bots'
 import { folderName } from '../bridge'
-import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
+import { isDraft, isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
+import { BotAvatar } from './BotAvatar'
 import { Composer } from './Composer'
 import { EmptyState } from './EmptyState'
 import { SpinnerIcon } from './icons'
@@ -12,6 +14,10 @@ import { ToolCallGroup } from './ToolCallRow'
 
 type ChatViewProps = {
     session: SessionView
+    /** 和哪个 bot 聊 */
+    bot: Bot
+    /** 项目的文件夹，在 bot 的页面上提醒用户它能改哪些地方 */
+    folders: string[]
     onSend: (text: string) => void
     onStop: () => void
     /** 启动失败后再试一次 */
@@ -25,8 +31,8 @@ type ChatViewProps = {
 /** 离底部不超过这么多像素，就算用户"在底部"，新内容来了自动跟着滚 */
 const NEAR_BOTTOM_PX = 80
 
-/** 右侧聊天区：顶栏 + 聊天记录 + 输入框。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+/** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
+export function ChatView({ session, bot, folders, onSend, onStop, onRetry, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     const followRef = useRef(true)
@@ -65,16 +71,16 @@ export function ChatView({ session, onSend, onStop, onRetry, onChoosePermission,
     return (
         <main className="flex min-w-0 flex-1 flex-col">
             <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-6 [-webkit-app-region:drag]">
-                <span className="min-w-0 truncate font-medium">{session.title}</span>
-                <span title={session.cwd} className="max-w-2/5 shrink-0 truncate text-ink-3">
-                    {folderName(session.cwd)}
+                <span className="min-w-0 truncate font-medium">{isDraft(session) ? bot.name : session.title}</span>
+                <span title={folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
+                    {isDraft(session) ? folders.map(folderName).join(', ') : bot.name}
                 </span>
             </header>
 
             {/* scrollbar-gutter：两边都给滚动条留位置，出现滚动条时内容不会左移，始终和输入框对齐 */}
             <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 [scrollbar-gutter:stable_both-edges]">
-                {session.items.length === 0 ? (
-                    <EmptyChat session={session} onRetry={onRetry} />
+                {isDraft(session) ? (
+                    <BotPage session={session} bot={bot} onRetry={onRetry} />
                 ) : (
                     <div className="mx-auto flex max-w-180 flex-col gap-5 pt-7 pb-6">
                         {groupItems(session).map((group) =>
@@ -84,22 +90,40 @@ export function ChatView({ session, onSend, onStop, onRetry, onChoosePermission,
                                 <ChatItemView
                                     key={group.item.id}
                                     item={group.item}
-                                    agentName={session.agentName}
+                                    botName={bot.name}
                                     streaming={session.running && group.item === last}
                                     onChoosePermission={onChoosePermission}
                                 />
                             ),
                         )}
                         {/* 等用户批准时不显示：卡片已经说清楚了，agent 也确实停着 */}
-                        {session.running && !waitingForUser && <div className="text-[13px] text-ink-3">{session.agentName} is working</div>}
+                        {session.running && !waitingForUser && session.status === 'ready' && <div className="text-[13px] text-ink-3">{bot.name} is working</div>}
+                        {/* agent 还没启动好，用户就已经发了消息 */}
+                        {session.running && session.status === 'starting' && (
+                            <div className="flex items-center gap-2 text-[13px] text-ink-3">
+                                <SpinnerIcon />
+                                Starting {session.agentName}
+                            </div>
+                        )}
+                        {session.status === 'failed' && (
+                            <div role="alert" className="rounded-xl border border-line p-4">
+                                <div className="text-bad">{session.agentName} could not start</div>
+                                <div className="mt-1 text-ink-2">
+                                    <ErrorText text={session.error ?? ''} />
+                                </div>
+                                <button type="button" onClick={onRetry} className="mt-3.5 min-h-8 rounded-lg bg-ink px-3.5 text-[13px] text-on-ink transition-colors duration-150 hover:bg-ink/85">
+                                    Try again
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
 
             <Composer
-                agentName={session.agentName}
+                botName={bot.name}
                 running={session.running}
-                disabled={session.status !== 'ready'}
+                disabled={session.status === 'failed'}
                 permissionMode={session.permissionMode}
                 modelSettings={session.modelSettings}
                 switchFailed={session.switchFailed}
@@ -134,16 +158,8 @@ function groupItems(session: SessionView): ItemGroup[] {
     return groups
 }
 
-/** 还没有聊天记录时，聊天区中间显示的内容：启动中、启动失败的原因，或提示发第一条消息 */
-function EmptyChat({ session, onRetry }: { session: SessionView; onRetry: () => void }) {
-    if (session.status === 'starting') {
-        return (
-            <div className="flex h-full items-center justify-center gap-2 pb-10 text-ink-3">
-                <SpinnerIcon />
-                Starting {session.agentName}
-            </div>
-        )
-    }
+/** bot 的页面：还没发消息时，聊天区中间显示它的介绍；启动失败时显示原因 */
+function BotPage({ session, bot, onRetry }: { session: SessionView; bot: Bot; onRetry: () => void }) {
     if (session.status === 'failed') {
         return (
             <EmptyState title={`${session.agentName} could not start`} action="Try again" onAction={onRetry}>
@@ -151,9 +167,10 @@ function EmptyChat({ session, onRetry }: { session: SessionView; onRetry: () => 
             </EmptyState>
         )
     }
+    // 启动中不特别说明：用户可以直接打字，发出去以后再显示 Starting
     return (
-        <EmptyState title={`What should ${session.agentName} work on?`}>
-            It can read and edit files in <span className="whitespace-nowrap">{folderName(session.cwd)}</span>.{session.permissionMode === 'ask' && ' It asks before using the network.'}
+        <EmptyState icon={<BotAvatar bot={bot} large />} title={bot.name}>
+            {bot.description}
         </EmptyState>
     )
 }
@@ -179,14 +196,14 @@ function ErrorText({ text }: { text: string }) {
 
 type ChatItemViewProps = {
     item: Exclude<ChatItem, ToolItem>
-    agentName: string
+    botName: string
     /** 这一项的文字是否还在增加：是聊天记录的最后一项，并且这一轮没结束 */
     streaming: boolean
     onChoosePermission: (requestId: string, option: PermissionOption) => void
 }
 
 /** 按聊天记录的种类选择对应的画法 */
-function ChatItemView({ item, agentName, streaming, onChoosePermission }: ChatItemViewProps) {
+function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItemViewProps) {
     switch (item.kind) {
         case 'user':
             return <div className="max-w-140 self-end rounded-xl border border-line bg-card px-3.5 py-2.5 wrap-anywhere whitespace-pre-wrap select-text">{item.text}</div>
@@ -195,7 +212,7 @@ function ChatItemView({ item, agentName, streaming, onChoosePermission }: ChatIt
         case 'thought':
             return <ThoughtBlock item={item} thinking={streaming} />
         case 'permission':
-            return <PermissionCard item={item} agentName={agentName} onChoose={(option) => onChoosePermission(item.id, option)} />
+            return <PermissionCard item={item} botName={botName} onChoose={(option) => onChoosePermission(item.id, option)} />
         case 'notice':
             return <div className={`text-center text-xs ${item.reason === 'cancelled' ? 'text-ink-3' : 'text-bad'}`}>{NOTICE_TEXT[item.reason]}</div>
         default: {

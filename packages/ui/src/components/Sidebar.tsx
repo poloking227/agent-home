@@ -1,64 +1,127 @@
-import { folderName } from '../bridge'
-import { isWaitingForUser, type SessionView } from '../chat/chatState'
-import { PlusIcon } from './icons'
+import type { ReactNode } from 'react'
+import { useState } from 'react'
+import type { Bot } from '../bots'
+import { isDraft, isWaitingForUser, type SessionView } from '../chat/chatState'
+import { BotAvatar } from './BotAvatar'
+import { ChevronRightIcon } from './icons'
+
+/** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示 */
+const RECENT_COUNT = 5
 
 type SidebarProps = {
+    /** 顶部的项目菜单；还没有项目时没有，侧栏是空的 */
+    projectMenu?: ReactNode
+    bots: readonly Bot[]
+    /** 当前项目的会话 */
     sessions: SessionView[]
-    selectedId: string | null
-    onSelect: (id: string) => void
-    onNewSession: () => void
+    /** 正在看哪个 bot */
+    botId: string
+    /** 正在看哪个会话；null 表示停在 bot 自己的页面 */
+    sessionId: string | null
+    onOpenBot: (botId: string) => void
+    onOpenSession: (session: SessionView) => void
 }
 
-/** 左侧会话列表，按工作目录分组。只负责显示和把点击告诉 App，选中哪个会话由 App 记着 */
-export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: SidebarProps) {
-    // 按完整路径分组，不同位置的同名文件夹不会混在一起；Map 会保持先后顺序
-    const groups = new Map<string, SessionView[]>()
-    for (const session of sessions) {
-        const group = groups.get(session.cwd)
-        if (group) group.push(session)
-        else groups.set(session.cwd, [session])
-    }
-
+/** 左侧栏：第一层是 bot，展开后是和它的会话 */
+export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onOpenBot, onOpenSession }: SidebarProps) {
     return (
         <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
             {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
             <div className="h-14 shrink-0 [-webkit-app-region:drag]" />
-
-            <div className="px-3 pb-5">
-                <button type="button" onClick={onNewSession} className="flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-ink-2 transition-colors duration-150 hover:bg-hover">
-                    <PlusIcon />
-                    New session
-                </button>
-            </div>
-
-            <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-3">
-                {[...groups].map(([cwd, group]) => (
-                    <div key={cwd}>
-                        <div title={cwd} className="truncate px-2.5 py-1 text-[13px] text-ink-3">
-                            {folderName(cwd)}
-                        </div>
-                        {group.map((session) => (
-                            <button
-                                key={session.id}
-                                type="button"
-                                aria-current={session.id === selectedId}
-                                onClick={() => onSelect(session.id)}
-                                className={`flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors duration-150 ${
-                                    session.id === selectedId ? 'bg-selected font-medium text-ink' : 'text-ink-2 hover:bg-hover'
-                                }`}
-                            >
-                                <span title={session.title} className="min-w-0 flex-1 truncate">
-                                    {session.title}
-                                </span>
-                                <SessionStatus session={session} />
-                            </button>
+            {projectMenu && (
+                <>
+                    <div className="px-3">{projectMenu}</div>
+                    <div className="px-5.5 pt-5 pb-1 text-[13px] text-ink-3">Bots</div>
+                    <nav className="flex-1 overflow-y-auto px-3 pb-3">
+                        {bots.map((bot) => (
+                            <BotItem
+                                key={bot.id}
+                                bot={bot}
+                                // 新的在前；草稿还没说过话，不列出来
+                                sessions={sessions.filter((session) => session.botId === bot.id && !isDraft(session)).reverse()}
+                                selected={bot.id === botId}
+                                sessionId={sessionId}
+                                onOpenBot={onOpenBot}
+                                onOpenSession={onOpenSession}
+                            />
                         ))}
-                    </div>
-                ))}
-            </nav>
+                    </nav>
+                </>
+            )}
         </aside>
     )
 }
+
+type BotItemProps = {
+    bot: Bot
+    /** 和这个 bot 的会话，新的在前 */
+    sessions: SessionView[]
+    selected: boolean
+} & Pick<SidebarProps, 'sessionId' | 'onOpenBot' | 'onOpenSession'>
+
+/** 一个 bot 和它的会话。点名字进入 bot 的页面，点右边的箭头只展开或收起 */
+function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession }: BotItemProps) {
+    const [open, setOpen] = useState(true)
+    const [showAll, setShowAll] = useState(false)
+    const shown = showAll ? sessions : sessions.slice(0, RECENT_COUNT)
+    // 收起时看不到会话，把最要紧的状态提到 bot 这一行：等用户处理的优先，其次是正在运行的
+    const urgent = open ? undefined : (sessions.find(isWaitingForUser) ?? sessions.find((session) => session.running))
+
+    return (
+        <div>
+            <div className={`flex items-center rounded-lg pr-1.5 transition-colors duration-150 ${selected && sessionId === null ? 'bg-selected font-medium' : 'hover:bg-hover'}`}>
+                <button
+                    type="button"
+                    aria-current={selected && sessionId === null}
+                    onClick={() => {
+                        setOpen(true)
+                        onOpenBot(bot.id)
+                    }}
+                    className="flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg pl-2.5 text-left"
+                >
+                    <BotAvatar bot={bot} />
+                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                    {urgent && <SessionStatus session={urgent} />}
+                </button>
+                {sessions.length > 0 && (
+                    <button
+                        type="button"
+                        aria-expanded={open}
+                        title={`${open ? 'Hide' : 'Show'} sessions with ${bot.name}`}
+                        onClick={() => setOpen(!open)}
+                        className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
+                    >
+                        <ChevronRightIcon className={`size-3.5 ${open ? 'rotate-90' : ''}`} />
+                    </button>
+                )}
+            </div>
+
+            {open &&
+                shown.map((session) => (
+                    <button
+                        key={session.id}
+                        type="button"
+                        aria-current={session.id === sessionId}
+                        onClick={() => onOpenSession(session)}
+                        className={`${SESSION_ROW} ${session.id === sessionId ? 'bg-selected font-medium text-ink' : 'text-ink-2 hover:bg-hover'}`}
+                    >
+                        <span title={session.title} className="min-w-0 flex-1 truncate">
+                            {session.title}
+                        </span>
+                        <SessionStatus session={session} />
+                    </button>
+                ))}
+            {open && sessions.length > RECENT_COUNT && (
+                <button type="button" onClick={() => setShowAll(!showAll)} className={`${SESSION_ROW} text-ink-3 hover:bg-hover`}>
+                    {showAll ? 'Show fewer' : `Show all ${sessions.length}`}
+                </button>
+            )}
+        </div>
+    )
+}
+
+/** 会话这一层的行，左边缩进到和 bot 的名字对齐 */
+const SESSION_ROW = 'flex h-7.5 w-full items-center gap-2 rounded-lg pr-2.5 pl-9.5 text-left text-[13px] transition-colors duration-150'
 
 /** 会话右边的状态。写出文字而不是只用颜色，分不清红绿的人也能看懂；空闲时不显示 */
 function SessionStatus({ session }: { session: SessionView }) {

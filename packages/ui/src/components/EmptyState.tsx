@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 
 type EmptyStateProps = {
+    /** 标题上面的图形，可以没有 */
+    icon?: ReactNode
     title: string
     /** 标题下面的说明 */
     children: ReactNode
@@ -10,9 +12,10 @@ type EmptyStateProps = {
 }
 
 /** 没有内容可显示时，放在区域正中的标题、说明和按钮 */
-export function EmptyState({ title, children, action, onAction }: EmptyStateProps) {
+export function EmptyState({ icon, title, children, action, onAction }: EmptyStateProps) {
     return (
         <div className="flex h-full flex-1 flex-col items-center justify-center gap-2 px-6 pb-10 text-center">
+            {icon}
             <h2 className="text-xl font-medium">{title}</h2>
             <div className="max-w-100 text-balance text-ink-2 [&_code]:whitespace-nowrap">{children}</div>
             {action && (

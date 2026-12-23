@@ -15,8 +15,14 @@ const api: AgentHomeApi = {
     /** 弹出选择文件夹面板，返回路径，取消时返回 null */
     pickFolder: () => ipcRenderer.invoke('agent-home:pick-folder'),
 
+    /** 项目相关的方法，主进程那边在 main/projects.ts 里登记 */
+    listProjects: () => ipcRenderer.invoke('agent-home:list-projects'),
+    checkFolders: (folders) => ipcRenderer.invoke('agent-home:check-folders', folders),
+    saveProject: (draft) => ipcRenderer.invoke('agent-home:save-project', draft),
+    deleteProject: (projectId) => ipcRenderer.invoke('agent-home:delete-project', projectId),
+
     /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
-    createSession: (cwd) => ipcRenderer.invoke('agent-home:create-session', cwd),
+    createSession: (projectId) => ipcRenderer.invoke('agent-home:create-session', projectId),
     sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),

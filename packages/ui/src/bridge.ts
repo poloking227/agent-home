@@ -1,4 +1,4 @@
-import type { AgentHomeApi, CreateSessionResult } from '@agent-home/core'
+import type { AgentHomeApi, CreateSessionResult, ProjectDraft, SaveProjectResult } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -14,7 +14,7 @@ declare global {
 }
 
 /**
- * 让用户选择一个文件夹作为工作目录，取消时返回 null。
+ * 让用户选择一个文件夹，取消时返回 null。
  * 在 Electron 里弹出系统面板；在浏览器里预览时没有桥，直接返回一个假路径，方便调界面。
  */
 export async function pickFolder(): Promise<string | null> {
@@ -25,17 +25,30 @@ export async function pickFolder(): Promise<string | null> {
 }
 
 /**
- * 在 cwd 里启动一个 agent 会话，要等几秒。
+ * 在项目里启动一个 agent 会话，要等几秒。
  * 在浏览器里预览时没有主进程，直接返回失败，界面会像真的启动失败那样显示这句话。
  */
-export async function createSession(cwd: string): Promise<CreateSessionResult> {
+export async function createSession(projectId: string): Promise<CreateSessionResult> {
     if (!window.agentHome) {
         return { ok: false, error: 'The browser preview cannot connect to an agent. Run pnpm dev and use the desktop window.' }
     }
-    return window.agentHome.createSession(cwd)
+    return window.agentHome.createSession(projectId)
+}
+
+/** 保存项目。在浏览器里预览时不真的保存，直接当作成功，方便调界面 */
+export async function saveProject(draft: ProjectDraft): Promise<SaveProjectResult> {
+    if (!window.agentHome) {
+        return { ok: true, project: { id: draft.id ?? 'preview', name: draft.name || 'Preview', folders: draft.folders } }
+    }
+    return window.agentHome.saveProject(draft)
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */
 export function folderName(path: string): string {
     return path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
+}
+
+/** 把 macOS 用户目录的部分换成 ~，路径短一些。只用来显示 */
+export function shortPath(path: string): string {
+    return window.agentHome?.platform === 'darwin' ? path.replace(/^\/Users\/[^/]+/, '~') : path
 }
