@@ -6,7 +6,7 @@ export const CORE_VERSION = '0.1.0'
 
 export type { PermissionOption, AgentEvent, SessionEvent, ToolCallKind } from './event'
 
-export type { ModelChoice, ModelSettings } from './model'
+export type { AgentModel, ModelChoice, ModelSettings } from './model'
 
 export type { PermissionMode } from './permission'
 

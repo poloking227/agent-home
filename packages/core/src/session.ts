@@ -17,7 +17,7 @@ import {
 } from '@agentclientprotocol/sdk'
 import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
-import type { ModelSettings } from './model.ts'
+import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import { toAgentEvent, toModelSettings, toPermissionTitle, toTurnEnd } from './translate.ts'
 
@@ -91,6 +91,8 @@ export class AgentSession {
     private readonly stderr: () => string
     /** agent 提供的会话设置（模型、推理强度等）和它们当前的值，每次切换后换成 agent 返回的最新一份 */
     private configOptions: SessionConfigOption[]
+    /** 每个模型支持的推理强度，键是模型的 id，启动时由 readEfforts 填好 */
+    private readonly effortsByModel = new Map<string, ModelChoice[]>()
     /** 启动时有什么没能照设定来，可以直接给用户看；一切正常时没有 */
     notice?: string
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
@@ -195,6 +197,7 @@ export class AgentSession {
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
                 throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
             })
+            await instance.readEfforts()
             if (modelId !== undefined) await instance.useModel(modelId, effortId)
             return instance
         }
@@ -321,7 +324,7 @@ export class AgentSession {
 
     /** 当前的模型设置。agent 不支持选模型时是 undefined */
     get modelSettings(): ModelSettings | undefined {
-        return toModelSettings(this.configOptions)
+        return toModelSettings(this.configOptions, this.effortsByModel)
     }
 
     /**
@@ -336,6 +339,29 @@ export class AgentSession {
     /** 切换推理强度，规则和 setModel 相同。effortId 要是当前模型支持的 */
     setEffort(effortId: string): Promise<ModelSettings> {
         return this.setConfigOption('thought_level', effortId)
+    }
+
+    /**
+     * 记下每个模型支持的推理强度。ACP 只告诉我们当前模型的，所以挨个切换一遍，再换回来。
+     * 切换只改 agent 内存里的设置，9 个模型一共约 10 毫秒，不耗用量。只在启动时做，这时用户还不能操作。
+     */
+    private async readEfforts(): Promise<void> {
+        const original = this.modelSettings
+        if (!original) return
+        this.effortsByModel.set(original.modelId, original.efforts)
+        // 用户在 agent 的配置里自己填的模型不在官方列表里，也没有说明，切走以后就换不回来了。这时不查
+        if (!original.models.find((model) => model.id === original.modelId)?.description) return
+        try {
+            for (const { id } of original.models) {
+                if (id !== original.modelId) this.effortsByModel.set(id, (await this.setModel(id)).efforts)
+            }
+        } catch (error) {
+            // 查不到只是少几个选项，不影响使用
+            console.warn('[agent-session] could not read the reasoning efforts of every model:', error)
+        }
+        // 换不回来必须算启动失败：否则用户会在不知情的情况下用着别的模型
+        const { effortId } = await this.setModel(original.modelId)
+        if (original.effortId !== undefined && effortId !== original.effortId) await this.setEffort(original.effortId)
     }
 
     /** 启动时换成设定的模型和强度。模型会下线，设定可能已经用不了：这时用 agent 的默认，并在 notice 里说明，不算启动失败 */
