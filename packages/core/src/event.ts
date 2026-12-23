@@ -12,7 +12,7 @@ export type PermissionOption = {
 }
 
 /** 工具调用的进度：等待执行 → 执行中 → 完成 / 失败。tool_call 和 tool_call_update 共用 */
-/** 工具调用的操作类型：读文件、改文件（包括新建和删除）、运行命令。其他操作没有对应的值 */
+/** 工具调用的操作类型：读文件、改文件（包括新建）、运行命令。其他操作没有对应的值，包括删除文件和调用插件工具 */
 export type ToolCallKind = 'read' | 'edit' | 'run'
 
 type ToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed'

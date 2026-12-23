@@ -66,7 +66,8 @@ export function toAgentEvent(update: SessionUpdate, cwd: string): AgentEvent | n
  * 确定不了就保留原话，不去解析标题里的文字：各家 agent 的说法不同，猜错比啰嗦更糟。
  */
 function describeStep(step: ToolCall | ToolCallUpdate, title: string, cwd: string): { kind?: ToolCallKind; title: string } {
-    if (step.kind === 'execute') return { kind: 'run', title }
+    // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，靠这个区分
+    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title }
     const files = [
         ...(step.locations ?? []).map((location) => location.path),
         // 改文件时，改了哪些在 diff 里，locations 可能是空的
@@ -74,14 +75,27 @@ function describeStep(step: ToolCall | ToolCallUpdate, title: string, cwd: strin
     ]
     const names = [...new Set(files.map((file) => shortenPath(file, cwd)))].join(', ')
     if (names && step.kind === 'read') return { kind: 'read', title: names }
-    if (names && (step.kind === 'edit' || step.kind === 'delete')) return { kind: 'edit', title: names }
+    // 删除（delete）不能算成改文件，会误导用户，保留 agent 的原话
+    if (names && step.kind === 'edit') return { kind: 'edit', title: names }
     return { title }
+}
+
+/**
+ * 权限请求卡片上写的内容。改文件时 Codex 只说 "Editing files"，用户没法判断该不该同意，所以换成具体的文件；
+ * 其他情况用 agent 的原话，运行命令时就是命令本身。
+ */
+export function toPermissionTitle(step: ToolCallUpdate, cwd: string): string {
+    const title = step.title ?? 'The agent wants to perform an action'
+    const described = describeStep(step, title, cwd)
+    return described.kind === 'edit' ? `Edit ${described.title}` : title
 }
 
 /** 工作目录里的文件显示成相对路径，目录外的保持完整路径，让用户看得出它在外面 */
 function shortenPath(file: string, cwd: string): string {
     const relative = path.relative(cwd, file)
-    return relative === '' || relative.startsWith('..') || path.isAbsolute(relative) ? file : relative
+    // 只有 '..' 本身或 '../' 开头才是在外面；'..config' 这样的文件夹名是合法的
+    const outside = relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+    return relative === '' || outside ? file : relative
 }
 
 /**

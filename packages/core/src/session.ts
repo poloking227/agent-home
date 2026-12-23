@@ -18,7 +18,7 @@ import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelSettings } from './model.ts'
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from './permission.ts'
-import { toAgentEvent, toModelSettings, toTurnEnd } from './translate.ts'
+import { toAgentEvent, toModelSettings, toPermissionTitle, toTurnEnd } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
 export type AgentEventListener = (event: AgentEvent) => void
@@ -271,7 +271,7 @@ export class AgentSession {
         return new Promise((resolve) => {
             // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
             this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
-            this.onEvent({ type: 'permission_request', requestId, title: params.toolCall.title ?? 'The agent wants to perform an action', options })
+            this.onEvent({ type: 'permission_request', requestId, title: toPermissionTitle(params.toolCall, this.cwd), options })
         })
     }
 
