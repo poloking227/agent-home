@@ -187,9 +187,11 @@ function content() {
     const project = s.projects[s.current]
     if (!project) return `<div class="body"><div class="mid"><h2>Create your first project</h2><p>A project keeps its folders and chats in one place. It can hold more than one folder.</p><button class="btn main big" data-do="new">New project</button></div></div>`
     const bot = project.bots[s.bot]
-    const running = bot.model in MODELS ? bot : { model: '6.3 Astra', effort: 'High' }
-    const notice = s.notice ? `<div class="t2" role="status" style="width:calc(100% - 76px);max-width:692px;margin:0 auto 8px;font-size:13px">${esc(s.notice)}</div>` : ''
-    const composer = `${notice}<div class="composer"><span class="t3">Message ${esc(bot.name)}</span><div><span class="${bot.mode === 'Full access' ? 'bad' : ''}" style="display:flex;gap:6px;align-items:center">${icon('shield')}${bot.mode}</span><span>${running.model}, ${running.effort || 'Low'}</span><span class="send">${icon('up')}</span></div></div>`
+    // 已有的会话用启动时的设定，之后改 bot 不影响它
+    const own = bot.sessions[s.session]?.[2] ?? bot
+    const running = own.model in MODELS ? own : { model: '6.3 Astra', effort: 'High' }
+    const notice = s.notice && s.current === 0 && s.bot === 1 && s.session < 0 ? `<div class="t2" role="status" style="width:calc(100% - 76px);max-width:692px;margin:0 auto 8px;font-size:13px">${esc(s.notice)}</div>` : ''
+    const composer = `${notice}<div class="composer"><span class="t3">Message ${esc(bot.name)}</span><div><span class="${own.mode === 'Full access' ? 'bad' : ''}" style="display:flex;gap:6px;align-items:center">${icon('shield')}${own.mode}</span><span>${running.model}, ${running.effort || 'Low'}</span><span class="send">${icon('up')}</span></div></div>`
     const where = project.folders.map(base).join(', ')
     const [title] = bot.sessions[s.session] ?? [null]
     if (!title) {
@@ -250,7 +252,11 @@ const DO = {
     savebot: () => {
         const { isNew, name, does, model, effort, mode } = s.dialog, bots = s.projects[s.current].bots
         if (!name.trim()) return document.getElementById('name').focus()
-        if (isNew) { bots.push({ name: name.trim(), does, model, effort, mode, open: true, sessions: [] }); Object.assign(s, { bot: bots.length - 1, session: -1 }) } else Object.assign(bots[s.bot], { name: name.trim(), does, model, effort, mode })
+        if (isNew) { bots.push({ name: name.trim(), does, model, effort, mode, open: true, sessions: [] }); Object.assign(s, { bot: bots.length - 1, session: -1 }) } else {
+            const { model: m, effort: e, mode: p } = bots[s.bot]
+            for (const session of bots[s.bot].sessions) session[2] ??= { model: m, effort: e, mode: p }
+            Object.assign(bots[s.bot], { name: name.trim(), does, model, effort, mode })
+        }
         s.notice = ''
         s.dialog = null
     },
