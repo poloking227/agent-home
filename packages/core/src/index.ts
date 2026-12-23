@@ -1,9 +1,11 @@
 /**
- * @agent-home/core — runs in the Electron main process (Node).
- * Will hold agent detection, session management and the ACP adapter.
+ * @agent-home/core 的主入口：界面、preload、主进程都可以引入。
+ * 这里只放类型和不依赖 Node 的东西；启动进程、读文件的代码从 @agent-home/core/node 引入（见 node.ts）。
  */
 export const CORE_VERSION = '0.1.0'
 
 export type { PermissionOption, AgentEvent, SessionEvent } from './event'
 
-export type { AgentHomeApi } from './api'
+export type { PermissionMode } from './permission'
+
+export type { AgentHomeApi, CreateSessionResult } from './api'

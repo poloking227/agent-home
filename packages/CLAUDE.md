@@ -10,7 +10,7 @@ Agent Home 的源码都在这里，是一个 pnpm workspace，分为三个子包
 | [`@agent-home/ui`](ui) | 浏览器（Electron 渲染进程） | React 界面、组件、样式 |
 | [`@agent-home/desktop`](desktop) | Electron | 主进程入口、窗口、preload 桥接、渲染进程入口、打包配置 |
 
-界面目前由 `ui/src/chat/fakeAgent.ts` 模拟的事件驱动，还没有接入 core。接入后删除 fakeAgent，改为通过 `window.agentHome` 接收 `SessionEvent`。
+界面通过 `window.agentHome` 创建会话、发消息，并接收 `SessionEvent`。在普通浏览器里单独预览 ui 时没有这个对象，只能看界面，不能对话。
 
 ## 依赖方向
 
@@ -66,6 +66,7 @@ pnpm --filter @agent-home/desktop add -D <包名>
 - 开启了 `strict` 和 `noUncheckedIndexedAccess`：数组下标和 Record 取值的类型都可能是 `undefined`，要显式处理。
 - 开启了 `verbatimModuleSyntax`：只用作类型的导入必须写成 `import type`。
 - 开启了 `noUnusedLocals` / `noUnusedParameters`：不留未使用的变量和参数。
+- 代码注释用中文（配置文件里的也是），其余一律用英文：界面文案、日志、报错、脚本输出。注释里提到界面上的字时，写它实际显示的英文。
 - core 和 ui 直接以源码（`src/index.ts`）被引用，不单独编译，所以不需要写 build 脚本。
 
 ## 跨平台（macOS + Windows）
@@ -80,7 +81,6 @@ pnpm --filter @agent-home/desktop add -D <包名>
 
 - 样式用 Tailwind CSS v4，入口是 [ui/src/styles.css](ui/src/styles.css)。ui 包在渲染进程根目录之外，所以靠 `@source` 指令扫描类名，新增目录不用额外配置。
 - macOS 隐藏了标题栏：窗口顶部需要保留拖拽区（`[-webkit-app-region:drag]`），可点击的元素不要放在拖拽区里。
-- 界面文案目前用中文。
 
 ## 改完后验证
 

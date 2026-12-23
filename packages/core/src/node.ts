@@ -1,0 +1,9 @@
+/**
+ * @agent-home/core/node：只给 Node 环境用的入口（Electron 主进程、playground 脚本）。
+ *
+ * 和 @agent-home/core 分开，是因为这里的代码会引入 node:child_process 等 Node 模块。
+ * 界面运行在浏览器里，没有 Node 的类型，如果从主入口导出这些，界面的类型检查会报错。
+ * 所以：类型和界面也能用的东西放 index.ts；要启动进程、读文件的东西放这里。
+ */
+export { AgentSession, type AgentEventListener } from './session.ts'
+export { DEFAULT_PERMISSION_MODE, isPermissionMode } from './permission.ts'

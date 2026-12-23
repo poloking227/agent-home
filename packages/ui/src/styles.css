@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-/* This package lives outside the renderer root, so point Tailwind at it explicitly. */
+/* 本包在渲染进程的根目录之外，要用 @source 明确告诉 Tailwind 来这里扫描类名 */
 @source "./";
 
 /*

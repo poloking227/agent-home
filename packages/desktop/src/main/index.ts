@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron'
+import { registerSessionHandlers } from './sessions'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -9,7 +10,7 @@ function createWindow(): void {
         minHeight: 500,
         show: false,
         backgroundColor: '#0a0a0a',
-        // macOS: hide the title bar but keep the traffic lights.
+        // macOS 上隐藏标题栏，保留左上角的红绿灯按钮
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         webPreferences: {
             preload: join(__dirname, '../preload/index.js'),
@@ -20,10 +21,16 @@ function createWindow(): void {
 
     win.once('ready-to-show', () => win.show())
 
-    // Open external links in the system browser instead of inside the app.
+    // 外部链接用系统浏览器打开，不在 App 里打开
     win.webContents.setWindowOpenHandler(({ url }) => {
         void shell.openExternal(url)
         return { action: 'deny' }
+    })
+
+    // 不允许窗口跳转到别的页面：preload 会给新页面也装上 window.agentHome，它就能启动 agent 了。
+    // 地址不变的是刷新（开发时的热更新也会这样做），放行
+    win.webContents.on('will-navigate', (event) => {
+        if (event.url !== win.webContents.getURL()) event.preventDefault()
     })
 
     const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -52,7 +59,7 @@ app.whenReady().then(() => {
         const win = BrowserWindow.fromWebContents(event.sender)
         // 正常使用时不会找不到窗口，真出现了说明程序有问题，报错让网页那边的 await 抛出
         if (!win) {
-            throw new Error('Cannot find the window that sent the IPC message.')
+            throw new Error('Cannot find the window that sent the IPC message')
         }
         const { canceled, filePaths } = await dialog.showOpenDialog(win, {
             properties: ['openDirectory', 'createDirectory'],
@@ -62,6 +69,9 @@ app.whenReady().then(() => {
         }
         return filePaths[0] ?? null
     })
+
+    /** 会话相关的频道（创建会话、发消息、回答权限请求等）都在 sessions.ts 里登记 */
+    registerSessionHandlers()
 
     createWindow()
     app.on('activate', () => {

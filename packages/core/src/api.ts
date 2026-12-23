@@ -1,3 +1,16 @@
+import type { SessionEvent } from './event.ts'
+import type { PermissionMode } from './permission.ts'
+
+/**
+ * createSession 的结果。用结果对象而不是抛异常：Electron 会给跨进程抛出的错误加上
+ * "Error invoking remote method ..." 前缀，界面拿到的文字没法直接给用户看。
+ */
+export type CreateSessionResult =
+    /** 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式 */
+    | { ok: true; sessionId: string; permissionMode: PermissionMode }
+    /** 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found */
+    | { ok: false; error: string }
+
 /**
  * 网页里 window.agentHome 的约定：preload 按它把功能放到桥上，界面按它调用。
  * 改这个类型就是改界面和主进程之间的约定，preload、主进程、界面要一起改。
@@ -17,4 +30,32 @@ export type AgentHomeApi = {
      * 用户点了取消时返回 null，这不是错误，调用方直接忽略就行。
      */
     pickFolder: () => Promise<string | null>
+
+    /**
+     * 在 cwd 目录里启动一个 agent 会话（目前固定是 Codex），要等几秒；太久没启动好会返回失败。
+     * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
+     */
+    createSession: (cwd: string) => Promise<CreateSessionResult>
+    /**
+     * 发一条消息，发出去就返回，不等这一轮结束。
+     * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
+     * sessionId 不存在时会抛出错误。
+     */
+    sendPrompt: (sessionId: string, text: string) => Promise<void>
+    /** 回答一个权限请求：requestId 和 optionId 都来自 permission_request 事件。会话或请求已不存在时忽略 */
+    respondPermission: (sessionId: string, requestId: string, optionId: string) => Promise<void>
+    /**
+     * 切换会话的权限模式，从下一轮开始生效，正在进行的这一轮不受影响。
+     * agent 确认后才返回；会话不存在或切换失败时抛出错误，模式保持不变。
+     */
+    setPermissionMode: (sessionId: string, mode: PermissionMode) => Promise<void>
+    /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */
+    cancelTurn: (sessionId: string) => Promise<void>
+    /** 关闭会话，结束背后的 agent 进程。之后这个 sessionId 不能再用。会话不存在时忽略 */
+    closeSession: (sessionId: string) => Promise<void>
+    /**
+     * 订阅事件：所有会话的事件都从这里来，用 SessionEvent.sessionId 区分属于哪个会话。
+     * 返回一个函数，调用它就取消订阅；React 组件卸载时要调用，否则监听会越积越多。
+     */
+    onSessionEvent: (listener: (event: SessionEvent) => void) => () => void
 }

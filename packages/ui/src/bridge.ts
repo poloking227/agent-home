@@ -1,4 +1,4 @@
-import type { AgentHomeApi } from '@agent-home/core'
+import type { AgentHomeApi, CreateSessionResult } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -22,6 +22,17 @@ export async function pickFolder(): Promise<string | null> {
         return '/Users/demo/Projects/preview-project'
     }
     return window.agentHome.pickFolder()
+}
+
+/**
+ * 在 cwd 里启动一个 agent 会话，要等几秒。
+ * 在浏览器里预览时没有主进程，直接返回失败，界面会像真的启动失败那样显示这句话。
+ */
+export async function createSession(cwd: string): Promise<CreateSessionResult> {
+    if (!window.agentHome) {
+        return { ok: false, error: 'The browser preview cannot connect to an agent. Run pnpm dev and use the desktop window.' }
+    }
+    return window.agentHome.createSession(cwd)
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */

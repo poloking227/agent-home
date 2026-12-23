@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import type { AgentHomeApi } from '@agent-home/core'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { AgentHomeApi, SessionEvent } from '@agent-home/core'
 
 /**
  * 网页能用的全部功能：这个对象会出现在网页的 window.agentHome 上。
@@ -14,6 +14,27 @@ const api: AgentHomeApi = {
 
     /** 弹出选择文件夹面板，返回路径，取消时返回 null */
     pickFolder: () => ipcRenderer.invoke('agent-home:pick-folder'),
+
+    /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
+    createSession: (cwd) => ipcRenderer.invoke('agent-home:create-session', cwd),
+    sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
+    respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
+    setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),
+    cancelTurn: (sessionId) => ipcRenderer.invoke('agent-home:cancel-turn', sessionId),
+    closeSession: (sessionId) => ipcRenderer.invoke('agent-home:close-session', sessionId),
+
+    /**
+     * 订阅主进程推来的会话事件，返回取消订阅的函数。
+     * 只把数据（message）交给网页，不交出 Electron 的 event 参数：
+     * 它带着 ipcRenderer 本身，网页拿到就能绕过这座桥随意发 IPC 消息。
+     */
+    onSessionEvent: (listener) => {
+        const handler = (_event: IpcRendererEvent, message: SessionEvent) => listener(message)
+        ipcRenderer.on('agent-home:session-event', handler)
+        return () => {
+            ipcRenderer.removeListener('agent-home:session-event', handler)
+        }
+    },
 }
 
 contextBridge.exposeInMainWorld('agentHome', api)

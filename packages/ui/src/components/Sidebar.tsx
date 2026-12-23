@@ -16,11 +16,11 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: Sideba
             <div className="h-13 shrink-0 [-webkit-app-region:drag]" />
 
             <div className="flex items-center justify-between px-4 pb-1">
-                <span className="text-[11px] font-semibold text-black/45 dark:text-white/45">会话</span>
+                <span className="text-[11px] font-semibold text-black/45 dark:text-white/45">Sessions</span>
                 <button
                     type="button"
                     onClick={onNewSession}
-                    title="新会话"
+                    title="New session"
                     className="rounded-md p-1 text-black/55 hover:bg-black/5 dark:text-white/55 dark:hover:bg-white/10"
                 >
                     <PlusIcon />
@@ -40,7 +40,7 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: Sideba
                             <div className="truncate font-medium">{session.title}</div>
                             <div className={`flex items-center gap-1.5 text-[11px] ${selected ? 'text-white/80' : 'text-black/45 dark:text-white/45'}`}>
                                 {session.running && <span className="size-1.5 rounded-full bg-green-500" />}
-                                {session.agentName} · {session.running ? '运行中' : '空闲'}
+                                {session.agentName} · {statusText(session)}
                             </div>
                         </button>
                     )
@@ -48,4 +48,11 @@ export function Sidebar({ sessions, selectedId, onSelect, onNewSession }: Sideba
             </nav>
         </aside>
     )
+}
+
+/** 列表里显示的状态文字。先看有没有启动好，启动好了再看是否正在进行一轮对话 */
+function statusText(session: SessionView): string {
+    if (session.status === 'starting') return 'Starting'
+    if (session.status === 'failed') return 'Failed to start'
+    return session.running ? 'Running' : 'Idle'
 }

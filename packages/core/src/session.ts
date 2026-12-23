@@ -1,0 +1,309 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { stat } from 'node:fs/promises'
+import { Readable, Writable } from 'node:stream'
+import {
+    client,
+    methods,
+    ndJsonStream,
+    PROTOCOL_VERSION,
+    RequestError,
+    type ActiveSession,
+    type ClientConnection,
+    type RequestPermissionRequest,
+    type RequestPermissionResponse,
+} from '@agentclientprotocol/sdk'
+import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
+import type { AgentEvent, PermissionOption } from './event.ts'
+import { DEFAULT_PERMISSION_MODE, type PermissionMode } from './permission.ts'
+import { toAgentEvent, toTurnEnd } from './translate.ts'
+
+/** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
+export type AgentEventListener = (event: AgentEvent) => void
+
+/** codex-acp 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
+const STDERR_LIMIT = 8_000
+
+/**
+ * 启动 codex-acp 后，最多等这么久（正常约 6 秒）。
+ * ACP 的请求没有自带超时，不限时的话，对方卡住时会话会永远停在"启动中"。
+ */
+const START_TIMEOUT_MS = 30_000
+
+/** 回答"取消"：用户停止了这一轮、关闭了会话，或者这一轮已经结束时，都这样回答还在等的权限请求 */
+const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } }
+
+/** 一个还在等用户回答的权限请求 */
+type PendingPermission = {
+    /** agent 给出的选项 id，用来检查用户的回答是不是其中之一 */
+    optionIds: string[]
+    /** 调用它，agent 那边等着的请求就得到了答案 */
+    resolve: (response: RequestPermissionResponse) => void
+}
+
+/**
+ * 收集进程的错误输出，返回一个函数，调用它得到目前收集到的内容（只保留最后一段）。
+ * 要在进程启动后马上调用：启动失败时最需要这些内容；而且没人读的话，输出多了会把进程堵住。
+ */
+function collectStderr(child: ChildProcessWithoutNullStreams): () => string {
+    let output = ''
+    child.stderr.on('data', (chunk: Buffer) => {
+        output = (output + chunk.toString()).slice(-STDERR_LIMIT)
+    })
+    return () => output
+}
+
+/**
+ * 和一个 agent 的一次会话，也就是左侧列表里的一个对话。
+ * 每个会话各自启动一个 codex-acp 进程，会话关闭时进程一起结束。
+ *
+ * 用法：
+ *   const session = await AgentSession.start(cwd, onEvent)
+ *   await session.prompt('...')   // 这一轮的事件陆续交给 onEvent，最后一个一定是 turn_end
+ *   session.respondPermission(requestId, optionId)   // 收到 permission_request 事件后，用户选好时调用
+ *   session.close()
+ *
+ * 这个类只认 AgentEvent，不知道 Electron 和界面的存在；事件最后去哪，由 onEvent 决定。
+ */
+export class AgentSession {
+    private readonly child: ChildProcessWithoutNullStreams
+    private readonly connection: ClientConnection
+    private readonly session: ActiveSession
+    private readonly onEvent: AgentEventListener
+    /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
+    private readonly stderr: () => string
+    /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
+    private running = false
+    /** close() 之后为 true，用来区分"被关掉"和"出错" */
+    private closed = false
+    /**
+     * 还在等用户回答的权限请求，键是我们生成的 requestId（也就是 permission_request 事件里的那个）。
+     * 存的是 Promise 的 resolve：agent 的请求一直挂着，直到 respondPermission 或取消时调用它。
+     */
+    private readonly pendingPermissions = new Map<string, PendingPermission>()
+
+    /**
+     * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
+     * 因为启动要 await 好几步，而 constructor 不能是 async 的。
+     */
+    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, onEvent: AgentEventListener, stderr: () => string) {
+        this.child = child
+        this.connection = connection
+        this.session = session
+        this.onEvent = onEvent
+        this.stderr = stderr
+    }
+
+    /**
+     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话 → 设置权限模式。
+     * 任何一步失败都会关掉已经启动的进程，然后抛出错误，错误信息可以直接给用户看。
+     *
+     * @param cwd agent 的工作目录，agent 在这里读写文件
+     * @param onEvent 之后每一轮对话的事件都交给它
+     * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
+     */
+    static async start(cwd: string, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+        // 先检查工作目录：目录不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示
+        const isDirectory = await stat(cwd).then(
+            (info) => info.isDirectory(),
+            () => false,
+        )
+        if (!isDirectory) {
+            throw new Error(`Folder does not exist: ${cwd}`)
+        }
+
+        const codexPath = await findCodex()
+        if (!codexPath) {
+            throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
+        }
+        // 查找 codex 要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
+        signal?.throwIfAborted()
+
+        // codex-acp 是个 Node 程序，用当前正在运行的程序（process.execPath）来启动它，用户不需要另装 Node。
+        // 在 Electron 主进程里，process.execPath 是 Electron 本身，直接运行会再打开一个 App；
+        // 加上 ELECTRON_RUN_AS_NODE=1，它才会像普通的 node 一样只运行脚本。在普通 Node 里这个变量没有作用。
+        const child = spawn(process.execPath, [codexAcpEntry()], {
+            cwd,
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: { ...process.env, CODEX_PATH: codexPath, ELECTRON_RUN_AS_NODE: '1' },
+        })
+        // 进程启动失败时会触发 error 事件。没人监听的 error 事件会让整个主进程崩溃，
+        // 所以这里一定要监听。具体的失败会表现为下面的连接请求出错，在 catch 里统一处理。
+        child.on('error', () => {})
+        const stderr = collectStderr(child)
+
+        // ACP 的消息格式是每行一个 JSON；toWeb 把 Node 的流转成 SDK 要求的 Web 标准流
+        const stream = ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>)
+
+        // 处理函数要在连接之前登记，可那时会话对象还没造出来，所以先留一个空位，造好后再填进去。
+        // 会话建好之前 agent 不会发权限请求；万一发了，就回答取消。
+        let instance: AgentSession | undefined
+        const app = client({ name: 'agent-home' }).onRequest(methods.client.session.requestPermission, ({ params }) =>
+            instance ? instance.askPermission(params) : CANCELLED,
+        )
+
+        // 用 connect 而不是 M0 的 connectWith：connectWith 的回调一结束连接就关了，
+        // 而会话要一直开着，等用户发下一条消息。connect 返回的连接会保持到 close() 为止。
+        const connection = app.connect(stream)
+
+        /** 和 agent 握手的几步，全部成功才算启动完成 */
+        const handshake = async (): Promise<AgentSession> => {
+            await connection.agent.request(methods.agent.initialize, {
+                protocolVersion: PROTOCOL_VERSION,
+                clientCapabilities: {},
+                clientInfo: { name: 'agent-home', version: '0.1.0' },
+            })
+            const session = await connection.agent.buildSession(cwd).start()
+            instance = new AgentSession(child, connection, session, onEvent, stderr)
+            // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
+            // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
+            await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
+                throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
+            })
+            return instance
+        }
+
+        // 一个永远不会成功、只会失败的 Promise：超时或者外部放弃启动时失败。
+        // 下面用 Promise.race 让它和握手赛跑，谁先有结果就用谁的，这样握手卡住时也能走进 catch 去清理
+        let giveUp: (reason: unknown) => void = () => {}
+        const gaveUp = new Promise<never>((_resolve, reject) => {
+            giveUp = reject
+        })
+        const timer = setTimeout(() => giveUp(new Error(`Codex did not start within ${START_TIMEOUT_MS / 1000} seconds. Try again.`)), START_TIMEOUT_MS)
+        const handleAbort = (): void => giveUp(signal?.reason)
+        signal?.addEventListener('abort', handleAbort)
+
+        try {
+            return await Promise.race([handshake(), gaveUp])
+        } catch (error) {
+            // 主动放弃不是故障，不用记日志
+            if (!signal?.aborted) console.error('[agent-session] start failed:', error, stderr())
+            connection.close()
+            child.kill()
+            if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
+                throw new Error('Codex needs you to sign in. Run `codex login` in a terminal, then try again.')
+            }
+            throw error
+        } finally {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', handleAbort)
+        }
+    }
+
+    /** ACP 的会话 id，由 agent 生成 */
+    get id(): string {
+        return this.session.sessionId
+    }
+
+    /**
+     * 发出一条消息，并把这一轮的事件陆续交给 onEvent，直到这一轮结束才返回。
+     * 不管怎么结束（正常、取消、出错），最后都会发出一个 turn_end，界面靠它恢复输入框。
+     * agent 出错不会抛异常，而是变成 reason 为 'error' 的 turn_end；
+     * 只有上一轮还没结束就又调用时才会抛异常，这是调用方的错误。
+     */
+    async prompt(text: string): Promise<void> {
+        if (this.running) {
+            throw new Error('The previous turn is still running, cannot send a new message')
+        }
+        this.running = true
+        try {
+            // 不 await：prompt 要等整轮结束才兑现，而我们要边等边处理中途的消息。
+            // 它的结果（或错误）SDK 会放进队列，从下面的 nextUpdate() 里取出来，所以这里可以放心丢掉。
+            void this.session.prompt(text)
+            for (;;) {
+                const message = await this.session.nextUpdate()
+                if (message.kind === 'stop') {
+                    this.onEvent(toTurnEnd(message.stopReason))
+                    return
+                }
+                const event = toAgentEvent(message.update)
+                if (event) this.onEvent(event)
+            }
+        } catch (error) {
+            // 走到这里有两种情况：close() 关掉了会话，或者 agent 出错（进程崩溃、请求失败等）
+            if (this.closed) {
+                this.onEvent({ type: 'turn_end', reason: 'cancelled' })
+            } else {
+                console.error('[agent-session] turn failed:', error, this.stderr())
+                this.onEvent({ type: 'turn_end', reason: 'error' })
+            }
+        } finally {
+            this.running = false
+            // 一轮结束了，还挂着的权限请求已经没有意义（正常情况下这里是空的）
+            this.cancelPendingPermissions()
+        }
+    }
+
+    /**
+     * 回答一个权限请求。由界面上用户点选项后调用（经过主进程转过来）。
+     * requestId 来自 permission_request 事件，optionId 是其中某个选项的 id。
+     * 找不到这个请求时直接忽略：用户连点两下，或者这一轮刚好已经取消，都会出现这种情况。
+     */
+    respondPermission(requestId: string, optionId: string): void {
+        const request = this.pendingPermissions.get(requestId)
+        if (!request) return
+        if (!request.optionIds.includes(optionId)) {
+            // agent 没给过这个选项，转给它结果不可预测；不回答，请求继续等着
+            console.warn(`[agent-session] permission request ${requestId} has no option ${optionId}, ignored`)
+            return
+        }
+        this.pendingPermissions.delete(requestId)
+        request.resolve({ outcome: { outcome: 'selected', optionId } })
+    }
+
+    /**
+     * agent 发来权限请求时由 start() 里登记的处理函数调用。
+     * 发出 permission_request 事件让界面显示卡片，返回一个暂时不兑现的 Promise：
+     * agent 会一直等它，直到 respondPermission 或取消时才兑现。
+     */
+    private askPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> | RequestPermissionResponse {
+        if (this.closed) return CANCELLED
+        const requestId = randomUUID()
+        const options: PermissionOption[] = params.options.map((option) => ({ id: option.optionId, label: option.name, kind: option.kind }))
+        return new Promise((resolve) => {
+            // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
+            this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
+            this.onEvent({ type: 'permission_request', requestId, title: params.toolCall.title ?? 'The agent wants to perform an action', options })
+        })
+    }
+
+    /** 把所有还在等的权限请求都回答为"取消"。ACP 规定：客户端取消一轮时必须这样做，否则 agent 会一直等 */
+    private cancelPendingPermissions(): void {
+        for (const request of this.pendingPermissions.values()) {
+            request.resolve(CANCELLED)
+        }
+        this.pendingPermissions.clear()
+    }
+
+    /**
+     * 切换权限模式，agent 确认后才返回；agent 不接受时抛出错误，模式保持不变。
+     * 从下一轮开始生效：正在进行的这一轮仍按原来的模式走完，想马上拦住它只能 cancel()。
+     */
+    async setPermissionMode(mode: PermissionMode): Promise<void> {
+        await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.session.sessionId, modeId: CODEX_MODE_IDS[mode] })
+    }
+
+    /**
+     * 请 agent 停止当前这一轮。只是"请求"：agent 收尾后会以 reason 为 'cancelled' 的 turn_end 结束这一轮，
+     * 那个事件仍然由 prompt() 发出。还在等用户回答的权限请求会一并回答为"取消"。
+     * 没有进行中的对话时什么也不做。
+     */
+    cancel(): void {
+        if (!this.running) return
+        void this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.session.sessionId })
+        this.cancelPendingPermissions()
+    }
+
+    /**
+     * 关闭会话：不再接收消息，断开连接，结束 codex-acp 进程。之后这个对象不能再用。
+     * 如果有一轮正在进行，它会以 reason 为 'cancelled' 的 turn_end 结束。
+     */
+    close(): void {
+        if (this.closed) return
+        this.closed = true
+        this.cancelPendingPermissions()
+        this.session.dispose()
+        this.connection.close()
+        this.child.kill()
+    }
+}

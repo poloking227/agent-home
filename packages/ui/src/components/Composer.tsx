@@ -1,17 +1,26 @@
+import type { PermissionMode } from '@agent-home/core'
 import { useState, type KeyboardEvent } from 'react'
 import { ArrowUpIcon, StopIcon } from './icons'
+import { PermissionModeMenu, permissionModeLabel } from './PermissionModeMenu'
 
 type ComposerProps = {
     agentName: string
     running: boolean
+    /** 会话还不能用（正在启动或启动失败），此时不能输入 */
+    disabled: boolean
+    /** 会话还没启动好时没有值，此时不显示权限模式按钮 */
+    permissionMode?: PermissionMode
+    /** 最近一次切换权限模式失败了，要告诉用户现在实际是哪一档 */
+    permissionModeFailed?: boolean
     onSend: (text: string) => void
     onStop: () => void
+    onChangePermissionMode: (mode: PermissionMode) => void
 }
 
 /** 底部悬浮的玻璃输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
-export function Composer({ agentName, running, onSend, onStop }: ComposerProps) {
+export function Composer({ agentName, running, disabled, permissionMode, permissionModeFailed, onSend, onStop, onChangePermissionMode }: ComposerProps) {
     const [text, setText] = useState('')
-    const canSend = text.trim() !== '' && !running
+    const canSend = text.trim() !== '' && !running && !disabled
 
     function send() {
         if (!canSend) return
@@ -30,24 +39,31 @@ export function Composer({ agentName, running, onSend, onStop }: ComposerProps) 
     return (
         // 外层铺满底部但不挡鼠标（pointer-events-none），只有中间的输入框能点
         <div className="pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-4">
+            {permissionMode && permissionModeFailed && (
+                <div role="alert" className="mx-auto mb-1.5 max-w-3xl px-4 text-right text-xs text-red-500">
+                    Could not switch. Still using {permissionModeLabel(permissionMode)}.
+                </div>
+            )}
             <div className="pointer-events-auto mx-auto flex max-w-3xl items-end gap-2 rounded-[22px] border border-white/70 bg-white/70 py-1.5 pr-1.5 pl-4 shadow-lg shadow-black/10 backdrop-blur-xl backdrop-saturate-150 dark:border-white/10 dark:bg-neutral-800/70 dark:shadow-black/40">
                 <textarea
                     rows={1}
                     value={text}
+                    disabled={disabled}
                     onChange={(event) => setText(event.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder={`给 ${agentName} 发消息`}
+                    placeholder={`Message ${agentName}`}
                     className="field-sizing-content max-h-40 min-h-7 flex-1 resize-none bg-transparent py-1 leading-5 outline-none placeholder:text-black/35 dark:placeholder:text-white/35"
                 />
+                {permissionMode && <PermissionModeMenu mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
                 {running ? (
-                    <button type="button" onClick={onStop} title="停止" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
+                    <button type="button" onClick={onStop} title="Stop" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">
                         <StopIcon />
                     </button>
                 ) : (
                     <button
                         type="button"
                         onClick={send}
-                        title="发送"
+                        title="Send"
                         className={`flex size-7 shrink-0 items-center justify-center rounded-full text-white ${canSend ? 'bg-accent' : 'bg-black/15 dark:bg-white/15'}`}
                     >
                         <ArrowUpIcon />

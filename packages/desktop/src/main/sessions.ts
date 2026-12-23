@@ -1,0 +1,157 @@
+import { randomUUID } from 'node:crypto'
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import type { AgentEvent, CreateSessionResult, SessionEvent } from '@agent-home/core'
+import { AgentSession, DEFAULT_PERMISSION_MODE, isPermissionMode } from '@agent-home/core/node'
+
+/**
+ * 主进程里的会话管理：把 core 的 AgentSession 接到 IPC 上。
+ * 网页通过 window.agentHome 的会话方法（见 core 的 AgentHomeApi）调到这里，
+ * 会话产生的事件用 webContents.send 推回发起它的那个窗口。
+ */
+
+/** 推送事件用的频道。preload 用 ipcRenderer.on 监听同一个名字，两边要一致 */
+const SESSION_EVENT_CHANNEL = 'agent-home:session-event'
+
+/** 一个开着的会话 */
+type OpenSession = {
+    session: AgentSession
+    /** 发起这个会话的窗口（的网页内容）。事件只推给它，也只有它能操作这个会话 */
+    owner: WebContents
+}
+
+/** 所有开着的会话，键是主进程生成的 sessionId */
+const sessions = new Map<string, OpenSession>()
+
+/**
+ * 正在启动、还没有放进 sessions 的会话。值是发起它的窗口，键用来中途放弃启动。
+ * 启动要几秒，这期间窗口可能关闭或刷新，要能找到它们并结束进程。
+ */
+const startingSessions = new Map<AbortController, WebContents>()
+
+/** 已经监听过的窗口，避免同一个窗口重复监听 */
+const watchedOwners = new WeakSet<WebContents>()
+
+/**
+ * 登记会话相关的 IPC 频道，并在 App 退出时关闭所有会话。
+ * 要在创建窗口之前调用（和 ping、pick-folder 一样），网页一加载就可能发请求。
+ */
+export function registerSessionHandlers(): void {
+    ipcMain.handle('agent-home:create-session', async (event, cwd: unknown): Promise<CreateSessionResult> => {
+        if (typeof cwd !== 'string') {
+            return { ok: false, error: 'Invalid folder' }
+        }
+        const owner = event.sender
+        // 先生成 id：启动过程中还用不到，但回调里推事件要带上它
+        const sessionId = randomUUID()
+        const send = (agentEvent: AgentEvent): void => {
+            // 窗口关掉后 webContents 就销毁了，再 send 会报错
+            if (owner.isDestroyed()) return
+            const message: SessionEvent = { sessionId, event: agentEvent }
+            owner.send(SESSION_EVENT_CHANNEL, message)
+        }
+
+        // 监听要在启动之前就装好，启动过程中窗口关闭或刷新也能处理
+        closeSessionsWhenPageGone(owner)
+        const starting = new AbortController()
+        startingSessions.set(starting, owner)
+        try {
+            const session = await AgentSession.start(cwd, send, starting.signal)
+            sessions.set(sessionId, { session, owner })
+            return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE }
+        } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        } finally {
+            startingSessions.delete(starting)
+        }
+    })
+
+    ipcMain.handle('agent-home:send-prompt', (event, sessionId: unknown, text: unknown) => {
+        const session = findSession(event, sessionId)
+        if (!session) {
+            throw new Error(`Session not found: ${String(sessionId)}`)
+        }
+        if (typeof text !== 'string') {
+            throw new Error('Invalid message text')
+        }
+        // 不等这一轮结束就返回，进展都通过事件推给网页。
+        // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
+        session.prompt(text).catch((error: unknown) => {
+            console.error('[sessions] sendPrompt failed:', error)
+        })
+    })
+
+    ipcMain.handle('agent-home:respond-permission', (event, sessionId: unknown, requestId: unknown, optionId: unknown) => {
+        if (typeof requestId !== 'string' || typeof optionId !== 'string') return
+        findSession(event, sessionId)?.respondPermission(requestId, optionId)
+    })
+
+    ipcMain.handle('agent-home:set-permission-mode', async (event, sessionId: unknown, mode: unknown) => {
+        const session = findSession(event, sessionId)
+        if (!session) {
+            throw new Error(`Session not found: ${String(sessionId)}`)
+        }
+        if (!isPermissionMode(mode)) {
+            throw new Error(`Invalid permission mode: ${String(mode)}`)
+        }
+        await session.setPermissionMode(mode)
+    })
+
+    ipcMain.handle('agent-home:cancel-turn', (event, sessionId: unknown) => {
+        findSession(event, sessionId)?.cancel()
+    })
+
+    ipcMain.handle('agent-home:close-session', (event, sessionId: unknown) => {
+        if (findSession(event, sessionId)) {
+            closeSession(sessionId as string)
+        }
+    })
+
+    // 退出 App 时结束所有 agent 进程，不留在后台
+    app.on('will-quit', () => {
+        for (const starting of startingSessions.keys()) {
+            starting.abort(new Error('The app is quitting'))
+        }
+        for (const sessionId of [...sessions.keys()]) {
+            closeSession(sessionId)
+        }
+    })
+}
+
+/**
+ * 按 sessionId 找到会话。找不到，或者会话不是这个窗口发起的，都返回 undefined：
+ * 一个窗口只能操作自己的会话。sessionId 来自网页，类型也要检查。
+ */
+function findSession(event: IpcMainInvokeEvent, sessionId: unknown): AgentSession | undefined {
+    if (typeof sessionId !== 'string') return undefined
+    const open = sessions.get(sessionId)
+    if (!open || open.owner !== event.sender) return undefined
+    return open.session
+}
+
+function closeSession(sessionId: string): void {
+    sessions.get(sessionId)?.session.close()
+    sessions.delete(sessionId)
+}
+
+/**
+ * 发起会话的页面不在了，就关掉它的所有会话，包括正在启动的。有三种情况：
+ * - destroyed：窗口关闭。macOS 上关掉窗口 App 不会退出，不处理的话 agent 进程会一直留在后台
+ * - did-navigate：页面刷新。窗口还在，但新页面不知道旧的 sessionId，没法再操作这些会话。
+ *   不要换成 did-start-navigation：跳转被 will-navigate 拦下时它也会触发，会误关正在用的会话
+ * - render-process-gone：网页进程崩溃
+ */
+function closeSessionsWhenPageGone(owner: WebContents): void {
+    if (watchedOwners.has(owner)) return
+    watchedOwners.add(owner)
+    const closeAll = (): void => {
+        for (const [starting, startingOwner] of startingSessions) {
+            if (startingOwner === owner) starting.abort(new Error('The page was closed'))
+        }
+        for (const [sessionId, open] of sessions) {
+            if (open.owner === owner) closeSession(sessionId)
+        }
+    }
+    owner.on('destroyed', closeAll)
+    owner.on('did-navigate', closeAll)
+    owner.on('render-process-gone', closeAll)
+}

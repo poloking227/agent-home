@@ -1,4 +1,4 @@
-import type { AgentEvent, PermissionOption, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, PermissionMode, PermissionOption, SessionEvent } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -7,18 +7,37 @@ import type { AgentEvent, PermissionOption, SessionEvent } from '@agent-home/cor
 export type ChatItem =
     /** 用户发出的消息 */
     | { kind: 'user'; id: string; text: string }
-    /** agent 的一条回复，id 就是 messageId，text 是到目前为止拼起来的全部片段 */
-    | { kind: 'agent'; id: string; text: string }
+    /**
+     * agent 的一条回复，text 是到目前为止拼起来的全部片段。
+     * id 由界面生成，用作 React 的 key；messageId 是 agent 给的，可能没有，只用来判断片段该接到哪条回复上。
+     */
+    | { kind: 'agent'; id: string; messageId?: string; text: string }
+    /** agent 的一段思考过程，字段含义和 agent 相同，界面显示成可折叠的灰色文字 */
+    | { kind: 'thought'; id: string; messageId?: string; text: string }
     /** 一次工具调用，id 就是 toolCallId */
     | { kind: 'tool'; id: string; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
-    /** 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值 */
-    | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string }
-    /** 一轮对话没有正常结束时的提示 */
-    | { kind: 'notice'; id: string; reason: 'cancelled' | 'error' }
+    /**
+     * 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值。
+     * expired 为 true 表示那一轮结束时用户还没选，请求已经作废，卡片永远不能再点。
+     */
+    | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string; expired?: true }
+    /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因 */
+    | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> }
 
 /** 左侧列表里的一个会话，以及它的全部聊天记录 */
 export type SessionView = {
+    /** 界面自己生成的 id，从头到尾不变，用作 React 的 key 和"当前选中哪个会话" */
     id: string
+    /** 主进程给的会话 id，启动成功以后才有。发消息、收事件都用它，不要和上面的 id 混用 */
+    sessionId?: string
+    /** agent 进程的启动情况：启动要几秒，成功后变成 ready，才能发消息 */
+    status: 'starting' | 'ready' | 'failed'
+    /** 启动失败的原因，可以直接显示给用户；只在 status 为 failed 时有值 */
+    error?: string
+    /** 当前的权限模式，启动成功以后才有。只在主进程确认切换成功后才更新，保证显示的就是实际的 */
+    permissionMode?: PermissionMode
+    /** 最近一次切换权限模式失败了，permissionMode 仍是原来的；下次切换成功后清除 */
+    permissionModeFailed?: boolean
     /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
     title: string
     agentName: string
@@ -39,42 +58,48 @@ export function makeId(prefix: string): string {
 /**
  * 把一个事件合并进会话列表，返回新的会话列表。
  * 不修改传入的数组和对象，而是创建新的：React 靠"是不是新对象"来判断要不要重新渲染。
+ * 事件里的 sessionId 是主进程给的那个，所以要和 session.sessionId 比，不是 session.id。
  */
 export function applyEvent(sessions: SessionView[], { sessionId, event }: SessionEvent): SessionView[] {
-    return sessions.map((session) => (session.id === sessionId ? applyToSession(session, event) : session))
+    return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
 function applyToSession(session: SessionView, event: AgentEvent): SessionView {
     switch (event.type) {
-        case 'message_delta': {
-            const exists = session.items.some((item) => item.kind === 'agent' && item.id === event.messageId)
-            if (!exists) {
-                return { ...session, items: [...session.items, { kind: 'agent', id: event.messageId, text: event.text }] }
-            }
-            // 已有这条回复：把新片段接在末尾
-            return {
-                ...session,
-                items: session.items.map((item) => (item.kind === 'agent' && item.id === event.messageId ? { ...item, text: item.text + event.text } : item)),
-            }
-        }
+        case 'message_delta':
+            return appendText(session, 'agent', event.messageId, event.text)
+        case 'thought_delta':
+            return appendText(session, 'thought', event.messageId, event.text)
         case 'tool_call': {
             const exists = session.items.some((item) => item.kind === 'tool' && item.id === event.toolCallId)
             if (!exists) {
                 return { ...session, items: [...session.items, { kind: 'tool', id: event.toolCallId, title: event.title, status: event.status }] }
             }
-            // 已有这次调用：原地更新标题和状态，不新增一行
+            // 按约定同一个 toolCallId 只会发一次 tool_call；万一重复了，原地覆盖，不新增一行
             return {
                 ...session,
                 items: session.items.map((item) => (item.kind === 'tool' && item.id === event.toolCallId ? { ...item, title: event.title, status: event.status } : item)),
             }
         }
+        case 'tool_call_update':
+            // 找不到对应的那一行时 map 不会改动任何一项，相当于忽略这条更新
+            return {
+                ...session,
+                items: session.items.map((item) =>
+                    item.kind === 'tool' && item.id === event.toolCallId
+                        ? // 只覆盖给了的字段：直接展开 event 的话，值为 undefined 的字段会把旧值冲掉
+                          { ...item, title: event.title ?? item.title, status: event.status ?? item.status }
+                        : item,
+                ),
+            }
         case 'permission_request':
             return {
                 ...session,
                 items: [...session.items, { kind: 'permission', id: event.requestId, title: event.title, options: event.options }],
             }
         case 'turn_end': {
-            const items: ChatItem[] = event.reason === 'end_turn' ? session.items : [...session.items, { kind: 'notice', id: makeId('notice'), reason: event.reason }]
+            const items = settleItems(session.items, event.reason === 'end_turn')
+            if (event.reason !== 'end_turn') items.push({ kind: 'notice', id: makeId('notice'), reason: event.reason })
             return { ...session, running: false, items }
         }
         default: {
@@ -84,17 +109,70 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
     }
 }
 
-/** 用户发出一条消息：加进聊天记录，并标记这一轮开始 */
-export function addUserMessage(sessions: SessionView[], sessionId: string, text: string): SessionView[] {
+/**
+ * 一轮结束时，处理还没有结果的项，返回新的数组：
+ * - 没回答的权限卡片：标记为作废。不标记的话，下一轮开始后它又会变成可以点的样子
+ * - 没完成的工具调用：这一轮没有正常结束时，不会再有它的消息了，标记为失败，否则会一直转圈
+ */
+function settleItems(items: ChatItem[], endedNormally: boolean): ChatItem[] {
+    return items.map((item) => {
+        if (item.kind === 'permission' && item.chosenOptionId === undefined) return { ...item, expired: true }
+        if (item.kind === 'tool' && !endedNormally && (item.status === 'pending' || item.status === 'in_progress')) return { ...item, status: 'failed' }
+        return item
+    })
+}
+
+/**
+ * 把一段文字片段（回复或思考）接到聊天记录上。
+ * 只看最后一项：它和片段是同一种（kind 相同），并且两边的 messageId 不冲突，就接在它后面；否则新开一项。
+ * "不冲突"指两边相同，或至少一边没有 messageId（codex-acp 有时不给）。
+ * 所以回复被工具调用、思考等隔开后，后面的片段会成为新的一项，显示成新的一段。
+ */
+function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: string | undefined, text: string): SessionView {
+    const last = session.items.at(-1)
+    const sameMessage = last !== undefined && last.kind === kind && (messageId === undefined || last.messageId === undefined || last.messageId === messageId)
+    if (sameMessage) {
+        return { ...session, items: [...session.items.slice(0, -1), { ...last, text: last.text + text }] }
+    }
+    return { ...session, items: [...session.items, { kind, id: makeId(kind), messageId, text }] }
+}
+
+/** 新建一个还在启动的会话，先显示在列表里，等主进程返回结果后再用 finishStarting 更新 */
+export function startingSession(title: string, cwd: string): SessionView {
+    return { id: makeId('session'), status: 'starting', title, agentName: 'Codex', cwd, running: false, items: [] }
+}
+
+/** 会话启动有结果了：成功就记下主进程给的 sessionId 和权限模式，失败就记下原因 */
+export function finishStarting(sessions: SessionView[], id: string, result: CreateSessionResult): SessionView[] {
+    return sessions.map((session) => {
+        if (session.id !== id) return session
+        return result.ok
+            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode }
+            : { ...session, status: 'failed', error: result.error }
+    })
+}
+
+/** 权限模式已经切换成功，更新显示。id 是界面自己的 id */
+export function changePermissionMode(sessions: SessionView[], id: string, mode: PermissionMode): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode, permissionModeFailed: false } : session))
+}
+
+/** 权限模式切换失败，模式保持不变，只记下失败，界面据此提示。id 是界面自己的 id */
+export function failPermissionModeChange(sessions: SessionView[], id: string): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, permissionModeFailed: true } : session))
+}
+
+/** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */
+export function addUserMessage(sessions: SessionView[], id: string, text: string): SessionView[] {
     return sessions.map((session) =>
-        session.id === sessionId ? { ...session, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] } : session,
+        session.id === id ? { ...session, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] } : session,
     )
 }
 
-/** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点 */
-export function choosePermission(sessions: SessionView[], sessionId: string, requestId: string, optionId: string): SessionView[] {
+/** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点。id 是界面自己的 id */
+export function choosePermission(sessions: SessionView[], id: string, requestId: string, optionId: string): SessionView[] {
     return sessions.map((session) =>
-        session.id === sessionId
+        session.id === id
             ? {
                   ...session,
                   items: session.items.map((item) => (item.kind === 'permission' && item.id === requestId ? { ...item, chosenOptionId: optionId } : item)),
