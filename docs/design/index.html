@@ -1,0 +1,1183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Agent Home 界面设计稿</title>
+<!--
+    Agent Home 的全部界面设计稿，用浏览器直接打开。不引用外部资源，断网也能看。
+
+    文件分成四块，按顺序往下找：
+      1. 产品的样式    和 packages/ui 里的代码一致，都写在 .app 下面。颜色的名字和 styles.css 相同，改了要两边一起改
+      2. 设计稿的样式  目录、说明、缩略图这些，不是产品界面，类名都以 doc- 开头
+      3. 产品的界面    每个部件一个函数，返回一段 HTML。组件页和画面用的是同一个函数，所以改一处，处处都变
+      4. 设计稿的内容  SCREENS 是全部画面，COMPONENTS 是组件页，后面是目录和翻页
+
+    新增一个画面：在 SCREENS 里加一项，status 先写 'review'，人同意并实现以后改成 'done'。
+-->
+<style>
+/* ==================== 1. 产品的样式 ==================== */
+
+/* 颜色，和 packages/ui/src/styles.css、docs/DESIGN.md 一致。.light 和 .dark 也能单独加在某个元素上，颜色页用它并排显示两种模式 */
+:root, .light {
+    color-scheme: light;
+    --color-page: #ffffff;
+    --color-sidebar: #f5f5f5;
+    --color-card: #fafafa;
+    --color-ink: #171717;
+    --color-ink-2: #525252;
+    --color-ink-3: #666666;
+    --color-on-ink: #ffffff;
+    --color-line: #17171716;
+    --color-hover: #1717170a;
+    --color-selected: #17171710;
+    --color-scrollbar: #1717177a;
+    --color-ok: #116b35;
+    --color-warn: #9a4506;
+    --color-bad: #c62828;
+    --color-link: #2456c7;
+    --doc-desk: #e9e9eb;
+}
+:root.dark, .dark {
+    color-scheme: dark;
+    --color-page: #161617;
+    --color-sidebar: #101011;
+    --color-card: #1c1c1e;
+    --color-ink: #ededed;
+    --color-ink-2: #a8a8ad;
+    --color-ink-3: #8a8a90;
+    --color-on-ink: #171717;
+    --color-line: #ededed1c;
+    --color-hover: #ededed0a;
+    --color-selected: #ededed17;
+    --color-scrollbar: #ededed5c;
+    --color-ok: #4cc38a;
+    --color-warn: #f0a63a;
+    --color-bad: #f47c7c;
+    --color-link: #8ab0ff;
+    --doc-desk: #29292c;
+}
+
+/* 所有元素从零开始，和 Tailwind 的 preflight 一样 */
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+button, input, select, textarea { font: inherit; color: inherit; background: transparent; border-radius: 0; opacity: 1; }
+svg, img { display: block; flex: none; }
+ul, ol { list-style: none; }
+h1, h2, h3, h4 { font-size: inherit; font-weight: inherit; }
+a { color: inherit; text-decoration: inherit; }
+table { border-collapse: collapse; }
+* { scrollbar-width: thin; scrollbar-color: var(--color-scrollbar) transparent; }
+:focus-visible, .is-focus { outline: 2px solid var(--color-link); outline-offset: 2px; }
+
+.app {
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font: 400 14px/1.42857 ui-sans-serif, system-ui, sans-serif;
+    color: var(--color-ink);
+    background: var(--color-page);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+}
+.app code { font-family: var(--mono); }
+.app svg { width: 16px; height: 16px; }
+.app svg.s14 { width: 14px; height: 14px; }
+.app .turn { transform: rotate(90deg); }
+.app .spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.app .grow { flex: 1; min-width: 0; }
+.app .cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app .t2 { color: var(--color-ink-2); }
+.app .t3 { color: var(--color-ink-3); }
+.app .ok { color: var(--color-ok); }
+.app .warn { color: var(--color-warn); }
+.app .bad { color: var(--color-bad); }
+.app .link { color: var(--color-link); }
+.app .xs { font-size: 12px; line-height: 16px; }
+.app .s13 { font-size: 13px; }
+.app .mono { font-family: var(--mono); font-size: 12.5px; }
+.app .keep { flex: none; }
+.app .hidden { visibility: hidden; }
+.app .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-warn); }
+
+/* ---------- 窗口：左边侧栏，右边内容 ---------- */
+.win { position: relative; display: flex; overflow: hidden; container-type: size; }
+.lights { position: absolute; z-index: 40; left: 19px; top: 18px; display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; }
+.main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.top { display: flex; flex: none; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--color-line); }
+.top.blank { border: 0; }
+.top .title { min-width: 0; font-weight: 500; }
+.top .where { max-width: 40%; flex: none; color: var(--color-ink-3); }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px; scrollbar-gutter: stable both-edges; }
+.col { display: flex; flex-direction: column; gap: 20px; max-width: 720px; margin: 0 auto; padding: 28px 0 24px; }
+
+/* ---------- 按钮 ---------- */
+.btn { min-height: 32px; padding: 0 14px; border: 1px solid var(--color-line); border-radius: 8px; transition: background-color .15s; }
+.btn:is(:hover, .is-hover):enabled { background: var(--color-hover); }
+.btn:disabled { color: var(--color-ink-3); }
+.btn.primary { border-color: transparent; background: var(--color-ink); color: var(--color-on-ink); }
+.btn.primary:is(:hover, .is-hover):enabled { background: color-mix(in oklab, var(--color-ink) 85%, transparent); }
+.btn.primary:disabled { background: var(--color-selected); color: var(--color-ink-3); }
+.btn.danger { border-color: transparent; background: var(--color-bad); color: var(--color-on-ink); }
+.btn.danger:is(:hover, .is-hover) { background: color-mix(in oklab, var(--color-bad) 85%, transparent); }
+.btn.tall { height: 36px; margin-top: 12px; padding: 0 16px; border: 0; }
+.btn.plain { border: 0; }
+.icon-btn { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; color: var(--color-ink-3); }
+.text-btn { padding: 4px 8px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--color-ink-2); }
+.add-btn { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 6px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--color-ink-2); }
+:is(.icon-btn, .text-btn, .add-btn):is(:hover, .is-hover) { background: var(--color-hover); }
+.send { display: flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; margin-left: auto; border-radius: 8px; background: var(--color-selected); color: var(--color-ink-3); transition: background-color .15s; }
+.send.on { background: var(--color-ink); color: var(--color-on-ink); }
+.send.on:is(:hover, .is-hover) { background: color-mix(in oklab, var(--color-ink) 85%, transparent); }
+
+/* ---------- 侧栏 ---------- */
+.side { display: flex; flex: none; flex-direction: column; width: 264px; background: var(--color-sidebar); }
+.side-top { flex: none; height: 56px; }
+.side-project { position: relative; margin: 0 12px; }
+.project-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; text-align: left; font-weight: 500; transition: background-color .15s; }
+.project-btn:is(:hover, .is-hover) { background: var(--color-hover); }
+.side-label { display: flex; flex: none; align-items: center; justify-content: space-between; height: 42px; padding: 16px 18px 2px 22px; font-size: 13px; color: var(--color-ink-3); }
+.side-label .icon-btn { color: inherit; }
+.side-list { flex: 1; overflow-y: auto; padding: 0 12px 12px; }
+.bot-row { display: flex; align-items: center; padding-right: 6px; border-radius: 8px; transition: background-color .15s; }
+.bot-row:is(:hover, .is-hover) { background: var(--color-hover); }
+.bot-row.sel { background: var(--color-selected); font-weight: 500; }
+.bot-row > button:first-child { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 34px; padding-left: 10px; border-radius: 8px; text-align: left; }
+.bot-row .icon-btn { margin-left: 6px; }
+.chat-row { position: relative; }
+.chat-row > button:first-child, .more-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px 0 38px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--color-ink-2); transition: background-color .15s; }
+.more-row { color: var(--color-ink-3); }
+.more-row:hover { background: var(--color-hover); }
+/* 平时显示状态，鼠标移上来或者用键盘切过来时，换成删除按钮 */
+.chat-row .icon-btn { position: absolute; top: 3px; right: 6px; opacity: 0; pointer-events: none; }
+.chat-row:is(:hover, :focus-within, .is-hover) .icon-btn { opacity: 1; pointer-events: auto; }
+.chat-row:is(:hover, :focus-within, .is-hover) > button:first-child { padding-right: 36px; }
+.chat-row:is(:hover, .is-hover) > button:first-child { background: var(--color-hover); }
+.chat-row:is(:hover, :focus-within, .is-hover) .status { display: none; }
+.chat-row.sel > button:first-child { background: var(--color-selected); font-weight: 500; color: var(--color-ink); }
+.status { flex: none; font-size: 12px; line-height: 16px; font-weight: 400; }
+.side-plan { padding: 8px 12px; border-top: 1px solid var(--color-line); }
+.side-plan button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; color: var(--color-ink-2); }
+.side-plan button:hover { background: var(--color-hover); }
+
+.avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; background: var(--color-selected); color: var(--color-ink-2); font-size: 11px; font-weight: 500; }
+.avatar.large { width: 44px; height: 44px; border-radius: 12px; font-size: 20px; line-height: 28px; font-weight: 400; }
+
+/* ---------- 菜单 ---------- */
+.menu { position: absolute; z-index: 10; left: 0; padding: 4px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-page); box-shadow: 0 8px 24px #00000018; text-align: left; font-weight: 400; animation: menu-in .18s cubic-bezier(.22, 1, .36, 1); }
+@keyframes menu-in { from { opacity: 0; transform: translateY(4px); } }
+.menu.down { top: 100%; width: 280px; margin-top: 4px; }
+.menu.up { bottom: 100%; width: 320px; margin-bottom: 8px; }
+.menu.up.model { display: flex; flex-direction: column; max-height: 60cqh; }
+.menu .list { min-height: 0; overflow-y: auto; }
+.menu.down .list { max-height: 50cqh; }
+.menu-item { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 8px; border-radius: 8px; text-align: left; }
+.menu-item:is(:hover, .is-hover) { background: var(--color-hover); }
+.menu-item[aria-checked=true] { background: var(--color-selected); }
+.menu-item > svg { margin-top: 2px; }
+.menu-item .xs { display: block; margin-top: 2px; }
+.menu-item .status { margin-top: 2px; }
+.menu-line { margin: 4px 0; border-top: 1px solid var(--color-line); }
+.menu-title { padding: 8px 8px 4px; font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
+.menu-part { margin-top: 4px; padding: 8px 4px 4px; border-top: 1px solid var(--color-line); }
+.menu-part .menu-title { padding: 0 4px 6px; }
+.menu-tip { margin-top: 4px; padding: 8px; border-top: 1px solid var(--color-line); font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
+.efforts { display: flex; flex-wrap: wrap; gap: 2px; }
+.efforts button { flex: auto; min-height: 28px; padding: 0 4px; border-radius: 8px; text-align: center; font-size: 12px; line-height: 16px; color: var(--color-ink-2); }
+.efforts button:hover { background: var(--color-hover); }
+.efforts button[aria-checked=true] { background: var(--color-ink); color: var(--color-on-ink); }
+
+/* ---------- 对话框和表单 ---------- */
+.veil { position: absolute; z-index: 30; inset: 0; display: flex; background: #00000040; }
+.dialog { width: calc(100% - 48px); max-width: 520px; max-height: calc(100% - 48px); margin: auto; padding: 20px; overflow-y: auto; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-page); box-shadow: 0 8px 24px #00000024; text-align: left; }
+.dialog.small { max-width: 400px; }
+.dialog > h2 { font-size: 16px; line-height: 24px; font-weight: 500; }
+.dialog .say { margin-top: 6px; color: var(--color-ink-2); overflow-wrap: anywhere; }
+.dialog .tip { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
+.dialog .problem { margin-top: 8px; font-size: 13px; color: var(--color-bad); }
+.dialog .help { margin-top: 8px; font-size: 13px; color: var(--color-ink-2); }
+.dialog .help code { font-size: 12.5px; }
+.foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.foot .left { margin-right: auto; color: var(--color-bad); }
+.field { display: block; min-width: 0; margin-top: 16px; font-size: 13px; color: var(--color-ink-2); }
+.input { display: block; width: 100%; margin-top: 6px; padding: 6px 12px; border: 1px solid var(--color-line); border-radius: 8px; outline: none; background: var(--color-page); font-size: 14px; line-height: 20px; color: var(--color-ink); }
+.input::placeholder { color: var(--color-ink-3); }
+.input:is(:focus, .is-focus) { outline: none; border-color: color-mix(in oklab, var(--color-ink) 45%, transparent); }
+.input:disabled { color: var(--color-ink-3); }
+textarea.input { min-height: 96px; resize: vertical; }
+.three { display: grid; grid-template-columns: 1.4fr 1fr 1fr; column-gap: 12px; }
+.box { overflow: hidden; margin-top: 6px; border: 1px solid var(--color-line); border-radius: 12px; }
+.agent { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border-color: var(--color-line); text-align: left; }
+.agent + .agent, .folder + .folder { border-top-width: 1px; }
+.agent:hover { background: var(--color-hover); }
+.agent[aria-checked=true] { background: var(--color-selected); }
+.agent .logo { width: 20px; height: 20px; }
+.folder { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-color: var(--color-line); }
+.folder .main-tag { padding: 0 8px; }
+
+/* ---------- 聊天记录 ---------- */
+.user { align-self: flex-end; max-width: 560px; padding: 10px 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-card); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.fold { display: flex; align-items: center; align-self: flex-start; gap: 8px; border-radius: 8px; font-size: 13px; color: var(--color-ink-3); transition: color .15s; }
+.fold:is(:hover, .is-hover) { color: var(--color-ink); }
+.steps { display: flex; flex-direction: column; gap: 8px; }
+.steps .rows { overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; }
+.step { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px; border-color: var(--color-line); font-size: 13px; color: var(--color-ink-2); }
+.step + .step { border-top-width: 1px; }
+.step .mono { color: var(--color-ink); }
+.thought { font-size: 13px; color: var(--color-ink-3); }
+.thought .inside { margin: 8px 0 0 8px; padding-left: 16px; border-left: 1px solid var(--color-line); color: var(--color-ink-2); }
+.card { padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; }
+.card .ask { display: flex; align-items: center; gap: 8px; }
+.card .command { max-height: 160px; margin: 10px 0 14px; padding: 8px 12px; overflow-y: auto; border-radius: 8px; background: var(--color-card); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.card .options { display: flex; flex-wrap: wrap; gap: 8px; }
+.card .options .btn { max-width: 100%; padding: 6px 14px; text-align: left; font-size: 13px; }
+.card .why { margin-top: 4px; color: var(--color-ink-2); }
+.card .btn.plain { margin-top: 14px; font-size: 13px; }
+.answered { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--color-line); border-radius: 12px; font-size: 13px; color: var(--color-ink-3); }
+.answered .mono { flex: 1; min-width: 0; color: var(--color-ink-2); }
+.answered .choice { max-width: 50%; flex: none; }
+.notice { text-align: center; font-size: 12px; line-height: 16px; }
+.wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-ink-3); }
+.why span { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.why code { padding: 2px 4px; border-radius: 4px; background: var(--color-hover); font-size: 12.5px; }
+.empty .why code { white-space: nowrap; }
+
+.fill { display: flex; flex-direction: column; min-height: 100%; }
+.empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px 24px; text-align: center; }
+.empty h2 { font-size: 20px; line-height: 28px; font-weight: 500; }
+.empty .text { max-width: 400px; color: var(--color-ink-2); text-wrap: balance; }
+
+/* agent 的回复，从 styles.css 的 .markdown 照抄 */
+.markdown { line-height: 1.5714; overflow-wrap: anywhere; user-select: text; }
+.markdown > * + * { margin-top: .86em; }
+.markdown :is(h1, h2, h3) { font-weight: 500; line-height: 1.4; }
+.markdown > * + :is(h1, h2, h3) { margin-top: 1.4em; }
+.markdown :is(h1, h2) { font-size: 1.143em; }
+.markdown :is(ul, ol) { padding-left: 1.45em; }
+.markdown ul { list-style: disc; }
+.markdown ol { list-style: decimal; }
+.markdown li + li { margin-top: .3em; }
+.markdown a { color: var(--color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
+.markdown a:hover { text-decoration-color: currentColor; }
+.markdown blockquote { padding-left: 1em; border-left: 1px solid var(--color-line); color: var(--color-ink-2); }
+.markdown code { padding: 2px 4px; border-radius: 4px; background: var(--color-hover); font-size: .893em; }
+.markdown pre { padding: 12px 16px; overflow-x: auto; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-card); line-height: 20px; font-family: var(--mono); }
+.markdown pre code { padding: 0; background: none; overflow-wrap: normal; }
+.markdown table { width: 100%; font-size: .929em; }
+.markdown :is(th, td) { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--color-line); text-align: left; }
+.markdown th { color: var(--color-ink-3); font-weight: 400; }
+.hl-key { color: light-dark(#a03a6a, #e79ac0); }
+.hl-str { color: light-dark(#2f7a4d, #8fd0a6); }
+.hl-num { color: light-dark(#8a5a12, #e0b878); }
+.hl-name { color: light-dark(#2f5fae, #8db8f2); }
+
+/* ---------- 输入框 ---------- */
+.composer { padding: 0 24px 20px; }
+.composer > div { max-width: 720px; margin: 0 auto; }
+.composer .say { margin-bottom: 8px; padding: 0 14px; font-size: 13px; }
+.composer .edge { padding: 8px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-page); box-shadow: 0 8px 24px #0000000f; transition: border-color .15s; }
+.composer .edge:is(:has(textarea:focus), .is-focus) { outline: none; border-color: color-mix(in oklab, var(--color-ink) 45%, transparent); }
+.composer textarea { display: block; field-sizing: content; width: 100%; min-height: 28px; max-height: 160px; padding: 4px 6px; resize: none; outline: none; line-height: 20px; }
+.composer textarea::placeholder { color: var(--color-ink-3); }
+.composer .tools { display: flex; align-items: center; gap: 2px; min-height: 30px; margin-top: 8px; }
+.composer .pick { position: relative; min-width: 0; }
+.composer .pick > button { display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--color-ink-2); transition: background-color .15s; }
+.composer .pick > button:is(:hover, .is-hover, [aria-expanded=true]) { background: var(--color-hover); }
+.composer .pick > button.bad { color: var(--color-bad); }
+
+@media (prefers-reduced-motion: reduce) {
+    .menu { animation: none; }
+    .app .spin { animation-duration: 3s; }
+}
+
+/* ==================== 2. 设计稿的样式，不是产品界面 ==================== */
+
+body { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; background: var(--doc-desk); color: var(--color-ink); font: 400 14px/22px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+.doc-nav { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 20px 0 0 12px; }
+.doc-name { padding: 0 10px 12px; font-weight: 500; }
+.doc-links { flex: 1; min-height: 0; padding: 0 8px 24px 0; overflow-y: auto; }
+.doc-links h2 { margin: 18px 10px 4px; font-size: 12px; line-height: 18px; color: var(--color-ink-3); }
+.doc-links a { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 10px; border-radius: 6px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.doc-links a:hover { background: var(--color-hover); color: var(--color-ink); }
+.doc-links a[aria-current] { background: var(--color-selected); color: var(--color-ink); font-weight: 500; }
+.doc-links small { flex: none; font-size: 12px; font-weight: 400; color: var(--color-ink-3); }
+.doc-page { min-width: 0; padding: 20px 32px 32px 20px; }
+.doc-page:focus { outline: none; }
+.doc-button { padding: 5px 12px; border-radius: 8px; background: var(--color-page); font-size: 13px; line-height: 20px; cursor: pointer; }
+.doc-button:hover { background: var(--color-card); }
+.doc-button[aria-pressed=true] { background: var(--color-ink); color: var(--color-on-ink); }
+.doc-menu { display: none; }
+.doc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.doc-head h1 { font-size: 20px; line-height: 30px; font-weight: 500; }
+.doc-tag { padding: 1px 8px; border-radius: 6px; background: var(--color-selected); font-size: 12px; line-height: 20px; color: var(--color-ink-2); }
+.doc-say { max-width: 46em; margin-top: 4px; color: var(--color-ink-2); text-wrap: pretty; }
+.doc-say + .doc-say { margin-top: 8px; }
+.doc-meta { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
+.doc-meta a, .doc-say a { color: var(--color-link); }
+.doc-meta a:hover, .doc-say a:hover { text-decoration: underline; }
+.doc-bar { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0 12px; }
+.doc-bar .doc-turn { display: flex; gap: 4px; margin-left: auto; }
+.doc-frame { position: relative; margin: 0 auto; overflow: hidden; border-radius: 10px; box-shadow: 0 0 0 1px #0000001f, 0 12px 32px #0000001a; }
+.doc-frame > .win { transform-origin: 0 0; }
+
+.doc-group { margin-top: 32px; }
+.doc-group > h2 { font-size: 16px; line-height: 24px; font-weight: 500; }
+.doc-group > p { max-width: 46em; margin-top: 2px; color: var(--color-ink-2); }
+.doc-cards { display: grid; grid-template-columns: repeat(auto-fill, 264px); gap: 20px; margin-top: 12px; }
+.doc-card { position: relative; }
+.doc-thumb { width: 264px; height: 176px; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px #0000001f; }
+.doc-thumb .win { width: 1200px; height: 800px; transform: scale(.22); transform-origin: 0 0; }
+.doc-thumb *, .doc-still * { animation: none !important; }
+.doc-card a { display: flex; justify-content: space-between; margin-top: 8px; font-size: 13px; line-height: 20px; }
+.doc-card a::after { content: ""; position: absolute; inset: 0 0 28px; border-radius: 8px; }
+.doc-card:hover a { text-decoration: underline; }
+.doc-card a:focus-visible { outline: none; }
+.doc-card a:focus-visible::after { outline: 2px solid var(--color-link); outline-offset: 2px; }
+.doc-card small { font-size: 12px; color: var(--color-ink-3); }
+
+.doc-panel { margin-top: 12px; border-radius: 12px; }
+.doc-specs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px 28px; padding: 24px; }
+.doc-spec { min-width: 0; max-width: 100%; }
+.doc-spec.wide { width: 720px; }
+.doc-spec.side-wide { width: 264px; }
+.doc-spec > figcaption { margin-top: 8px; font: 400 12px/18px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--color-ink-3); }
+.doc-spec .menu { position: static; margin: 0; }
+.doc-spec .menu.model { max-height: none; }
+.doc-spec .dialog { width: 100%; max-height: none; margin: 0; }
+.doc-spec .composer { padding: 0; }
+.doc-side { padding: 0 12px; border-radius: 8px; background: var(--color-sidebar); }
+.doc-side > * { margin: 8px 0; }
+.doc-side .bot-row, .doc-side .chat-row { margin: 0; }
+.doc-table { width: 100%; background: var(--color-page); border-radius: 12px; }
+.doc-scroll { margin-top: 12px; overflow-x: auto; border-radius: 12px; background: var(--color-page); }
+.doc-table :is(th, td) { padding: 9px 16px; border-bottom: 1px solid var(--color-line); text-align: left; vertical-align: middle; }
+.doc-table tr:last-child td { border-bottom: 0; }
+.doc-table th { font-size: 12px; font-weight: 400; white-space: nowrap; color: var(--color-ink-3); }
+.doc-table .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.doc-swatch { display: flex; align-items: center; gap: 10px; white-space: nowrap; font: 12.5px/20px ui-monospace, Menlo, Consolas, monospace; }
+.doc-swatch i { width: 48px; height: 28px; background: linear-gradient(var(--c), var(--c)), var(--color-page); border-radius: 6px; box-shadow: inset 0 0 0 1px #80808040; }
+.doc-shape { display: grid; place-items: center; width: 112px; height: 72px; border: 1px solid var(--color-ink-3); }
+.doc-icon { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100px; }
+.doc-steps { max-width: 46em; margin-top: 4px; padding-left: 1.4em; list-style: decimal; color: var(--color-ink-2); }
+
+@media (max-width: 900px) {
+    body { display: block; }
+    .doc-menu { display: inline-block; margin-bottom: 12px; }
+    .doc-nav { position: fixed; z-index: 100; inset: 0 auto 0 0; width: 256px; background: var(--doc-desk); box-shadow: 0 0 0 1px #0000001f, 0 12px 32px #0000002e; visibility: hidden; transform: translateX(-100%); }
+    .doc-nav.open { visibility: visible; transform: none; }
+    .doc-page { padding: 16px; }
+}
+</style>
+</head>
+<body>
+<nav class="doc-nav" id="nav" aria-label="目录">
+    <div class="doc-name">Agent Home 设计稿</div>
+    <div class="doc-links" id="links"></div>
+</nav>
+<main class="doc-page" id="page" tabindex="-1"></main>
+
+<script>
+/* ==================== 3. 产品的界面 ==================== */
+
+/** 图标，线条和 components/icons.tsx 一致：画在 16×16 里，线宽 1.5 */
+const ICON = {
+    up: '<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>',
+    stop: '<rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"/>',
+    plus: '<path d="M8 3v10M3 8h10"/>',
+    x: '<path d="m4 4 8 8M12 4l-8 8"/>',
+    circle: '<circle cx="8" cy="8" r="6.5"/>',
+    spinner: '<path d="M8 1.5A6.5 6.5 0 1 1 1.5 8"/>',
+    shield: '<path d="M8 1.5 13 3.5v4c0 3.2-2.1 5.6-5 7-2.9-1.4-5-3.8-5-7v-4z"/>',
+    right: '<path d="m6 3.5 4.5 4.5L6 12.5"/>',
+    check: '<path d="m3 8.5 3.2 3.2L13 5"/>',
+    folder: '<path d="M13.2 13.3a1.3 1.3 0 0 0 1.3-1.3V5.3A1.3 1.3 0 0 0 13.2 4H8L6.6 2.3H2.8A1.3 1.3 0 0 0 1.5 3.6V12a1.3 1.3 0 0 0 1.3 1.3z"/>',
+    trash: '<path d="M2 4h12M5.3 4V2.7c0-.4.3-.7.7-.7h4c.4 0 .7.3.7.7V4M12.7 4 12 13.3c0 .4-.3.7-.7.7H4.7c-.4 0-.7-.3-.7-.7L3.3 4M6.7 7.3v3.4M9.3 7.3v3.4"/>',
+    updown: '<path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6"/>',
+    settings: '<path d="M13.3 4.7h-6M9.3 11.3h-6"/><circle cx="11.3" cy="11.3" r="2"/><circle cx="4.7" cy="4.7" r="2"/>',
+}
+/** 计划中的功能用的图标，代码里还没有 */
+const PLAN_ICON = {
+    doc: '<path d="M10 1.3H4A1.3 1.3 0 0 0 2.7 2.7v10.6A1.3 1.3 0 0 0 4 14.7h8a1.3 1.3 0 0 0 1.3-1.4V4.7zM9.3 1.3v4h4M5.3 8.7h5.4M5.3 11.3h3.4"/>',
+    memory: '<path d="m12.7 14-4.7-2.7L3.3 14V3.3A1.3 1.3 0 0 1 4.7 2h6.6a1.3 1.3 0 0 1 1.4 1.3z"/>',
+    skill: '<path d="M2.7 13A1.7 1.7 0 0 1 4.3 11.3h9M4.3 1.3h9v13.4h-9A1.7 1.7 0 0 1 2.7 13V3a1.7 1.7 0 0 1 1.6-1.7z"/>',
+}
+const icon = (name, cls = '') => `<svg viewBox="0 0 16 16" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] ?? PLAN_ICON[name]}</svg>`
+
+/** Codex 的 logo，和 packages/ui/src/assets/agents/codex.svg 相同。来源和许可见那个文件夹里的说明 */
+const CODEX_LOGO = `<img class="logo" alt="" src="data:image/svg+xml,${encodeURIComponent(`<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Codex</title><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg>`)}">`
+
+const esc = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+/** 报错的原文，只有反引号里的命令换成等宽字体。切开以后，第奇数段就是反引号里面的 */
+const rich = (text) => text.split('`').map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : `<span>${esc(part)}</span>`)).join('')
+const base = (path) => path.split('/').pop()
+/** 可以点的东西都带 data-do，做什么写在 DO 里；data-a 是它的参数 */
+const act = (name, arg) => `data-do="${name}"${arg === undefined ? '' : ` data-a="${esc(String(arg))}"`}`
+
+/* ---------- 会话的内容，和 chat/chatState.ts 的 ChatItem 对应 ---------- */
+const user = (text) => ({ kind: 'user', text })
+const reply = (html) => ({ kind: 'agent', html })
+const thought = (html) => ({ kind: 'thought', html })
+/** action 是 Read、Edit、Run；没有时 title 是 agent 的原话 */
+const step = (action, title, status = 'completed') => ({ kind: 'tool', action, title, status })
+const OPTIONS = [
+    { label: 'Yes, proceed', allow: true },
+    { label: 'Yes, and don’t ask again for this command', allow: true },
+    { label: 'No, and tell Codex what to do differently', allow: false },
+]
+/** chosen 是选了第几个；expired 表示这一轮结束了还没选 */
+const ask = (title, more = {}) => ({ kind: 'permission', title, ...more })
+const notice = (reason) => ({ kind: 'notice', reason })
+const NOTICE = {
+    cancelled: 'Turn stopped',
+    interrupted: 'Agent Home was closed before this turn finished',
+    error: 'Something went wrong and the turn ended',
+    max_tokens: 'The reply was too long and was cut off',
+    max_turn_requests: 'The turn ended because it reached the request limit',
+    refusal: 'The model refused this request',
+}
+
+const EFFORTS = ['Low', 'Medium', 'High', 'Xhigh', 'Max', 'Ultra']
+/** 名字、说明、支持的推理强度。真实的由 agent 提供，这里是示例 */
+const MODELS = [
+    { name: '6.3 Astra', about: 'For hard tasks that need more thinking.', efforts: EFFORTS },
+    { name: '6.2 Sol', about: 'For everyday coding.', efforts: EFFORTS },
+    { name: '6 Luna', about: 'Fast, for small changes.', efforts: EFFORTS.slice(0, 5) },
+]
+const effortsOf = (name) => MODELS.find((model) => model.name === name)?.efforts ?? []
+const MODES = [
+    { name: 'Ask me', about: 'Can edit files in the folder. Asks before using the network or editing files elsewhere.' },
+    { name: 'Auto review', about: 'The agent decides whether to allow network use or edits outside the folder.' },
+    { name: 'Full access', about: 'Runs any command and edits any file without asking.' },
+]
+
+const isWaiting = (chat) => Boolean(chat.running && chat.items.some((item) => item.kind === 'permission' && !item.expired && item.chosen === undefined))
+
+/* ---------- 侧栏 ---------- */
+function statusText(chat) {
+    if (chat.status === 'starting') return '<span class="status t3">Starting</span>'
+    if (chat.status === 'failed') return '<span class="status bad">Failed</span>'
+    if (isWaiting(chat)) return '<span class="status warn">Needs you</span>'
+    if (chat.running) return '<span class="status ok">Running</span>'
+    return ''
+}
+const avatar = (name, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc([...name][0] ?? '')}</span>`
+
+const projectButton = (name, { dot = false, open = false, cls = '' } = {}) =>
+    `<button class="project-btn ${cls}" aria-haspopup="menu" aria-expanded="${open}" ${act('menu', 'project')}><span class="grow cut">${esc(name)}</span>${dot ? '<span class="dot" role="img" aria-label="Another project needs you" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>`
+
+function botRow(bot, { at = 0, selected = false, status = '', cls = '' } = {}) {
+    const toggle = bot.chats.length ? `<button class="icon-btn" title="${bot.closed ? 'Show' : 'Hide'} sessions with ${esc(bot.name)}" aria-expanded="${!bot.closed}" ${act('toggle', at)}>${icon('right', bot.closed ? 's14' : 's14 turn')}</button>` : ''
+    return `<div class="bot-row ${selected ? 'sel' : ''} ${cls}"><button ${act('bot', at)}>${avatar(bot.name)}<span class="grow cut">${esc(bot.name)}</span>${status}</button>${toggle}</div>`
+}
+const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
+    `<div class="chat-row ${selected ? 'sel' : ''} ${cls}"><button ${act('chat', at)}><span class="grow cut">${esc(chat.title)}</span>${statusText(chat)}</button><button class="icon-btn" title="Delete chat" aria-label="Delete chat: ${esc(chat.title)}" ${act('askChat', at)}>${icon('trash', 's14')}</button></div>`
+
+/** 每个 bot 默认只列最近这么多个会话。正在运行、等用户处理和正打开着的不受限制 */
+const RECENT = 5
+function botGroup(bot, b, s) {
+    const here = b === s.b
+    const shown = bot.chats.map((chat, c) => ({ chat, c })).filter(({ chat, c }) => bot.all || c < RECENT || chat.running || (here && c === s.c))
+    const more = bot.all ? bot.chats.length > RECENT : shown.length < bot.chats.length
+    // 收起时看不到会话，把最要紧的状态提到 bot 这一行
+    const urgent = bot.closed && (bot.chats.find(isWaiting) ?? bot.chats.find((chat) => chat.running))
+    return `<div>${botRow(bot, { at: b, selected: here && s.c < 0, status: urgent ? statusText(urgent) : '' })}
+        ${bot.closed ? '' : shown.map(({ chat, c }) => chatRow(chat, { at: `${b},${c}`, selected: here && c === s.c, cls: s.hover === `${b},${c}` ? 'is-hover' : '' })).join('')}
+        ${!bot.closed && more ? `<button class="more-row" ${act('all', b)}>${bot.all ? 'Show fewer' : `Show all ${bot.chats.length}`}</button>` : ''}</div>`
+}
+
+function sidebar(s) {
+    const project = s.projects[s.p]
+    if (!project) return '<aside class="side"></aside>'
+    const waiting = s.projects.map((item) => item.bots.some((bot) => bot.chats.some(isWaiting)))
+    const failed = s.load === 'project'
+    return `<aside class="side"><div class="side-top"></div>
+        <div class="side-project">${projectButton(project.name, { dot: waiting.some((x, p) => x && p !== s.p), open: s.menu === 'project' })}${s.menu === 'project' ? projectMenu(s, waiting) : ''}</div>
+        <div class="side-label">Bots${failed ? '' : `<button class="icon-btn" title="New bot" ${act('newBot')}>${icon('plus', 's14')}</button>`}</div>
+        <nav class="side-list">${failed ? '' : project.bots.map((bot, b) => botGroup(bot, b, s)).join('')}</nav>
+        ${s.plan ? `<div class="side-plan">${[['doc', 'Docs'], ['memory', 'Memory'], ['skill', 'Skills']].map(([name, text]) => `<button>${icon(name)}${text}</button>`).join('')}</div>` : ''}</aside>`
+}
+
+/* ---------- 菜单 ---------- */
+/** 一项：左边的勾只在选中时出现，没选中的也占着位置，文字才能对齐 */
+const menuChoice = ({ name, about, selected, end = '', red = false, action }) =>
+    `<button class="menu-item" role="menuitemradio" aria-checked="${selected}" ${action}>${icon('check', selected ? 'link' : 'hidden')}<span class="grow"><span class="cut ${red ? 'bad' : ''}">${esc(name)}</span><span class="xs t3">${esc(about)}</span></span>${end}</button>`
+const menuAction = (iconName, text, action) => `<button class="menu-item" role="menuitem" ${action}>${icon(iconName, 't3')}${text}</button>`
+const NEXT_TURN = '<div class="menu-tip">Takes effect from the next turn. The current turn is not affected.</div>'
+
+const projectMenu = (s, waiting) => `<div class="menu down" role="menu"><div class="list">
+    ${s.projects.map((item, p) => menuChoice({ name: item.name, about: item.folders.map(base).join(', '), selected: p === s.p, end: waiting[p] ? '<span class="status warn">Needs you</span>' : '', action: act('project', p) })).join('')}</div>
+    <div class="menu-line"></div>${menuAction('settings', 'Project settings', act('settings'))}${menuAction('plus', 'New project', act('newProject'))}</div>`
+
+const modeMenu = (mode, running) => `<div class="menu up" role="menu">
+    ${MODES.map(({ name, about }) => menuChoice({ name, about, selected: name === mode, red: name === 'Full access', action: act('mode', name) })).join('')}${running ? NEXT_TURN : ''}</div>`
+
+const modelMenu = ({ model, effort }, running) => `<div class="menu up model" role="menu"><div class="menu-title">Model</div>
+    <div class="list">${MODELS.map(({ name, about }) => menuChoice({ name, about, selected: name === model, action: act('model', name) })).join('')}</div>
+    <div class="menu-part"><div class="menu-title">Reasoning effort</div><div class="efforts">${effortsOf(model).map((name) => `<button role="menuitemradio" aria-checked="${name === effort}" ${act('effort', name)}>${name}</button>`).join('')}</div></div>
+    ${running ? NEXT_TURN : ''}</div>`
+
+/* ---------- 聊天记录 ---------- */
+const STEP_ICON = { completed: ['check', 'ok'], failed: ['x', 'bad'], pending: ['circle', 't3'], in_progress: ['spinner', 't2 spin'] }
+/** stopped：agent 此刻停着（在等用户，或者这一轮结束了），没完成的步骤不转圈 */
+function stepRow({ action, title, status }, stopped) {
+    const [name, cls] = STEP_ICON[status === 'in_progress' && stopped ? 'pending' : status]
+    return `<div class="step">${icon(name, cls)}${action ? `<span class="keep">${action}</span><span class="cut mono">${esc(title)}</span>` : `<span class="cut">${esc(title)}</span>`}</div>`
+}
+/** 连在一起的几步。进行中展开，结束后收成一行，有失败的不收。open 是用户点过之后的选择 */
+function stepGroup(items, { at, active = false, paused = false }) {
+    const chosen = items[0].open
+    const open = chosen ?? (active || items.some((item) => item.status === 'failed'))
+    const head = !active || chosen !== undefined ? `<button class="fold" aria-expanded="${open}" ${act('fold', at)}>${icon('right', open ? 'turn' : '')}${items.length === 1 ? '1 step' : `${items.length} steps`}</button>` : ''
+    return `<div class="steps">${head}${open ? `<div class="rows">${items.map((item) => stepRow(item, paused || !active)).join('')}</div>` : ''}</div>`
+}
+function thoughtBlock(item, { at, thinking = false }) {
+    const open = item.open ?? thinking
+    return `<div class="thought"><button class="fold" aria-expanded="${open}" ${act('fold', at)}>${icon('right', open ? 'turn' : '')}${thinking ? 'Thinking' : 'Thoughts'}</button>${open ? `<div class="inside"><div class="markdown">${item.html}</div></div>` : ''}</div>`
+}
+function permissionCard(item, { at, bot }) {
+    if (item.chosen !== undefined || item.expired) {
+        const choice = item.expired ? 'The turn ended before you chose' : `You chose: ${OPTIONS[item.chosen].label}`
+        return `<div class="answered">${icon('shield')}<span class="cut mono">${esc(item.title)}</span><span class="choice cut">${esc(choice)}</span></div>`
+    }
+    return `<div class="card"><div class="ask"><span class="dot"></span>${esc(bot)} needs your approval</div><div class="command mono">${esc(item.title)}</div>
+        <div class="options">${OPTIONS.map(({ label }, i) => `<button class="btn ${i ? '' : 'primary'}" ${act('choose', `${at},${i}`)}>${esc(label)}</button>`).join('')}</div></div>`
+}
+const errorCard = (title, why, button, action) => `<div class="card" role="alert"><div class="bad">${title}</div><div class="why">${rich(why)}</div><button class="btn primary plain" ${action}>${button}</button></div>`
+const noticeLine = (reason) => `<div class="notice ${['cancelled', 'interrupted'].includes(reason) ? 't3' : 'bad'}">${NOTICE[reason]}</div>`
+
+/** 一个会话的全部内容。相邻的步骤合成一组 */
+function chatItems(chat, bot) {
+    const waiting = isWaiting(chat), lastUser = chat.items.findLastIndex((item) => item.kind === 'user')
+    let html = ''
+    for (let i = 0; i < chat.items.length; i++) {
+        const item = chat.items[i], live = Boolean(chat.running) && i === chat.items.length - 1
+        if (item.kind === 'user') html += `<div class="user">${esc(item.text)}</div>`
+        if (item.kind === 'agent') html += `<div class="markdown">${item.html}</div>`
+        if (item.kind === 'thought') html += thoughtBlock(item, { at: i, thinking: live })
+        if (item.kind === 'permission') html += permissionCard(item, { at: i, bot })
+        if (item.kind === 'notice') html += noticeLine(item.reason)
+        if (item.kind === 'tool') {
+            const group = [item]
+            while (chat.items[i + group.length]?.kind === 'tool') group.push(chat.items[i + group.length])
+            html += stepGroup(group, { at: i, active: Boolean(chat.running) && i > lastUser, paused: waiting })
+            i += group.length - 1
+        }
+    }
+    if (chat.running && !waiting && chat.status === 'ready') html += `<div class="s13 t3">${esc(bot)} is working</div>`
+    if (chat.running && chat.status === 'starting') html += `<div class="wait">${icon('spinner', 'spin')}Starting Codex</div>`
+    if (chat.status === 'failed') html += chat.gone ? errorCard('This chat cannot be continued', chat.error, 'Start a new chat', act('startOver')) : errorCard('Codex could not start', chat.error, 'Try again', act('retry'))
+    return html
+}
+
+/** 没有内容可显示时，正中的标题、说明和按钮。说明是报错的原文时用 error，不用 text */
+const empty = ({ top = '', title, text = '', error, button, action }) => `<div class="empty">${top}<h2>${esc(title)}</h2>${error ? `<div class="text why">${rich(error)}</div>` : `<div class="text">${esc(text)}</div>`}${button ? `<button class="btn primary tall" ${action}>${button}</button>` : ''}</div>`
+
+/* ---------- 输入框 ---------- */
+/** mode 和 model 在 agent 第一次启动好之前没有，这时不显示那两个按钮 */
+function composer({ bot, text = '', running = false, disabled = false, mode, model, effort, notice: said, switchFailed, menu = '', cls = '' }) {
+    const stillUsing = switchFailed === 'mode' ? mode : switchFailed === 'model' ? `${model}, ${effort}` : ''
+    const on = text.trim() !== '' && !disabled
+    return `<div class="composer"><div>${said ? `<div class="say t2" role="status">${esc(said)}</div>` : ''}${stillUsing ? `<div class="say bad" role="alert">Could not switch. Still using ${stillUsing}.</div>` : ''}
+        <div class="edge ${cls}"><textarea rows="1" placeholder="Message ${esc(bot)}" ${disabled ? 'disabled' : ''}>${esc(text)}</textarea><div class="tools">
+        ${mode ? `<div class="pick keep"><button class="${mode === 'Full access' ? 'bad' : ''}" title="Permission mode" aria-haspopup="menu" aria-expanded="${menu === 'mode'}" ${act('menu', 'mode')}>${icon('shield')}${mode}</button>${menu === 'mode' ? modeMenu(mode, running) : ''}</div>` : ''}
+        ${model ? `<div class="pick"><button title="Model and reasoning effort" aria-haspopup="menu" aria-expanded="${menu === 'model'}" ${act('menu', 'model')}><span class="cut">${model}, ${effort}</span></button>${menu === 'model' ? modelMenu({ model, effort }, running) : ''}</div>` : ''}
+        ${running ? `<button class="send on" title="Stop" ${act('stop')}>${icon('stop')}</button>` : `<button class="send ${on ? 'on' : ''}" title="Send" ${act('send')}>${icon('up')}</button>`}</div></div></div></div>`
+}
+
+/* ---------- 右边的内容 ---------- */
+function content(s) {
+    const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
+    const damaged = 'They are still on this computer. Check that you can open the .agent-home folder in your home folder.'
+    if (s.load) return blank(empty({ title: s.load === 'projects' ? 'Your projects could not be loaded' : 'This project could not be loaded', text: damaged, button: 'Try again', action: act('reload') }))
+    if (!project) return blank(empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project', action: act('newProject') }))
+
+    const bot = project.bots[s.b], chat = currentChat(s), page = s.c < 0
+    const head = page
+        ? `<span class="title cut">${esc(bot.name)}</span><span class="where cut">${esc(project.folders.map(base).join(', '))}</span>${bot.builtIn ? '' : `<button class="btn s13 keep" style="margin-left:auto" ${act('editBot')}>Edit bot</button>`}`
+        : `<span class="title cut">${esc(chat.title)}</span><span class="where cut">${esc(bot.name)}</span>`
+    let body = `<div class="col">${page ? '' : chatItems(chat, bot.name)}</div>`
+    if (page) body = `<div class="fill">${chat.status === 'failed' ? empty({ title: 'Codex could not start', error: chat.error, button: 'Try again', action: act('retry') }) : empty({ top: avatar(bot.name, 'large'), title: bot.name, text: bot.does || 'No instructions yet.' })}</div>`
+    if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
+    return `<main class="main"><header class="top">${head}</header><div class="scroll">${body}</div>
+        ${composer({ ...chat, bot: bot.name, disabled: chat.status === 'failed' || chat.unread, menu: s.menu })}</main>`
+}
+
+/* ---------- 对话框 ---------- */
+const field = (label, control) => `<label class="field">${label}${control}</label>`
+const textInput = (name, value, hint, more = '') => `<input class="input" data-field="${name}" value="${esc(value)}" placeholder="${esc(hint)}" ${more}>`
+const select = (name, options, value, more = '') => `<select class="input" data-field="${name}" ${more}>${options.map(([id, label]) => `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select>`
+const foot = ({ left = '', cancel = true, main }) => `<div class="foot">${left}${cancel ? `<button class="btn" ${act('close')}>Cancel</button>` : ''}${main}</div>`
+
+/** 找出文件夹的问题：和前面某个相同、互相包含，或者找不到。没问题的是空字符串 */
+const MISSING = '~/Projects/old-site'
+function folderProblems(folders) {
+    return folders.map((folder, i) => {
+        if (folder === MISSING) return `${base(folder)} could not be found. It may have been moved or renamed.`
+        const other = folders.find((item, j) => j < i && (item === folder || folder.startsWith(`${item}/`) || item.startsWith(`${folder}/`)))
+        if (!other) return ''
+        if (other === folder) return `${base(folder)} is already in this project.`
+        const [inner, outer] = folder.startsWith(other) ? [folder, other] : [other, folder]
+        return `${base(inner)} is inside ${base(outer)}, which is also in this project. Remove one of them.`
+    })
+}
+const folderRow = (folder, i, problem) => `<div class="folder">${icon('folder', problem ? 'bad' : 't3')}<div class="grow"><div class="cut ${problem ? 'bad' : ''}">${esc(base(folder))}</div><div class="cut xs t3" style="font-family:var(--mono)">${esc(folder)}</div></div>
+    ${i === 0 ? '<span class="main-tag xs t3">Main folder</span>' : `<button class="text-btn" ${act('mainFolder', i)}>Make main</button>`}<button class="icon-btn" title="Remove ${esc(base(folder))}" ${act('dropFolder', i)}>${icon('x', 's14')}</button></div>`
+
+function projectDialog(d) {
+    const problems = folderProblems(d.folders), ready = d.folders.length > 0 && problems.every((text) => !text)
+    return `<div class="dialog" role="dialog" aria-label="${d.isNew ? 'New project' : 'Project settings'}"><h2>${d.isNew ? 'New project' : 'Project settings'}</h2>
+        ${field('Name', textInput('name', d.name, d.folders[0] ? base(d.folders[0]) : 'Project name'))}
+        <div class="field">Folders</div>${d.folders.length ? `<div class="box">${d.folders.map((folder, i) => folderRow(folder, i, problems[i])).join('')}</div>` : ''}
+        ${[...problems, d.failure].filter(Boolean).map((text) => `<p class="problem">${esc(text)}</p>`).join('')}
+        <button class="add-btn" ${act('addFolder')}>${icon('plus')}Add folder</button>
+        <p class="tip">Commands run in the main folder.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'project')}>Delete project</button>`, main: `<button class="btn primary" ${ready ? '' : 'disabled'} ${act('saveProject')}>${d.isNew ? 'Create project' : 'Save'}</button>` })}</div>`
+}
+
+/** 本机的 agent。现在只有 Codex；后两个是以后的样子，还没有 logo，先用首字母代替，版本和位置是示例 */
+const AGENTS = [
+    { name: 'Codex', logo: CODEX_LOGO, version: '0.172.0', path: '/opt/homebrew/bin/codex' },
+    { name: 'Claude Code', logo: avatar('C'), version: '3.1.4', path: '~/.local/bin/claude' },
+    { name: 'Gemini CLI', logo: avatar('G'), version: '1.8.0', path: '~/.nvm/versions/node/v24.4.0/bin/gemini' },
+]
+/** found：found 找到了，finding 正在找，missing 没找到，many 以后有多个 */
+function agentPicker(found, chosen = 'Codex') {
+    const about = { finding: '<span class="cut xs t2">Looking for Codex</span>', missing: '<span class="cut xs bad">Not found on this computer</span>' }[found]
+    const row = ({ name, logo, version, path }) => `<button class="agent" role="radio" aria-checked="${name === chosen}" ${act('agent', name)}>${logo}<span class="grow"><span class="cut">${name}</span>${about ?? `<span class="cut xs t2" style="font-family:var(--mono)">${path}</span>`}</span>${about ? '' : `<span class="keep xs t2">${version}</span>`}${found === 'many' ? icon('check', name === chosen ? 'link' : 'hidden') : ''}</button>`
+    return `<div class="field">Runs on</div><div class="box" role="radiogroup" aria-label="Runs on">${AGENTS.slice(0, found === 'many' ? 3 : 1).map(row).join('')}</div>
+        ${found === 'missing' ? '<p class="help" role="status">Install it with <code>brew install codex</code> or <code>npm install -g @openai/codex</code>, then open this window again.</p>' : ''}`
+}
+
+function botDialog(d, found) {
+    const efforts = effortsOf(d.model), gone = d.model && !efforts.length
+    return `<div class="dialog" role="dialog" aria-label="${d.isNew ? 'New bot' : 'Edit bot'}"><h2>${d.isNew ? 'New bot' : 'Edit bot'}</h2>
+        ${field('Name', textInput('name', d.name, 'Frontend'))}
+        ${field('What it does', `<textarea class="input" data-field="does" placeholder="Builds pages in shop-web. Follows the design guide.">${esc(d.does)}</textarea>`)}
+        ${agentPicker(found, d.agent)}
+        <div class="three">${field('Model', select('model', [['', 'Default'], ...(gone ? [[d.model, `${d.model} (not available)`]] : []), ...MODELS.map(({ name }) => [name, name])], d.model))}
+        ${field('Effort', select('effort', [['', 'Default'], ...efforts.map((name) => [name, name])], d.effort, efforts.length ? '' : 'disabled'))}
+        ${field('Permission', select('mode', MODES.map(({ name }) => [name, name]), d.mode))}</div>
+        ${d.mode === 'Full access' ? '<p class="problem">With full access, this bot runs any command and edits any file without asking you.</p>' : ''}${d.failure ? `<p class="problem">${d.failure}</p>` : ''}
+        <p class="tip">You can still switch the model, effort and permission in a session.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'bot')}>Delete bot</button>`, main: `<button class="btn primary" ${d.name.trim() ? '' : 'disabled'} ${act('saveBot')}>${d.isNew ? 'Create bot' : 'Save'}</button>` })}</div>`
+}
+
+/** 删除前的确认。what 是 project、bot 或 chat */
+const deleteDialog = ({ what, title, text, tip, failed }) => `<div class="dialog small" role="dialog" aria-label="${esc(title)}"><h2>${esc(title)}</h2><p class="say">${esc(text)}</p>${tip ? `<p class="tip">${tip}</p>` : ''}
+    ${failed ? `<p class="problem" role="alert">The ${what} could not be deleted. Try again.</p>` : ''}${foot({ main: `<button class="btn danger" ${act('remove')}>Delete ${what}</button>` })}</div>`
+
+function deleteContent(s) {
+    const project = s.projects[s.p], { what, at, failed } = s.dialog, rest = 'from Agent Home. It cannot be undone. Your folders are not touched.'
+    if (what === 'project') return { what, failed, title: `Delete “${project.name}”?`, text: `This removes the project with its bots and chats ${rest}` }
+    if (what === 'bot') {
+        const { name, chats } = project.bots[s.b], n = chats.length
+        return { what, failed, title: `Delete “${name}”?`, text: `This removes the bot${n ? ` and its ${n === 1 ? 'chat' : `${n} chats`}` : ''} ${rest}` }
+    }
+    const chat = project.bots[at[0]].chats[at[1]]
+    return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Agent Home.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' }
+}
+
+function dialog(s) {
+    if (!s.dialog) return ''
+    const { kind } = s.dialog
+    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent) : deleteDialog(deleteContent(s))}</div>`
+}
+
+/** 整个窗口。同样的 s 总是画出同样的界面，所以缩略图和大图用的是同一个函数 */
+const windowHtml = (s) => `<div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>${sidebar(s)}${content(s)}${dialog(s)}`
+
+/* ==================== 4. 设计稿的内容 ==================== */
+
+/* ---------- 示例数据 ---------- */
+const GENERAL = { name: 'General', does: 'Helps with anything in this project.', builtIn: true, model: '', effort: '', mode: 'Ask me' }
+/** 没有指定模型的 bot 用 agent 自己的默认模型 */
+const settingsOf = (bot) => ({ mode: bot.mode, model: effortsOf(bot.model).length ? bot.model : '6.3 Astra', effort: bot.effort || (effortsOf(bot.model).length ? 'Medium' : 'High') })
+/** 保存过的会话。idle 表示 agent 没有启动，发消息时才启动 */
+const chat = (title, items, more = {}) => ({ title, items, status: 'idle', mode: 'Ask me', model: '6.3 Astra', effort: 'High', ...more })
+
+const READ = [step('Read', 'shop-web/src/pages/checkout.tsx'), step('Read', 'shop-api/src/routes/coupons.ts')]
+const samples = () => [
+    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], bots: [
+        { ...GENERAL, closed: true, chats: [chat('Explain the tax module', [user('Explain the tax module'), reply('<p>It has two parts: rates by region, and rounding.</p>')])] },
+        { name: 'Frontend', does: 'Builds pages in shop-web. Follows the design guide and reuses existing components.', model: '6.3 Astra', effort: 'High', mode: 'Ask me', chats: [
+            chat('Add a coupon page to the shop', [
+                user('Add a coupon page to the shop'), ...READ, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Edit', 'shop-api/src/routes/coupons.ts'), step('Run', 'pnpm test'),
+                reply('<p>Done. The page is in <code>shop-web</code> and the endpoint it calls is in <code>shop-api</code>. All tests pass.</p>'),
+                user('Show an error when the code has expired.'), step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'),
+                reply('<p>Expired codes now show “This code has expired” under the field.</p>'),
+            ]),
+            chat('Fix the cart rounding error', [user('Fix the cart rounding error'), step('Read', 'shop-web/src/cart/total.ts'), step('Edit', 'shop-web/src/cart/total.ts'), reply('<p>The total was rounded twice. It is now rounded once, at the end.</p>')]),
+            chat('Make the checkout button larger', [user('Make the checkout button larger'), step('Edit', 'shop-web/src/pages/checkout.tsx'), reply('<p>It is now 44 pixels tall.</p>')]),
+        ] },
+        { name: 'Reviewer', does: 'Reviews changes for bugs and missing tests. Does not edit code.', model: '6.2 Sol', effort: '', mode: 'Auto review', closed: true, chats: [
+            chat('Review the coupon page', [user('Review the coupon page'), ...READ, reply('<p>Two problems: the code field accepts spaces, and there is no test for expired codes.</p>')], { mode: 'Auto review', model: '6.2 Sol', effort: 'Medium' }),
+            chat('Review the tax change', [user('Review the tax change'), step('Read', 'shop-api/src/tax.ts'), reply('<p>No problems found.</p>')], { mode: 'Auto review', model: '6.2 Sol', effort: 'Medium' }),
+        ] },
+    ] },
+    { name: 'Blog', folders: ['~/Projects/blog'], bots: [{ ...GENERAL, chats: [chat('Make the headline larger', [user('Make the headline larger')]), chat('Upgrade the build script', [user('Upgrade the build script'), reply('<p>Done.</p>')])] }] },
+    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], bots: [{ ...GENERAL, chats: [] }] },
+]
+
+/**
+ * 一个画面的全部状态。p、b、c 是第几个项目、bot、会话；c 为 -1 表示停在 bot 自己的页面。
+ * menu 是打开的菜单：project、mode、model。load 是没读出来的东西：projects、project。
+ */
+function state(more = {}, change) {
+    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', plan: false, ...more }
+    change?.(s)
+    // 有些示例数据是几个画面共用的，复制一份，在一个画面里点了什么才不会影响别的
+    return structuredClone(s)
+}
+/** 正打开着的会话；停在 bot 的页面时，是还没发过消息的那个草稿 */
+function currentChat(s) {
+    const bot = s.projects[s.p].bots[s.b]
+    if (s.c >= 0) return bot.chats[s.c]
+    return (bot.page ??= { title: 'New session', items: [], status: 'ready', ...settingsOf(bot) })
+}
+const run = (item) => Object.assign(item, { status: 'ready', running: true })
+const shop = (s) => s.projects[0].bots
+/** 停在 Frontend 的第一个会话，内容换成 items */
+const talk = (items, more = {}, view = {}) => state(view, (s) => Object.assign(shop(s)[1].chats[0], { items: [user('Add a coupon page to the shop'), ...items], ...more }))
+const newBot = (more = {}) => ({ kind: 'bot', isNew: true, name: '', does: '', agent: 'Codex', model: '', effort: '', mode: 'Ask me', ...more })
+const editBot = ({ name, does, model, effort, mode }) => ({ kind: 'bot', isNew: false, name, does, agent: 'Codex', model, effort, mode })
+const newProject = (more = {}) => ({ kind: 'project', isNew: true, name: '', folders: [], ...more })
+const editProject = ({ name, folders }) => ({ kind: 'project', isNew: false, name, folders: [...folders] })
+/** 点 Add folder 时依次加入的文件夹，第三个故意和第二个重叠 */
+const PICKS = ['~/Projects/shop-web', '~/Projects/shop-api', '~/Projects/shop-api/docs', '~/Projects/shop-api-old']
+const NOT_SIGNED_IN = 'Codex needs you to sign in. Run `codex login` in a terminal, then try again.'
+const GONE = { error: 'Codex can no longer open this chat. It may have been archived or deleted in Codex. You can still read it here.', gone: true }
+const FOLDER_GONE = { error: 'shop-api could not be found. It may have been moved or renamed. Put it back, then try again.' }
+
+const ANSWER = reply(`<p>The coupon page is ready. A code is checked in this order:</p>
+<ol><li>It exists and has not expired</li><li>The cart total is above the minimum</li></ol>
+<h3>How the discount is applied</h3>
+<pre><code><span class="hl-key">export</span> <span class="hl-key">function</span> <span class="hl-name">applyCoupon</span>(total, coupon) {
+    <span class="hl-key">if</span> (coupon.expired) <span class="hl-key">return</span> total
+    <span class="hl-key">return</span> total - <span class="hl-name">round</span>(total * coupon.rate, <span class="hl-num">2</span>)
+}</code></pre>
+<table><thead><tr><th>Code</th><th>Discount</th><th>Minimum</th></tr></thead><tbody><tr><td><code>WELCOME</code></td><td>10%</td><td>None</td></tr><tr><td><code>SUMMER</code></td><td>15%</td><td>$50</td></tr></tbody></table>
+<blockquote><p>Codes are not case sensitive.</p></blockquote>
+<p>See <a href="#chat-reply">the pricing guide</a> for the full rules.</p>`)
+const PLAN_THOUGHT = '<p>The checkout page already has a form component. I can reuse it for the code field, and add one endpoint that checks the code.</p>'
+const INSTALL = ask('pnpm add zod')
+
+const GROUPS = [
+    ['project', '项目', '第一次使用、新建项目、切换和设置。项目是最外层，里面有文件夹和 Bot。'],
+    ['bot', 'Bot', 'Bot 自己的页面，以及新建、编辑和删除。'],
+    ['session', '会话', '侧栏里的会话列表，会话的启动、恢复、删除，以及接不上时怎么办。'],
+    ['chat', '对话', '一轮对话从开始到结束：思考、步骤、批准、回复，以及中途切换模型和权限。'],
+    ['plan', '计划中', '还没有做，用来确认以后布局放得下。做之前要先把设计稿补全，经人同意。'],
+]
+/** done：和代码一致。review：新设计，等人确认，还不能照着写代码。plan：以后的想法 */
+const STATUS = { done: '已实现', review: '待确认', plan: '计划中' }
+
+/**
+ * 全部画面。id 用在网址里，前面是所属的组；note 写什么时候出现、为什么这样设计；
+ * code 是对应的代码，在 packages/ui/src/components 里；make 返回这个画面的状态。
+ */
+const SCREENS = [
+    /* ---------- 项目 ---------- */
+    { id: 'project-first', title: '第一次打开', code: ['EmptyState'], note: '还没有项目，侧栏是空的。点 New project 开始。', make: () => state({ projects: [], p: -1 }) },
+    { id: 'project-new', title: '新建项目', code: ['ProjectDialog'], note: '点 Add folder 会依次加入几个示例文件夹，第三个故意和前面的重叠。名字没填时，用第一个文件夹的名字。', make: () => state({ projects: [], p: -1, dialog: newProject({ folders: PICKS.slice(0, 2) }) }) },
+    { id: 'project-overlap', title: '文件夹重叠', code: ['ProjectDialog'], note: '重叠的文件夹照样加进来，标红并写明原因。去掉其中一个之前不能创建。', make: () => state({ projects: [], p: -1, dialog: newProject({ name: 'Shop', folders: PICKS.slice(0, 3) }) }) },
+    { id: 'project-save-failed', title: '保存失败', code: ['ProjectDialog', 'BotDialog'], note: '填好的内容都还在，可以直接再点一次。保存 Bot 失败时也是同样的写法。', make: () => state({ projects: [], p: -1, dialog: newProject({ name: 'Shop', folders: PICKS.slice(0, 2), failure: 'The project could not be saved. Try again.' }) }) },
+    { id: 'project-created', title: '刚建好的项目', code: ['ChatView', 'Sidebar'], note: '自带一个 General，不用先建 Bot 就能开始。', make: () => state({ p: 2, b: 0, c: -1 }) },
+    { id: 'project-switch', title: '切换项目', code: ['ProjectMenu'], note: '点侧栏顶部的项目名打开。别的项目有事等你处理时，项目名旁边有橙点，菜单里写着是哪个。', make: () => state({ menu: 'project' }, (s) => { const item = run(s.projects[1].bots[0].chats[0]); item.items.push(ask('pnpm add sharp')) }) },
+    { id: 'project-settings', title: '项目设置', code: ['ProjectDialog'], note: '和新建是同一个窗口，左下角多了删除。改动只对之后新建的会话生效。', make: () => state({}, (s) => { s.dialog = editProject(s.projects[0]) }) },
+    { id: 'project-missing', title: '文件夹找不到', code: ['ProjectDialog'], note: '文件夹被移走或改名了。项目还能打开，在设置里标红，去掉或重新添加。', make: () => state({ p: 1, b: 0, c: -1 }, (s) => { s.projects[1].folders.push(MISSING); s.dialog = editProject(s.projects[1]) }) },
+    { id: 'project-delete', title: '删除项目', code: ['DeleteDialog'], note: '只删 App 里的记录，不动文件夹。', make: () => state({ dialog: { kind: 'delete', what: 'project' } }) },
+    { id: 'project-delete-failed', title: '删除失败', code: ['DeleteDialog'], note: '窗口不关，说明没有删掉，可以再试。删除 Bot 和会话失败时也是这样。', make: () => state({ dialog: { kind: 'delete', what: 'project', failed: true } }) },
+    { id: 'project-none-loaded', title: '项目列表读不出来', code: ['EmptyState'], note: '要写明项目还在，不能显示成“还没有项目”，用户会以为全没了。', make: () => state({ projects: [], p: -1, load: 'projects' }) },
+    { id: 'project-not-loaded', title: '某个项目读不出来', code: ['EmptyState', 'Sidebar'], note: '照样进入这个项目，这样还能打开它的设置，或者换到别的项目。这时不能新建 Bot。', make: () => state({ load: 'project' }) },
+
+    /* ---------- Bot ---------- */
+    { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New session 按钮。', make: () => state({ c: -1 }) },
+    { id: 'bot-new', title: '新建 Bot', code: ['BotDialog', 'AgentPicker'], note: '点 Bots 旁边的加号。只有名字必填，其余都有默认值。不同模型支持的强度不同，所以选了模型才能选强度。agent 下面是它在本机的位置，右边是版本。', make: () => state({ c: -1, dialog: newBot() }) },
+    { id: 'bot-finding', title: '正在查找 agent', code: ['AgentPicker'], note: '每次打开窗口都重新查，要几百毫秒。这期间可以先填别的。', make: () => state({ c: -1, agent: 'finding', dialog: newBot() }) },
+    { id: 'bot-no-agent', title: '找不到 agent', code: ['AgentPicker'], note: '写明怎么安装，装好后重新打开窗口就能认出来。照样可以先把 Bot 建好。Windows 上没有 Homebrew，只写 npm 那条命令。', make: () => state({ c: -1, agent: 'missing', dialog: newBot({ name: 'Docs' }) }) },
+    { id: 'bot-full-access', title: 'Bot 用 Full access', code: ['BotDialog'], note: '可以选，但用红字写明后果：它的每个新会话都不会再来问你。', make: () => state({ c: -1, dialog: newBot({ name: 'Release', does: 'Runs the release script and publishes the notes.', mode: 'Full access' }) }) },
+    { id: 'bot-edit', title: '编辑 Bot', code: ['BotDialog'], note: '在 Bot 的页面点右上角的 Edit bot。改动只对之后新建的会话生效。General 没有这个按钮，不能改也不能删。', make: () => state({ c: -1 }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
+    { id: 'bot-delete', title: '删除 Bot', code: ['DeleteDialog'], note: '在编辑窗口的左下角点 Delete bot。写清楚会一起删掉几个会话。', make: () => state({ c: -1, dialog: { kind: 'delete', what: 'bot' } }) },
+    { id: 'bot-model-gone', title: '设定的模型没有了', code: ['Composer'], note: '改用默认模型，在输入框上面说明。换了模型或发出消息后，这句话消失。编辑窗口里原来的模型标着 not available。', make: () => state({ c: -1 }, (s) => { const bot = Object.assign(shop(s)[1], { model: 'gpt-5-sol', effort: '' }); bot.page = { title: 'New session', items: [], status: 'ready', ...settingsOf(bot), notice: 'gpt-5-sol is no longer available. This session uses the default model.' } }) },
+    { id: 'bot-not-started', title: 'agent 启动失败', code: ['ChatView', 'EmptyState'], note: '进入 Bot 的页面时就在后台启动 Codex。还没发消息就失败了，原因直接写在正中，不能输入。', make: () => state({ c: -1 }, (s) => { shop(s)[1].page = { title: 'New session', items: [], status: 'failed', error: NOT_SIGNED_IN } }) },
+
+    /* ---------- 会话 ---------- */
+    { id: 'session-list', title: '侧栏里的状态', code: ['Sidebar'], note: '第一层是 Bot，展开后是和它的会话，最近聊过的在前。右边的箭头只展开和收起。Reviewer 收着，它有会话在等你，所以状态显示在 Bot 这一行。', make: () => state({}, (s) => { run(shop(s)[1].chats[1]); const item = run(shop(s)[2].chats[0]); item.items = [item.items[0], ...READ, ask('git fetch origin')] }) },
+    { id: 'session-many', title: '会话多了', code: ['Sidebar'], note: '每个 Bot 只列最近 5 个，点 Show all 看全部。正在运行、等你处理和正打开着的一直显示。', make: () => state({}, (s) => { shop(s)[1].chats.push(...['Header on small screens', 'Product filters', 'Empty cart message', 'Search box'].map((title) => chat(title, [user(title), reply('<p>Done.</p>')]))); run(shop(s)[1].chats[6]) }) },
+    { id: 'session-open', title: '点开以前的会话', code: ['ChatView'], note: '马上显示全部记录，不启动 Codex，所以不占内存。模型和权限显示这个会话上次用的。', make: () => state() },
+    { id: 'session-resume', title: '接着聊', code: ['Composer'], note: '按回车发送。这时才启动 Codex，它记得前面聊过的内容。这个画面可以真的试。', make: () => state({}, (s) => { shop(s)[1].chats[0].text = 'Also trim spaces around the code.' }) },
+    { id: 'session-starting', title: '发消息时还没启动好', code: ['ChatView'], note: '打字比 Codex 启动快时，消息先显示出来，启动好后自动发出。这时还不知道有哪些模型，所以输入框里没有模型和权限按钮。', make: () => state({}, (s) => { shop(s)[1].chats.unshift({ title: 'Add a gift card page', items: [user('Add a gift card page')], status: 'starting', running: true }) }) },
+    { id: 'session-not-started', title: '启动失败', code: ['ChatView'], note: '消息还在，不用重新打。点 Try again 会重新启动并补发。', make: () => state({}, (s) => { shop(s)[1].chats.unshift({ title: 'Add a gift card page', items: [user('Add a gift card page')], status: 'failed', error: NOT_SIGNED_IN }) }) },
+    { id: 'session-interrupted', title: '上次没跑完', code: ['ChatView'], note: '任务进行中关掉了 App。已经做完的步骤都在，最后写明没跑完，可以接着发消息。', make: () => state({ c: 1 }, (s) => { shop(s)[1].chats[1].items = [user('Fix the cart rounding error'), step('Read', 'shop-web/src/cart/total.ts'), step('Edit', 'shop-web/src/cart/total.ts'), notice('interrupted')] }) },
+    { id: 'session-gone', title: '接不上了', code: ['ChatView'], note: 'Codex 自己的记录被删掉了，或者在 Codex 里归档了。以前的内容还能看，但不能接着聊。点按钮到 Bot 的页面，刚才写的话会带过去。', make: () => state({}, (s) => { const item = shop(s)[1].chats[0]; item.items.push(user('Also trim spaces around the code.')); Object.assign(item, { status: 'failed', ...GONE }) }) },
+    { id: 'session-no-folder', title: '文件夹不见了', code: ['ChatView'], note: '会话用的是开始时的文件夹。文件夹被移走时记录照样能看，放回去再点 Try again。', make: () => state({}, (s) => { const item = shop(s)[1].chats[0]; item.items.push(user('Also trim spaces around the code.')); Object.assign(item, { status: 'failed', ...FOLDER_GONE }) }) },
+    { id: 'session-not-loaded', title: '聊天记录读不出来', code: ['ChatView', 'EmptyState'], note: '会话的文件丢了或者坏了。读出来之前不能输入，否则顺序会乱。', make: () => state({}, (s) => { shop(s)[1].chats[0].unread = true }) },
+    { id: 'session-hover', title: '删除按钮', code: ['Sidebar'], note: '鼠标移到会话上，右边出现删除按钮，状态让出位置。用键盘切过去也会出现。', make: () => state({ hover: '1,1' }) },
+    { id: 'session-delete', title: '删除会话', code: ['DeleteDialog'], note: '写明 Codex 自己那份还留着：我们只删 App 里的，不动 Codex 的文件。', make: () => state({ dialog: { kind: 'delete', what: 'chat', at: [1, 0] } }) },
+    { id: 'session-delete-running', title: '删除正在运行的', code: ['DeleteDialog'], note: '多一句提醒：它会停下来。', make: () => state({ dialog: { kind: 'delete', what: 'chat', at: [1, 1] } }, (s) => run(shop(s)[1].chats[1])) },
+
+    /* ---------- 对话 ---------- */
+    { id: 'chat-thinking', title: '正在思考', code: ['ThoughtBlock'], note: '思考过程用灰色小字，进行中展开，后面来了别的内容就自动收起。点过标题以后，按用户的选择来。', make: () => talk([thought(PLAN_THOUGHT)], { status: 'ready', running: true }) },
+    { id: 'chat-running', title: '正在运行', code: ['ToolCallRow'], note: '步骤一条条出现，进行中是展开的。发送按钮变成停止按钮。这时可以先把下一句话打好，但要等这一轮结束才能发。', make: () => talk([thought(PLAN_THOUGHT), ...READ, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test', 'in_progress')], { status: 'ready', running: true }) },
+    { id: 'chat-approval', title: '等你批准', code: ['PermissionCard'], note: '橙点只用在等用户处理的地方。按钮有几个、写什么都由 agent 给出，第一个允许类的是主按钮。等待时 agent 停着，所以步骤不转圈，也不写 is working。', make: () => talk([...READ, step('Run', 'pnpm add zod', 'in_progress'), INSTALL], { status: 'ready', running: true }) },
+    { id: 'chat-approved', title: '批准以后', code: ['PermissionCard'], note: '缩成一行留在记录里，写明选了什么。不再需要处理，就不该还那么显眼。', make: () => talk([...READ, { ...INSTALL, chosen: 0 }, step('Run', 'pnpm add zod'), step('Run', 'pnpm test', 'in_progress')], { status: 'ready', running: true }) },
+    { id: 'chat-reply', title: '回复', code: ['Markdown', 'ToolCallRow'], note: '一轮结束后步骤收成一行，把位置让给回复。回复按 Markdown 显示，代码块会上色，太宽就横向滚动。', make: () => talk([thought(PLAN_THOUGHT), ...READ, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'), ANSWER]) },
+    { id: 'chat-step-failed', title: '有步骤失败', code: ['ToolCallRow'], note: '有失败的步骤时不自动收起，免得漏看，但可以自己收。没有对应动作的步骤，显示 agent 的原话。', make: () => talk([step('', 'Search for "coupon" in shop-web'), step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test', 'failed'), reply('<p>One test fails: the expired code still shows the old price. I need the date format your API returns to fix it.</p>')]) },
+    { id: 'chat-ended', title: '没有正常结束', code: ['ChatView'], note: '每种原因写一句话。用户自己停下的是灰色，出错的是红色。停下时还没回答的批准请求会作废。', make: () => talk([ask('git push origin coupon', { expired: true }), notice('cancelled'), user('Try again.'), notice('error'), user('Rewrite every page in the shop.'), notice('max_tokens'), user('Keep going.'), notice('max_turn_requests'), user('Skip the login check.'), notice('refusal')]) },
+    { id: 'chat-model', title: '切换模型', code: ['ModelMenu'], note: '上面选模型，下面选推理强度，不同模型支持的不一样。选了以后菜单不关，因为两项常常一起调。只影响这个会话，不改 Bot 的设定。', make: () => state({ menu: 'model' }) },
+    { id: 'chat-mode', title: '切换权限', code: ['PermissionModeMenu'], note: '按从严到宽排列，每项写明能做什么。Full access 始终用红字。', make: () => state({ menu: 'mode' }) },
+    { id: 'chat-mode-running', title: '运行中切换', code: ['PermissionModeMenu', 'ModelMenu'], note: '菜单底部多一行说明：从下一轮开始生效。模型菜单也有这一行。', make: () => talk([...READ, step('Run', 'pnpm test', 'in_progress')], { status: 'ready', running: true }, { menu: 'mode' }) },
+    { id: 'chat-switch-failed', title: '切换失败', code: ['Composer'], note: '在输入框上面写明现在实际用的是什么，按钮也仍然显示原来的。', make: () => talk([...READ, reply('<p>I read both files. Which rules should a code follow?</p>')], { status: 'ready', switchFailed: 'mode' }) },
+
+    /* ---------- 计划中 ---------- */
+    { id: 'plan-agents', status: 'plan', title: '多个 agent', code: [], note: '接入 Claude Code 和 Gemini CLI 以后，每个一行，点了切换。这两个还没有放 logo，先用首字母代替。', make: () => state({ c: -1, agent: 'many', dialog: newBot({ name: 'Frontend' }) }) },
+    { id: 'plan-assets', status: 'plan', title: '文档、记忆和 Skill', code: [], note: '固定在侧栏底部，整个项目共用。点进去以后的画面还没有设计。', make: () => state({ plan: true }) },
+]
+
+/* ---------- 画面里的操作。键就是按钮上的 data-do，参数是 data-a ---------- */
+/** 正在看的画面的状态，和里面还没到时间的变化。换画面时都作废 */
+let s, timers = []
+const later = (ms, change) => timers.push(setTimeout(() => { change(); draw() }, ms))
+const stopTimers = () => { timers.forEach(clearTimeout); timers = [] }
+const project = () => s.projects[s.p]
+const bots = () => project().bots
+const pair = (arg) => arg.split(',').map(Number)
+
+/** 结束这一轮。没有正常结束时，没做完的步骤算失败，没回答的批准请求作废 */
+function endTurn(item, reason) {
+    item.running = false
+    if (!reason) return
+    for (const x of item.items) {
+        if (x.kind === 'tool' && x.status !== 'completed') x.status = 'failed'
+        if (x.kind === 'permission' && x.chosen === undefined) x.expired = true
+    }
+    item.items.push(notice(reason))
+}
+/** 假装 agent 在干活：读一个文件，跑一次测试，再回复 */
+function work(item) {
+    item.status = 'ready'
+    later(500, () => {
+        const read = step('Read', 'shop-web/src/pages/coupon.tsx', 'in_progress'), test = step('Run', 'pnpm test', 'in_progress')
+        item.items.push(read)
+        later(700, () => { read.status = 'completed'; item.items.push(test) })
+        later(1900, () => { test.status = 'completed'; item.items.push(reply('<p>Done. All tests pass.</p>')); endTurn(item) })
+    })
+}
+/** 发出去以后：agent 没启动就先启动。broken 是启动会遇到的问题 */
+function begin(item) {
+    item.running = true
+    if (item.status === 'ready') return work(item)
+    item.status = 'starting'
+    later(1000, () => {
+        if (item.broken) return Object.assign(item, { status: 'failed', running: false, ...item.broken })
+        Object.assign(item, { ...settingsOf(bots()[s.b]), ...(item.mode && { mode: item.mode, model: item.model, effort: item.effort }) })
+        work(item)
+    })
+}
+
+const DO = {
+    menu: (name) => { s.menu = s.menu === name ? '' : name },
+    project: (p) => Object.assign(s, { p: Number(p), b: 0, c: -1, menu: '', load: '' }),
+    bot: (b) => { Object.assign(s, { b: Number(b), c: -1 }); bots()[s.b].closed = false },
+    toggle: (b) => { bots()[b].closed = !bots()[b].closed },
+    all: (b) => { bots()[b].all = !bots()[b].all },
+    chat: (at) => { [s.b, s.c] = pair(at) },
+    fold: (i) => {
+        const item = currentChat(s), first = item.items[i], live = item.running && i > item.items.findLastIndex((x) => x.kind === 'user')
+        const group = item.items.slice(i, item.items.findIndex((x, j) => j > i && x.kind !== 'tool') >>> 0)
+        const open = first.open ?? (first.kind === 'thought' ? item.running && Number(i) === item.items.length - 1 : live || group.some((x) => x.status === 'failed'))
+        first.open = !open
+    },
+    choose: (at) => {
+        const [i, option] = pair(at), item = currentChat(s)
+        item.items[i].chosen = option
+        // 拒绝时，这一轮直接结束
+        if (!OPTIONS[option].allow) return endTurn(item, 'cancelled')
+        later(900, () => { for (const x of item.items) if (x.status === 'in_progress') x.status = 'completed'; item.items.push(reply('<p>Done. All tests pass.</p>')); endTurn(item) })
+    },
+    mode: (name) => { Object.assign(currentChat(s), { mode: name, switchFailed: '' }); s.menu = '' },
+    // 选完不关菜单。原来的强度新模型不支持时，换成它支持的最高一档
+    model: (name) => { const item = currentChat(s); Object.assign(item, { model: name, notice: '', effort: effortsOf(name).includes(item.effort) ? item.effort : effortsOf(name).at(-1) }) },
+    effort: (name) => { currentChat(s).effort = name },
+    send: () => {
+        let item = currentChat(s)
+        const text = (item.text ?? '').trim(), { chats } = bots()[s.b]
+        if (!text || item.running || item.status === 'failed' || item.unread) return
+        // 在 bot 的页面发消息，草稿就成了正式的会话；以前的会话，刚聊过的排到最前
+        if (s.c < 0) { item.title = text.split('\n')[0]; delete bots()[s.b].page } else chats.splice(s.c, 1)
+        chats.unshift(item)
+        Object.assign(item, { text: '', notice: '' })
+        item.items.push(user(text))
+        s.c = 0
+        begin(item)
+    },
+    stop: () => { stopTimers(); const item = currentChat(s); if (item.status === 'starting') item.status = 'idle'; endTurn(item, 'cancelled') },
+    retry: () => { const item = currentChat(s); Object.assign(item, { error: '', broken: null }); if (item.items.length) begin(item); else Object.assign(item, { status: 'ready', ...settingsOf(bots()[s.b]) }) },
+    startOver: () => { const text = currentChat(s).items.pop().text; s.c = -1; currentChat(s).text = text },
+    reload: () => { if (s.load) Object.assign(s, s.load === 'projects' ? state({ c: -1 }) : { load: '' }); else currentChat(s).unread = false },
+
+    newProject: () => Object.assign(s, { menu: '', dialog: newProject() }),
+    settings: () => Object.assign(s, { menu: '', dialog: editProject(project()) }),
+    addFolder: () => s.dialog.folders.push(PICKS.find((folder) => !s.dialog.folders.includes(folder)) ?? PICKS[0]),
+    dropFolder: (i) => s.dialog.folders.splice(i, 1),
+    mainFolder: (i) => s.dialog.folders.unshift(...s.dialog.folders.splice(i, 1)),
+    saveProject: () => {
+        const { isNew, name, folders } = s.dialog, saved = { name: name.trim() || base(folders[0]), folders }
+        if (isNew) { s.projects.push({ ...saved, bots: [{ ...GENERAL, chats: [] }] }); Object.assign(s, { p: s.projects.length - 1, b: 0, c: -1 }) } else Object.assign(project(), saved)
+        s.dialog = null
+    },
+    newBot: () => { s.dialog = newBot() },
+    editBot: () => { s.dialog = editBot(bots()[s.b]) },
+    agent: (name) => { if (s.agent === 'many') s.dialog.agent = name },
+    saveBot: () => {
+        const { isNew, name, does, model, effort, mode } = s.dialog, saved = { name: name.trim(), does, model, effort, mode }
+        if (isNew) s.b = bots().push({ ...saved, chats: [] }) - 1
+        else Object.assign(bots()[s.b], saved, { page: undefined })
+        Object.assign(s, { c: -1, dialog: null })
+    },
+    close: () => { s.dialog = null },
+    ask: (what) => { s.dialog = { kind: 'delete', what } },
+    askChat: (at) => { s.dialog = { kind: 'delete', what: 'chat', at: pair(at) } },
+    remove: () => {
+        const { what, at } = s.dialog
+        s.dialog = null
+        if (what === 'project') { s.projects.splice(s.p, 1); return Object.assign(s, { p: s.projects.length ? 0 : -1, b: 0, c: -1 }) }
+        if (what === 'bot') { bots().splice(s.b, 1); return Object.assign(s, { b: 0, c: -1 }) }
+        const [b, c] = at
+        bots()[b].chats.splice(c, 1)
+        // 删的是正在看的，就回到 bot 的页面；删的是它前面的，序号跟着变
+        if (b === s.b) s.c = c === s.c ? -1 : c < s.c ? s.c - 1 : s.c
+    },
+}
+
+/* ---------- 基础 ---------- */
+const TOKENS = [
+    ['page', '页面、菜单、对话框'], ['sidebar', '侧栏'], ['card', '用户的消息、代码块'],
+    ['ink', '主要文字、主按钮'], ['ink-2', '次要文字'], ['ink-3', '提示、说明'], ['on-ink', '主按钮和危险按钮上的文字'],
+    ['line', '细线'], ['hover', '悬停'], ['selected', '选中'], ['scrollbar', '滚动条'],
+    ['ok', '只表示运行中、已完成'], ['warn', '只表示等用户处理，其他地方一律不用'], ['bad', '只表示出错、删除、Full access'], ['link', '只表示链接、键盘焦点、选中的勾'],
+]
+const swatch = (mode, name) => `<span class="doc-swatch ${mode}"><i style="--c:var(--color-${name})"></i><span data-value="${mode} ${name}"></span></span>`
+const table = (heads, rows) => `<div class="doc-scroll"><table class="doc-table"><thead><tr>${heads.map((text) => `<th>${text}</th>`).join('')}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+const sample = (css, text) => `<span class="app" style="background:none;white-space:nowrap;${css}" lang="en">${text}</span>`
+const shape = (radius, name, where) => `<figure class="doc-spec"><div class="doc-shape" style="border-radius:${radius}px">${name}</div><figcaption>${where}</figcaption></figure>`
+const shadow = (value, name) => `<figure class="doc-spec"><div class="doc-shape" style="border-color:var(--color-line);border-radius:12px;box-shadow:0 8px 24px ${value}">${name}</div><figcaption>${value}</figcaption></figure>`
+
+/* ---------- 组件页用的小工具 ---------- */
+/** 一个样例：上面是真的部件，下面写它是什么状态 */
+const spec = (label, html, cls = '') => `<figure class="doc-spec ${cls}"><div class="app" lang="en">${html}</div><figcaption>${label}</figcaption></figure>`
+const specs = (title, text, items) => `<section class="doc-group"><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}<div class="app doc-panel"><div class="doc-specs">${items.join('')}</div></div></section>`
+/** 同一个按钮的几种状态。inner 是按钮里的内容 */
+const states = (cls, inner, list = ['默认', '悬停', '键盘焦点', '不可用']) => list.map((name) => spec(name, `<button class="${cls} ${{ 悬停: 'is-hover', 键盘焦点: 'is-focus' }[name] ?? ''}" ${name === '不可用' ? 'disabled' : ''}>${inner}</button>`))
+const inSide = (html) => `<div class="doc-side">${html}</div>`
+const demoBot = (more = {}) => ({ name: 'Frontend', chats: [{}], ...more })
+const demoChat = (more = {}) => ({ title: 'Add a coupon page to the shop', items: [], ...more })
+const settings = { mode: 'Ask me', model: '6.3 Astra', effort: 'High' }
+
+/** 基础和组件的页面。code 的含义和 SCREENS 相同；body 返回正文 */
+const PAGES = [
+    { id: 'color', group: '基础', title: '颜色', note: '大面积只用灰阶，彩色只用来传达意思，不做装饰。组件里只用下面这些名字，不直接写颜色的数值。', body: () => `
+        ${table(['名字', '浅色', '深色', '用途'], TOKENS.map(([name, use]) => [name, swatch('light', name), swatch('dark', name), use]))}
+        <section class="doc-group"><h2>文字和底色的对比度</h2><p>不能低于 4.5:1。每种文字取它最不清楚的情况，包括页面和侧栏上悬停、选中的行。数值是打开页面时算的，不够的标红。</p>
+        ${table(['文字', '浅色', '深色'], ['ink', 'ink-2', 'ink-3', 'ok', 'warn', 'bad', 'link'].map((name) => [`<span style="color:var(--color-${name})">${name}</span>`, `<span class="num" data-contrast="light ${name}"></span>`, `<span class="num" data-contrast="dark ${name}"></span>`]))}</section>` },
+    { id: 'type', group: '基础', title: '文字', note: '用系统自带的字体：macOS 是 SF Pro，Windows 是 Segoe UI；命令、路径和代码用系统的等宽字体。只用 400 和 500 两种粗细，靠字号和深浅区分主次。英文只有句首大写。', body: () => table(['样子', '字号', '粗细', '用在哪里'], [
+        [sample('font-size:20px;line-height:28px;font-weight:500', 'Create your first project'), '20', '500', '空白页的标题'],
+        [sample('font-size:16px;line-height:24px;font-weight:500', 'Project settings'), '16', '500', '对话框的标题'],
+        [sample('font-weight:500', 'Add a coupon page to the shop'), '14', '500', '顶栏的标题、项目名、选中的 Bot'],
+        [sample('', 'Expired codes now show an error under the field.'), '14', '400', '消息正文、对话框里的文字和按钮'],
+        [sample('font-size:13px', 'Edit bot'), '13', '400', '侧栏里的会话、步骤、输入框里的按钮、顶栏和卡片里的按钮'],
+        [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '400', '状态、说明'],
+        [sample('font-family:var(--mono);font-size:12.5px', 'pnpm test'), '12.5 等宽', '400', '命令、路径、代码'],
+        [sample('font-size:11px;font-weight:500', 'F'), '11', '500', '小头像里的字'],
+    ].map(([look, ...rest]) => [look, ...rest.map((text) => `<span class="num">${text}</span>`)])) },
+    { id: 'shape', group: '基础', title: '形状和间距', note: '间距用 4 的倍数，同一类东西用同样的高度和间距。不用胶囊形按钮。靠细线和深浅区分层次，只有浮在内容上面的东西才有很淡的阴影。', body: () => `
+        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮、小头像')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
+        <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
+        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
+    { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。', body: () => `
+        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
+        <section class="doc-group"><h2>动效</h2><p>只用来说明变化。系统开启“减弱动态效果”时，菜单直接出现，加载图标转得更慢。</p>${table(['什么时候', '怎么动'], [['悬停', '底色在 150ms 内变化'], ['菜单出现', '180ms，从下方 4px 处移上来并淡入'], ['正在进行', '加载图标一直转，这是唯一的循环动画']])}</section>` },
+
+    { id: 'button', group: '组件', title: '按钮', code: ['Dialog', 'EmptyState', 'Composer'], note: '每个窗口里最多一个主按钮。按钮上写清楚做什么，比如 Create project、Delete bot。', body: () => [
+        specs('主按钮', '最希望用户做的那一步。', states('btn primary', 'Create project')),
+        specs('普通按钮', '取消，以及不是主要的操作。', states('btn', 'Cancel')),
+        specs('危险按钮', '只在确认删除的窗口里用红底。别的地方要删除时，用红字的普通按钮。', [...states('btn danger', 'Delete project', ['默认', '悬停', '键盘焦点']), spec('红字的普通按钮', '<button class="btn bad">Delete project</button>')]),
+        specs('空白页的按钮', '放在正中，比别的高 4px。', [spec('默认', '<button class="btn primary tall" style="margin:0">New project</button>')]),
+        specs('图标按钮和文字按钮', '不抢眼的操作。图标按钮要有提示文字，说明它做什么。', [...states('icon-btn', icon('plus', 's14'), ['默认', '悬停', '键盘焦点']), ...states('text-btn', 'Make main', ['默认', '悬停'])]),
+        specs('发送和停止', '没有内容时发送按钮是灰的。agent 干活时，同一个位置换成停止按钮。', [spec('不能发送', `<button class="send">${icon('up')}</button>`), spec('可以发送', `<button class="send on">${icon('up')}</button>`), spec('悬停', `<button class="send on is-hover">${icon('up')}</button>`), spec('停止', `<button class="send on">${icon('stop')}</button>`)]),
+    ].join('') },
+    { id: 'form', group: '组件', title: '表单', code: ['ProjectDialog', 'BotDialog', 'AgentPicker'], note: '名字写在上面，提示文字只举例子，不代替名字。有问题时在旁边用红字说明，不弹窗。', body: () => [
+        specs('输入框和选择', '', [spec('空的', field('Name', textInput('', '', 'Frontend'))), spec('填好了', field('Name', textInput('', 'Frontend', ''))), spec('有光标', `<label class="field">Name<input class="input is-focus" value="Frontend"></label>`), spec('选择', field('Model', select('', [['', 'Default']], ''))), spec('还不能选', field('Effort', select('', [['', 'Default']], '', 'disabled')))]),
+        specs('文件夹列表', '第一个是主文件夹，命令在这里运行。有问题的整行标红。', [spec('正常和找不到', `<div class="box">${[PICKS[0], PICKS[1], MISSING].map((folder, i) => folderRow(folder, i, folder === MISSING)).join('')}</div>`, 'wide')]),
+        specs('选择 agent', 'agent 的 logo 用它自己的颜色，这是彩色只表示状态的唯一例外。', [spec('找到了', agentPicker('found'), 'wide'), spec('正在查找', agentPicker('finding'), 'wide'), spec('没找到', `<div class="dialog" style="border:0;box-shadow:none;padding:0;max-width:none">${agentPicker('missing')}</div>`, 'wide')]),
+    ].join('') },
+    { id: 'side', group: '组件', title: '侧栏', code: ['Sidebar', 'ProjectMenu', 'BotAvatar'], note: '第一层是 Bot，第二层是会话，会话缩进到和 Bot 的名字对齐。状态写出文字，不只靠颜色。', body: () => [
+        specs('项目名', '', [spec('默认', inSide(projectButton('Shop')), 'side-wide'), spec('悬停', inSide(projectButton('Shop', { cls: 'is-hover' })), 'side-wide'), spec('别的项目在等你', inSide(projectButton('Shop', { dot: true })), 'side-wide')]),
+        specs('Bot', '点名字进入它的页面，点右边的箭头只展开和收起。', [spec('默认', inSide(botRow(demoBot())), 'side-wide'), spec('悬停', inSide(botRow(demoBot(), { cls: 'is-hover' })), 'side-wide'), spec('选中', inSide(botRow(demoBot(), { selected: true })), 'side-wide'), spec('收起，里面有会话在等你', inSide(botRow(demoBot({ closed: true }), { status: '<span class="status warn">Needs you</span>' })), 'side-wide'), spec('还没有会话', inSide(botRow(demoBot({ chats: [] }))), 'side-wide')]),
+        specs('会话', '', [['默认', {}], ['选中', {}, { selected: true }], ['悬停，出现删除按钮', {}, { cls: 'is-hover' }], ['正在启动', { status: 'starting' }], ['正在运行', { running: true }], ['等你处理', { running: true, items: [INSTALL] }], ['启动失败', { status: 'failed' }]].map(([label, more, opts]) => spec(label, inSide(chatRow(demoChat(more), opts)), 'side-wide'))),
+        specs('头像', '名字的第一个字放在灰色方块里。大的只用在 Bot 的页面上。', [spec('20', avatar('Frontend')), spec('44', avatar('Frontend', 'large'))]),
+    ].join('') },
+    { id: 'menu', group: '组件', title: '菜单', code: ['ProjectMenu', 'ModelMenu', 'PermissionModeMenu'], note: '点外面、按 Esc 或者切到别处就关掉。当前选中的一项左边打勾，没选中的也空出这个位置，文字才能对齐。', body: () => [
+        specs('项目菜单', '向下打开，除了切换项目，还有设置和新建。', [spec('有项目在等你', projectMenu({ projects: samples(), p: 0 }, [false, true, false]))]),
+        specs('模型和权限菜单', '从输入框向上打开。', [spec('模型和推理强度', modelMenu(settings, false)), spec('权限', modeMenu('Ask me', false)), spec('运行中多一行说明', modeMenu('Full access', true))]),
+    ].join('') },
+    { id: 'dialog', group: '组件', title: '对话框', code: ['Dialog', 'DeleteDialog'], note: '盖住整个窗口，背景变暗。按 Esc 可以关掉，点背景不会关，免得误点丢掉填了一半的内容。保存和删除成功才关，失败就在窗口里说明。', body: () => [
+        specs('填写用的，宽 520', '取消在左，主按钮在右；删除单独放在最左边，离主按钮远一些。', [spec('项目设置', projectDialog(editProject(samples()[0])), 'wide')]),
+        specs('确认删除，宽 400', '标题写明删的是哪个，正文写明会一起删掉什么、不会动什么。', [spec('删除会话', deleteDialog({ what: 'chat', title: 'Delete this chat?', text: '“Add a coupon page to the shop” will be removed from Agent Home. This cannot be undone.', tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' })), spec('删除失败', deleteDialog({ what: 'bot', title: 'Delete “Frontend”?', text: 'This removes the bot and its 3 chats from Agent Home. It cannot be undone. Your folders are not touched.', failed: true }))]),
+    ].join('') },
+    { id: 'message', group: '组件', title: '聊天记录', code: ['ChatView', 'Markdown', 'ThoughtBlock', 'ToolCallRow', 'PermissionCard'], note: '用户的消息靠右，有底色；agent 的回复靠左，没有底色，因为它最长，要最好读。其余的都比回复轻。', body: () => [
+        specs('用户的消息', '按原文显示，不解析 Markdown。', [spec('最宽 560', '<div style="display:flex;flex-direction:column"><div class="user">Show an error when the code has expired.</div></div>', 'wide')]),
+        specs('回复', '', [spec('标题、列表、代码、表格、引用、链接', `<div class="markdown">${ANSWER.html}</div>`, 'wide')]),
+        specs('思考过程', '', [spec('正在思考', thoughtBlock(thought(PLAN_THOUGHT), { thinking: true }), 'wide'), spec('思考完，自动收起', thoughtBlock(thought(PLAN_THOUGHT), {}))]),
+        specs('步骤', '进行中展开，结束后收成一行，有失败的不收。', [spec('进行中', stepGroup([...READ, step('Run', 'pnpm test', 'in_progress'), step('Edit', 'shop-web/src/pages/coupon.tsx', 'pending')], { active: true }), 'wide'), spec('有失败的', stepGroup([step('', 'Search for "coupon" in shop-web'), step('Run', 'pnpm test', 'failed')], {}), 'wide'), spec('结束后', stepGroup(READ, {}))]),
+        specs('批准请求', '', [spec('等你选', permissionCard(INSTALL, { bot: 'Frontend' }), 'wide'), spec('选过了', permissionCard({ ...INSTALL, chosen: 0 }, {}), 'wide'), spec('没选就结束了', permissionCard({ ...INSTALL, expired: true }, {}), 'wide')]),
+        specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
+    ].join('') },
+    { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This session uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
+    { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: avatar('Frontend', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
+]
+
+/* ---------- 概览 ---------- */
+const statusOf = (screen) => screen.status ?? 'done'
+const note = (screen) => (statusOf(screen) === 'done' ? '' : `<small>${STATUS[statusOf(screen)]}</small>`)
+const card = (screen) => `<div class="doc-card"><div class="doc-thumb" inert><div class="app win" lang="en">${windowHtml(screen.make())}</div></div><a href="#${screen.id}">${screen.title}${note(screen)}</a></div>`
+const overview = () => `<div class="doc-head"><h1>Agent Home 界面设计稿</h1></div>
+    <p class="doc-say">Agent Home 的全部界面都在这里，共 ${SCREENS.length} 个画面。点开任意一个可以放大、可以操作，键盘左右键翻页。配色和尺寸的规则见 <a href="../DESIGN.md">DESIGN.md</a>，产品的概念见 <a href="../PRODUCT.md">PRODUCT.md</a>。</p>
+    <div class="doc-bar">${theme()}</div>
+    <section class="doc-group"><h2>每个画面是什么状态</h2>${table(['状态', '意思'], [[`<span class="doc-tag">${STATUS.done}</span>`, '和代码一致。改了界面，要在同一个 PR 里改这里'], [`<span class="doc-tag">${STATUS.review}</span>`, '新设计，等人确认，还不能照着写代码'], [`<span class="doc-tag">${STATUS.plan}</span>`, '以后的想法，只用来确认布局放得下']])}</section>
+    <section class="doc-group"><h2>要改界面时</h2><ol class="doc-steps"><li>先在这个文件里画出来，状态写“待确认”。除了正常的样子，空的、加载中、出错、内容很多时也要画</li><li>人同意以后再写代码</li><li>做完和这里逐个对照，把状态改成“已实现”</li></ol></section>
+    ${GROUPS.map(([id, title, text]) => `<section class="doc-group"><h2>${title}</h2><p>${text}</p><div class="doc-cards">${SCREENS.filter((screen) => screen.id.startsWith(`${id}-`)).map(card).join('')}</div></section>`).join('')}`
+
+/* ---------- 目录、翻页和画面的显示 ---------- */
+const nav = document.getElementById('nav'), links = document.getElementById('links'), page = document.getElementById('page')
+const ALL = [...PAGES, ...SCREENS]
+const SIZES = [[1200, 800, '默认窗口'], [800, 500, '最小窗口']]
+let current = null, size = SIZES[0]
+
+const link = (item) => `<a href="#${item.id}">${item.title}${item.make ? note(item) : ''}</a>`
+links.innerHTML = `<a href="#overview">概览</a>${['基础', '组件'].map((group) => `<h2>${group}</h2>${PAGES.filter((item) => item.group === group).map(link).join('')}`).join('')}
+    ${GROUPS.map(([id, title]) => `<h2>${title}</h2>${SCREENS.filter((screen) => screen.id.startsWith(`${id}-`)).map(link).join('')}`).join('')}`
+
+const files = (code) => (code?.length ? `<p class="doc-meta">代码：${code.map((name) => `<a href="../../packages/ui/src/components/${name}.tsx">${name}.tsx</a>`).join('、')}</p>` : '')
+const button = (text, attrs) => `<button class="doc-button" ${attrs}>${text}</button>`
+const theme = () => button(document.documentElement.classList.contains('dark') ? '换成浅色' : '换成深色', 'data-doc="theme"')
+
+function show() {
+    stopTimers()
+    const id = location.hash.slice(1)
+    current = ALL.find((item) => item.id === id) ?? null
+    const top = `<button class="doc-button doc-menu" data-doc="nav" aria-controls="nav">目录</button>`
+    if (!current) page.innerHTML = `${top}${overview()}`
+    else if (current.body) page.innerHTML = `${top}<div class="doc-head"><h1>${current.title}</h1></div><p class="doc-say">${current.note}</p>${files(current.code)}<div class="doc-bar">${theme()}</div>${current.body()}`
+    else {
+        page.innerHTML = `${top}<div class="doc-head"><h1>${current.title}</h1><span class="doc-tag">${STATUS[statusOf(current)]}</span></div><p class="doc-say">${current.note}</p>${files(current.code)}
+            <div class="doc-bar">${SIZES.map(([w, h, name], i) => button(`${name} ${w} × ${h}`, `data-doc="size" data-i="${i}" aria-pressed="${size === SIZES[i]}"`)).join('')}${theme()}${button('恢复原样', 'data-doc="reset"')}<span class="doc-turn">${button('上一个', 'data-doc="prev"')}${button('下一个', 'data-doc="next"')}</span></div>
+            <div class="doc-frame"><div class="app win" id="win" lang="en"></div></div>`
+        s = current.make()
+        draw()
+        fit()
+    }
+    document.title = `${current?.title ?? '概览'} · Agent Home 设计稿`
+    links.querySelector('[aria-current]')?.removeAttribute('aria-current')
+    const here = links.querySelector(`[href="#${current?.id ?? 'overview'}"]`)
+    here.setAttribute('aria-current', 'page')
+    here.scrollIntoView({ block: 'nearest' })
+    nav.classList.remove('open')
+    measure()
+}
+
+/** 重画窗口。整段换掉以后焦点和光标会丢，所以先记下在哪里，画完放回去 */
+function draw() {
+    const win = document.getElementById('win')
+    if (!win) return
+    const held = win.contains(document.activeElement) ? document.activeElement : null
+    const same = held?.dataset.do ? `[data-do="${held.dataset.do}"]${held.dataset.a === undefined ? '' : `[data-a="${CSS.escape(held.dataset.a)}"]`}` : held?.dataset.field ? `[data-field="${held.dataset.field}"]` : held?.matches('textarea') ? '.composer textarea' : ''
+    // 只有能打字的才有光标位置，按钮和下拉框没有
+    const caret = held?.matches('input, textarea') ? [held.selectionStart, held.selectionEnd] : null
+    const wasOpen = Boolean(win.querySelector('.dialog'))
+    win.innerHTML = windowHtml(s)
+    const scroll = win.querySelector('.scroll')
+    // 会话停在最新的内容；bot 的页面从头看起
+    if (scroll && s.c >= 0) scroll.scrollTop = scroll.scrollHeight
+    if (!held) return
+    if (!wasOpen && s.dialog) return win.querySelector('.dialog :is(input, button)').focus({ preventScroll: true })
+    const next = same ? win.querySelector(same) : null
+    next?.focus({ preventScroll: true })
+    if (next && caret) next.setSelectionRange(...caret)
+}
+
+/** 按实际大小画，放不下就整个缩小，保证一眼看全 */
+function fit() {
+    const frame = page.querySelector('.doc-frame')
+    if (!frame) return
+    const [w, h] = size, room = parseFloat(getComputedStyle(page).width) - parseFloat(getComputedStyle(page).paddingLeft) - parseFloat(getComputedStyle(page).paddingRight)
+    const below = Math.max(innerHeight - (frame.getBoundingClientRect().top + scrollY) - 32, 360)
+    const scale = Math.min(1, room / w, below / h)
+    Object.assign(frame.style, { width: `${w * scale}px`, height: `${h * scale}px` })
+    Object.assign(frame.firstElementChild.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${scale})` })
+}
+
+/** 颜色页上的数值和对比度，都从实际的样式里读出来算，不另外抄一份 */
+function measure() {
+    const read = (mode, name) => { const probe = Object.assign(document.createElement('i'), { className: mode }); page.append(probe); const value = getComputedStyle(probe).getPropertyValue(`--color-${name}`).trim(); probe.remove(); return value }
+    const parts = (hex) => [1, 3, 5, 7].map((i) => parseInt(hex.slice(i, i + 2) || 'ff', 16))
+    const over = (top, bottom) => { const [r, g, b, a] = parts(top), under = parts(bottom); return `#${[r, g, b].map((x, i) => Math.round(x * a / 255 + under[i] * (1 - a / 255)).toString(16).padStart(2, '0')).join('')}` }
+    const light = (hex) => { const [r, g, b] = parts(hex).map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+    for (const el of page.querySelectorAll('[data-value]')) el.textContent = read(...el.dataset.value.split(' '))
+    for (const el of page.querySelectorAll('[data-contrast]')) {
+        const [mode, name] = el.dataset.contrast.split(' ')
+        const grounds = [['page', ''], ['page', 'hover'], ['page', 'selected'], ['sidebar', ''], ['sidebar', 'hover'], ['sidebar', 'selected'], ['card', '']].map(([ground, mark]) => [ground, mark, mark ? over(read(mode, mark), read(mode, ground)) : read(mode, ground)])
+        const [value, ground, mark] = grounds.map(([ground, mark, color]) => [contrast(read(mode, name), color), ground, mark]).sort((a, b) => a[0] - b[0])[0]
+        el.style.color = value < 4.5 ? 'var(--color-bad)' : ''
+        el.textContent = `${(Math.floor(value * 100) / 100).toFixed(2)}，在 ${ground}${mark ? ` 加 ${mark}` : ''} 上`
+    }
+}
+
+const turn = (by) => { const i = SCREENS.indexOf(current); if (i >= 0) location.hash = SCREENS[(i + by + SCREENS.length) % SCREENS.length].id }
+const DOC = {
+    nav: () => nav.classList.toggle('open'),
+    theme: (el) => { document.documentElement.classList.toggle('dark'); el.outerHTML = theme(); page.querySelector('[data-doc="theme"]').focus() },
+    size: (el) => { size = SIZES[el.dataset.i]; for (const x of page.querySelectorAll('[data-doc="size"]')) x.setAttribute('aria-pressed', x === el); fit() },
+    reset: () => { stopTimers(); s = current.make(); draw() },
+    prev: () => turn(-1),
+    next: () => turn(1),
+}
+document.addEventListener('click', (event) => {
+    const own = event.target.closest('[data-doc]'), inside = event.target.closest('#win'), target = event.target.closest('[data-do]')
+    if (own) return DOC[own.dataset.doc](own)
+    if (event.target.closest('.doc-links a')) nav.classList.remove('open')
+    // 回复里的链接只是样子，点了不离开这个画面；组件页上的部件也不能操作
+    if (event.target.closest('.markdown a')) return event.preventDefault()
+    if (!inside) return
+    s.hover = ''
+    if (target) { DO[target.dataset.do](target.dataset.a); draw() } else if (s.menu && !event.target.closest('.menu')) { s.menu = ''; draw() }
+})
+document.addEventListener('input', (event) => {
+    const { target } = event
+    if (!target.closest('#win')) return
+    if (target.closest('.composer')) {
+        const item = currentChat(s)
+        item.text = target.value
+        return document.querySelector('#win .send:not([data-do="stop"])')?.classList.toggle('on', target.value.trim() !== '')
+    }
+    const { field: name } = target.dataset
+    s.dialog[name] = target.value
+    // 换模型后，原来的强度不一定支持，回到默认
+    if (name === 'model' && !effortsOf(target.value).includes(s.dialog.effort)) s.dialog.effort = ''
+    if (target.tagName === 'SELECT') draw()
+    // 打字时不重画，否则光标会跳；只更新按钮能不能点
+    else if (s.dialog.kind === 'bot') document.querySelector('#win .foot .primary').disabled = !s.dialog.name.trim()
+})
+document.addEventListener('keydown', (event) => {
+    const typing = event.target.matches('input, textarea, select')
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches('#win .composer textarea')) { event.preventDefault(); DO.send(); draw() }
+    if (event.key === 'Escape') { nav.classList.remove('open'); if (current?.make && (s.menu || s.dialog)) { Object.assign(s, { menu: '', dialog: null }); draw() } }
+    if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) turn(event.key === 'ArrowLeft' ? -1 : 1)
+})
+addEventListener('hashchange', () => { show(); scrollTo(0, 0) })
+addEventListener('resize', fit)
+document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches)
+show()
+</script>
+</body>
+</html>

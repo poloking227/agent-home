@@ -9,7 +9,7 @@
 | [COMMIT_CONVENTION.md](COMMIT_CONVENTION.md) | Commit 与 PR 标题规范：type、scope、提交粒度、commitlint 配置 |
 | [PRODUCT.md](PRODUCT.md) | 产品结构：项目、资产、Bot、会话的关系和规则 |
 | [DESIGN.md](DESIGN.md) | 界面设计规范：配色、文字、圆角、间距、状态颜色 |
-| [design/](design) | 各个功能的设计稿：能操作的 HTML，用浏览器打开。每个文件自带样式，不引用外部资源 |
+| [design/index.html](design/index.html) | 全部界面的设计稿：颜色和文字、组件、每个画面，用浏览器打开，可以操作。不引用外部资源 |
 
 新增、重命名或删除文档时，同步更新这张表。
 
@@ -31,6 +31,7 @@
 - `window.agentHome` 桥接接口、`AgentEvent` 事件模型
 - 本地会话存储结构、用户配置文件格式
 - 开发、构建、打包命令（同时检查根目录 README）
+- 界面的样子：更新 [design/index.html](design/index.html) 里对应的组件和画面。设计稿都画在这一个文件里，不另建文件；新画面怎么加，写在文件开头的注释里
 
 还没实现的设计写进文档时，要明确标注"计划中"，不要写得像已经实现了一样。
 
