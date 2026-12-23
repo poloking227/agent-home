@@ -182,7 +182,8 @@ if (codexVersion && supportedRange && !satisfiesCaret(codexVersion, supportedRan
 
 info(`starting codex-acp ${acpPackage.version} (cwd: ${cwd})`)
 // codex-acp 是个 Node 程序，就用当前正在运行的 Node（process.execPath）来启动它。
-// 以后在 Electron 里，用的就是 Electron 自带的 Node，用户不需要另外装 Node，也不需要联网下载。
+// App 里（src/session.ts）也是这样做，但那时 process.execPath 是 Electron 本身，还要加上 ELECTRON_RUN_AS_NODE=1，
+// 它才会像普通的 node 一样运行脚本。这样用户不需要另外装 Node，也不需要联网下载。
 // stdio 三个都设成 'pipe'：标准输入、输出、错误都接到本进程，我们才能和它收发消息。
 // 通过环境变量 CODEX_PATH 告诉 codex-acp 用户的 codex 在哪。
 const child = spawn(process.execPath, [acpEntry], {
