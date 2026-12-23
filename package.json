@@ -5,7 +5,7 @@
   "description": "A desktop home for your local coding agents (Claude Code, Codex, Gemini CLI...)",
   "packageManager": "pnpm@12.23.0",
   "engines": {
-    "node": ">=22.18"
+    "node": "^22.18.0 || >=23.6.0"
   },
   "scripts": {
     "dev": "pnpm --filter @agent-home/desktop dev",
