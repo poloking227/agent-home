@@ -54,7 +54,7 @@ pnpm build
 
 - 中途遇到方案里没有的决定点（改 IPC 约定、数据结构，或下面"必须先征得同意"的改动），先停下来问，不要自己定。
 - 数据类型（如 `AgentEvent`、`AgentHomeApi`）的设计仍由人决定，agent 提方案。
-- **自查要限制用量**：它用的是人的 Codex 额度，不设限时一次用过 500 多万 token。不用 PR 模式的脚本（不能传这些参数），在功能分支上运行 `ocr review --audience agent --format json --from origin/main --exclude 'docs/design/**' --max-tokens-budget 2000000 --output <临时文件>`，不加 `--analysis`。到上限时没查到的文件，要在报告里列出来。
+- **自查要限制用量**：它用的是人的 Codex 额度，不设限时一次用过 500 多万 token。不用 PR 模式的脚本（不能传这些参数），在功能分支上运行 `ocr review --audience agent --format json --from origin/dev --exclude 'docs/design/**' --max-tokens-budget 2000000 --output <临时文件>`，不加 `--analysis`。到上限时没查到的文件，要在报告里列出来。
 - **界面设计先经人同意再动工**：新增界面，或改动布局、配色、字体、间距、图标、动效时，先给出设计稿，人同意后再写代码；设计稿做成能操作的 HTML，放在 [docs/design/](docs/design) 里，一个功能一个文件，不用图片或文字代替；做完截图和设计稿对照。只改文案或修 bug、不改变样子的除外。
 - 人想自己动手练习某一部分时，切回教学方式：讲概念、布置任务，卡住时分层给提示（先给方向，再给线索，最后才给完整写法），审查时指出问题、讲清原因，由人自己改。
 - 下面各节的规则照常适用。
@@ -87,8 +87,10 @@ pnpm build
 
 - **方案确认后，agent 可以在功能分支上自行 commit、push 和开 PR**，不用逐次询问；方案确认之前，或者不在功能分支上时，不提交、不推送。
 - **agent 不合并 PR**，合并由人来做。
-- 功能开发在分支上进行，不直接在 `main` 上提交。
-- 禁止 `git push --force` 到 `main`，禁止改写已推送的历史。
+- **代码按 `dev` → `test` → `main` 的顺序合并**：`dev` 是日常开发，`test` 是发版前测试，`main` 是发版。完整流程见[分支与合并](docs/COMMIT_CONVENTION.md#分支与合并)。
+- 功能分支从最新的 `origin/dev` 拉，PR 开到 `dev`（`gh pr create --base dev`）。不直接在 `dev`、`test`、`main` 上提交。
+- 把 `dev` 合并到 `test`、把 `test` 合并到 `main` 的 PR，人要求时才开。
+- 禁止 `git push --force` 到 `dev`、`test`、`main`，禁止改写已推送的历史。
 - 不提交密钥、token、`.env` 等敏感文件。
 
 ### 人这一侧
