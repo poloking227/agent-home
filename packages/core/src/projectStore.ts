@@ -13,7 +13,7 @@ type StoredProject = Project & { createdAt: string }
 /**
  * 项目的保存和读取。每个项目一个文件夹：<dir>/<项目 id>/project.json，
  * 以后的会话、文档、记忆也放在同一个文件夹里，删除项目时一起删掉。
- * dir 由调用方决定：core 不知道 Electron 的数据目录在哪。
+ * dir 由调用方决定，core 不规定数据放在哪。
  */
 export class ProjectStore {
     private readonly dir: string
@@ -76,7 +76,8 @@ export class ProjectStore {
      */
     private async write(project: StoredProject): Promise<void> {
         const folder = path.join(this.dir, project.id)
-        await mkdir(folder, { recursive: true })
+        // 0o700：只有当前用户能打开。以后这里会有聊天记录，不该让电脑上的其他用户看到。Windows 上没有作用
+        await mkdir(folder, { recursive: true, mode: 0o700 })
         const temporary = path.join(folder, `project.json.${randomUUID()}.tmp`)
         await writeFile(temporary, `${JSON.stringify(project, null, 4)}\n`)
         await rename(temporary, path.join(folder, 'project.json'))

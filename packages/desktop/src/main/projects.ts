@@ -1,13 +1,21 @@
-import { join } from 'node:path'
-import { app, ipcMain } from 'electron'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { ipcMain } from 'electron'
 import type { Project, ProjectDraft, SaveProjectResult } from '@agent-home/core'
 import { checkFolders, ProjectStore } from '@agent-home/core/node'
 
 /**
  * 主进程里的项目管理：把 core 的 ProjectStore 接到 IPC 上。
- * 数据放在 App 的数据目录里（macOS 是 ~/Library/Application Support/<App 名>/projects）。
  */
-export const projectStore = new ProjectStore(join(app.getPath('userData'), 'projects'))
+
+/**
+ * 用户的数据都放在这里，和 ~/.codex、~/.claude 一样，好找也好备份。
+ * 不用 Electron 的 userData：那里混着浏览器缓存、Cookie 等一堆东西，而且开发版和打包版的位置不同。
+ * 环境变量 AGENT_HOME_DIR 可以换成别的目录，测试时用它，避免动到真实的数据。
+ */
+const DATA_DIR = process.env.AGENT_HOME_DIR ? resolve(process.env.AGENT_HOME_DIR) : join(homedir(), '.agent-home')
+
+export const projectStore = new ProjectStore(join(DATA_DIR, 'projects'))
 
 /**
  * 登记项目相关的 IPC 频道，要在创建窗口之前调用。
