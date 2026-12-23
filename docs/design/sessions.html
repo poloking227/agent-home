@@ -101,7 +101,7 @@ const SCREENS = [
     ['删除会话', '鼠标移到会话上，右边出现删除按钮；用键盘切过去也会出现。', () => reset({ hover: true })],
     ['确认删除', '写明 Codex 自己那份还留着：我们只删 App 里的，不动 Codex 的文件。', () => reset({ remove: [1, 0] })],
     ['删除正在运行的', '多一句提醒：它会停下来。', () => { reset({ remove: [1, 1] }); s.bots[1].sessions[1].status = 'run' }],
-    ['接不上了', 'Codex 自己的记录被删掉了，比如清理过它的文件夹。以前的内容还能看，但不能接着聊。点按钮到 bot 的页面，刚才写的话会带过去。', () => { reset({ draft: 'Also trim spaces around the code.' }); now().broken = 'gone'; send() }],
+    ['接不上了', 'Codex 自己的记录被删掉了，或者在 Codex 里归档了。以前的内容还能看，但不能接着聊。点按钮到 bot 的页面，刚才写的话会带过去。', () => { reset({ draft: 'Also trim spaces around the code.' }); now().broken = 'gone'; send() }],
     ['文件夹不见了', '会话用的是开始时的文件夹。文件夹被移走时，记录照样能看，放回去再点 Try again。', () => { reset({ draft: 'Also trim spaces around the code.' }); now().broken = 'folder'; send() }],
 ]
 
@@ -131,7 +131,7 @@ function content() {
         <div><span style="display:flex;gap:6px;align-items:center">${icon('shield')}Ask me</span><span>6.3 Astra, High</span><button class="send ${s.draft.trim() && !failed && !chat?.status ? 'on' : ''}" title="Send">${icon('up')}</button></div></form>`
     if (!chat) return `<header><span style="font-weight:500">${item.name}</span><span class="t3">shop-web, shop-api</span></header><div class="body"><div class="mid">${avatar(item, 'big2')}<h2>${item.name}</h2><p>${item.does}</p></div></div>${composer}`
     const problem = !failed ? '' : chat.broken === 'gone'
-        ? card('This chat cannot be continued', 'Codex no longer has its own record of this chat. You can still read it here.', 'fresh', 'Start a new chat')
+        ? card('This chat cannot be continued', 'Codex can no longer open this chat. It may have been archived or deleted in Codex. You can still read it here.', 'fresh', 'Start a new chat')
         : card('Codex could not start', 'shop-api could not be found. It may have been moved or renamed. Put it back, then try again.', 'retry', 'Try again')
     return `<header><span class="cut" style="font-weight:500">${esc(chat.title)}</span><span class="t3">${item.name}</span></header>
         <div class="body"><div class="col">${chat.items.map(([kind, text]) => ITEM[kind](text)).join('')}${chat.status === 'starting' ? ITEM.wait('Starting Codex') : chat.status === 'run' ? ITEM.wait(`${item.name} is working`) : ''}${problem}</div></div>${composer}`
