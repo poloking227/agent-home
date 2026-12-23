@@ -16,8 +16,11 @@ export type ChatItem =
     | { kind: 'thought'; id: string; messageId?: string; text: string }
     /** 一次工具调用，id 就是 toolCallId */
     | { kind: 'tool'; id: string; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
-    /** 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值 */
-    | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string }
+    /**
+     * 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值。
+     * expired 为 true 表示那一轮结束时用户还没选，请求已经作废，卡片永远不能再点。
+     */
+    | { kind: 'permission'; id: string; title: string; options: PermissionOption[]; chosenOptionId?: string; expired?: true }
     /** 一轮对话没有正常结束时的提示，reason 是 turn_end 里除 'end_turn' 以外的原因 */
     | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> }
 
@@ -93,7 +96,8 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
                 items: [...session.items, { kind: 'permission', id: event.requestId, title: event.title, options: event.options }],
             }
         case 'turn_end': {
-            const items: ChatItem[] = event.reason === 'end_turn' ? session.items : [...session.items, { kind: 'notice', id: makeId('notice'), reason: event.reason }]
+            const items = settleItems(session.items, event.reason === 'end_turn')
+            if (event.reason !== 'end_turn') items.push({ kind: 'notice', id: makeId('notice'), reason: event.reason })
             return { ...session, running: false, items }
         }
         default: {
@@ -101,6 +105,19 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
             return unreachable
         }
     }
+}
+
+/**
+ * 一轮结束时，处理还没有结果的项，返回新的数组：
+ * - 没回答的权限卡片：标记为作废。不标记的话，下一轮开始后它又会变成可以点的样子
+ * - 没完成的工具调用：这一轮没有正常结束时，不会再有它的消息了，标记为失败，否则会一直转圈
+ */
+function settleItems(items: ChatItem[], endedNormally: boolean): ChatItem[] {
+    return items.map((item) => {
+        if (item.kind === 'permission' && item.chosenOptionId === undefined) return { ...item, expired: true }
+        if (item.kind === 'tool' && !endedNormally && (item.status === 'pending' || item.status === 'in_progress')) return { ...item, status: 'failed' }
+        return item
+    })
 }
 
 /**

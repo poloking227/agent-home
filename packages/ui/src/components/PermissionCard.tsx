@@ -4,8 +4,6 @@ import { ShieldIcon } from './icons'
 
 type PermissionCardProps = {
     item: Extract<ChatItem, { kind: 'permission' }>
-    /** 这一轮对话是否还在进行；已经结束（比如用户点了停止）时，没选过的卡片不能再点 */
-    active: boolean
     onChoose: (option: PermissionOption) => void
 }
 
@@ -13,7 +11,7 @@ type PermissionCardProps = {
  * 权限请求卡片。按钮来自 agent 给的 options，有几个就画几个。
  * 用户选过之后，按钮换成一行"You chose: …"，卡片留在聊天记录里。
  */
-export function PermissionCard({ item, active, onChoose }: PermissionCardProps) {
+export function PermissionCard({ item, onChoose }: PermissionCardProps) {
     const chosen = item.options.find((option) => option.id === item.chosenOptionId)
     // 第一个"允许"类选项作为主按钮（强调色）
     const primaryId = item.options.find((option) => option.kind.startsWith('allow'))?.id
@@ -28,7 +26,7 @@ export function PermissionCard({ item, active, onChoose }: PermissionCardProps) 
 
             {chosen ? (
                 <div className="text-xs text-black/50 dark:text-white/50">You chose: {chosen.label}</div>
-            ) : !active ? (
+            ) : item.expired ? (
                 <div className="text-xs text-black/50 dark:text-white/50">The turn ended before you chose</div>
             ) : (
                 // flex-row-reverse：第一个选项排在最右边，符合 macOS 主按钮靠右的习惯

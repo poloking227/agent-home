@@ -117,7 +117,7 @@ function ChatItemView({ item, running, isLast, onChoosePermission }: ChatItemVie
         case 'tool':
             return <ToolCallRow item={item} />
         case 'permission':
-            return <PermissionCard item={item} active={running} onChoose={(option) => onChoosePermission(item.id, option)} />
+            return <PermissionCard item={item} onChoose={(option) => onChoosePermission(item.id, option)} />
         case 'notice':
             return <div className="text-center text-xs text-black/40 dark:text-white/40">{NOTICE_TEXT[item.reason]}</div>
         default: {
