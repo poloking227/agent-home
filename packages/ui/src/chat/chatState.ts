@@ -38,7 +38,7 @@ export type SessionView = {
     permissionMode?: PermissionMode
     /** 当前的模型设置，启动成功以后才有；agent 不支持选模型时一直没有。同样只在确认切换成功后更新 */
     modelSettings?: ModelSettings
-    /** 最近一次切换失败的是哪一项，它的值仍是原来的；下次任何一项切换成功后清除 */
+    /** 最近一次切换失败的是哪一项，它的值仍是原来的；同一项下次切换成功后清除 */
     switchFailed?: 'permissionMode' | 'model'
     /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
     title: string
@@ -156,12 +156,17 @@ export function finishStarting(sessions: SessionView[], id: string, result: Crea
 
 /** 权限模式已经切换成功，更新显示。id 是界面自己的 id */
 export function changePermissionMode(sessions: SessionView[], id: string, mode: PermissionMode): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode, switchFailed: undefined } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, permissionMode: mode, switchFailed: clearFailed(session, 'permissionMode') } : session))
 }
 
 /** 模型或推理强度已经切换成功，换成 agent 返回的整份设置。id 是界面自己的 id */
 export function changeModelSettings(sessions: SessionView[], id: string, settings: ModelSettings): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, modelSettings: settings, switchFailed: undefined } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, modelSettings: settings, switchFailed: clearFailed(session, 'model') } : session))
+}
+
+/** what 切换成功后，只清掉它自己的失败提示；另一项的失败用户可能还没看到，要留着 */
+function clearFailed(session: SessionView, what: 'permissionMode' | 'model'): SessionView['switchFailed'] {
+    return session.switchFailed === what ? undefined : session.switchFailed
 }
 
 /** 切换失败，原来的值保持不变，只记下是哪一项失败，界面据此提示。id 是界面自己的 id */

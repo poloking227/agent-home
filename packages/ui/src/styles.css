@@ -81,10 +81,13 @@ html {
     .markdown li > :is(ul, ol, p) {
         margin: 0.25em 0;
     }
-    /* 任务列表自带勾选框，不再显示圆点 */
-    .markdown .contains-task-list {
+    /* 带勾选框的项不显示圆点，勾选框放在圆点的位置。同一个列表里没有勾选框的项不受影响 */
+    .markdown .task-list-item {
         list-style: none;
-        padding-left: 0.3em;
+    }
+    .markdown .task-list-item > input:first-child {
+        margin: 0 0.4em 0 -1.4em;
+        vertical-align: -0.1em;
     }
     .markdown a {
         color: var(--color-accent);

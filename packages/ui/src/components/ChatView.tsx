@@ -1,5 +1,5 @@
 import type { PermissionMode, PermissionOption } from '@agent-home/core'
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import type { ChatItem, SessionView } from '../chat/chatState'
 import { Composer } from './Composer'
 import { SpinnerIcon } from './icons'
@@ -18,16 +18,32 @@ type ChatViewProps = {
     onChangeEffort: (effortId: string) => void
 }
 
+/** 离底部不超过这么多像素，就算用户"在底部"，新内容来了自动跟着滚 */
+const NEAR_BOTTOM_PX = 80
+
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。显示的全部内容都来自 props 里的 session */
 export function ChatView({ session, onSend, onStop, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
-    const bottomRef = useRef<HTMLDivElement>(null)
-
-    // 聊天记录一变（新消息、新片段），就滚到最底部
-    useEffect(() => {
-        bottomRef.current?.scrollIntoView({ block: 'end' })
-    }, [session.items])
+    const scrollRef = useRef<HTMLDivElement>(null)
+    // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
+    const followRef = useRef(true)
 
     const last = session.items.at(-1)
+
+    // 用户手动滚动和下面自动滚动都会走到这里；自动滚动后本来就在底部，结果不变
+    function handleScroll() {
+        const box = scrollRef.current
+        if (box) followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_BOTTOM_PX
+    }
+
+    // 内容一变就滚到真正的底部，包括给输入框留的空白，否则最后几行会被输入框挡住。
+    // 用 useLayoutEffect：在画面显示之前滚好，不会先闪一下旧位置
+    useLayoutEffect(() => {
+        // 用户自己刚发了消息，不管之前翻到哪，都回到底部
+        if (last?.kind === 'user') followRef.current = true
+        const box = scrollRef.current
+        if (box && followRef.current) box.scrollTop = box.scrollHeight
+    }, [session.items, session.running, last])
+
     const waitingForUser = last?.kind === 'permission' && last.chosenOptionId === undefined
 
     return (
@@ -39,7 +55,7 @@ export function ChatView({ session, onSend, onStop, onChoosePermission, onChange
                 </span>
             </header>
 
-            <div className="flex-1 overflow-y-auto px-5">
+            <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5">
                 {session.items.length === 0 ? (
                     <EmptyChat session={session} />
                 ) : (
@@ -54,7 +70,6 @@ export function ChatView({ session, onSend, onStop, onChoosePermission, onChange
                                 {waitingForUser ? 'Waiting for your approval…' : `${session.agentName} is working…`}
                             </div>
                         )}
-                        <div ref={bottomRef} />
                     </div>
                 )}
             </div>
@@ -103,7 +118,7 @@ type ChatItemViewProps = {
     item: ChatItem
     /** 所在会话是否正在进行一轮对话 */
     running: boolean
-    /** 是否是聊天记录的最后一项；思考块靠它和 running 判断"还在思考" */
+    /** 是否是聊天记录的最后一项；靠它和 running 判断这一项是不是还在往外冒字 */
     isLast: boolean
     onChoosePermission: (requestId: string, option: PermissionOption) => void
 }
@@ -118,7 +133,7 @@ function ChatItemView({ item, running, isLast, onChoosePermission }: ChatItemVie
                 </div>
             )
         case 'agent':
-            return <Markdown text={item.text} />
+            return <Markdown text={item.text} streaming={running && isLast} />
         case 'thought':
             return <ThoughtBlock item={item} thinking={running && isLast} />
         case 'tool':
