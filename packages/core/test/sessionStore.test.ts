@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict'
+import { appendFile, readdir, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import type { HistoryEntry } from '../src/savedSession.ts'
+import { SessionStore, type StoredSession } from '../src/sessionStore.ts'
+import { createProject, createWorkspace, muteConsole, type Workspace } from './helpers.ts'
+
+const ID = '11111111-1111-1111-1111-111111111111'
+const OTHER_ID = '22222222-2222-2222-2222-222222222222'
+
+type Saved = Workspace & {
+    projectId: string
+    store: SessionStore
+    session: StoredSession
+    /** 会话的文件夹 */
+    folder: string
+}
+
+/** 准备一个保存好的会话，里面只有一条用户消息 "hi" */
+async function createSession(t: TestContext): Promise<Saved> {
+    const workspace = await createWorkspace(t)
+    const projectId = await createProject(workspace)
+    const store = new SessionStore(workspace.projects)
+    const session: StoredSession = {
+        id: ID,
+        botId: 'general',
+        title: 'hi',
+        folders: [workspace.app],
+        permissionMode: 'ask',
+        updatedAt: 1,
+        agentSessionId: 'codex-1',
+        instructions: 'Be brief.',
+    }
+    await store.create(projectId, session, { type: 'user', text: 'hi' })
+    return { ...workspace, projectId, store, session, folder: path.join(workspace.dataDir, 'projects', projectId, 'sessions', ID) }
+}
+
+test('the list leaves out what only the main process needs', async (t) => {
+    const { store, projectId, app } = await createSession(t)
+    assert.deepEqual(await store.list(projectId), [{ id: ID, botId: 'general', title: 'hi', folders: [app], permissionMode: 'ask', modelSettings: undefined, updatedAt: 1 }])
+})
+
+test('changing a session keeps the rest of it', async (t) => {
+    const { store, projectId, session } = await createSession(t)
+    await store.update(projectId, ID, { permissionMode: 'auto', updatedAt: 2 })
+    assert.deepEqual(await store.get(projectId, ID), { ...session, permissionMode: 'auto', updatedAt: 2, modelSettings: undefined })
+})
+
+test('changing a deleted session does not bring it back', async (t) => {
+    const { store, projectId } = await createSession(t)
+    await Promise.all([store.delete(projectId, ID), store.update(projectId, ID, { updatedAt: 2 })])
+    assert.deepEqual(await store.list(projectId), [])
+})
+
+test('broken model settings do not hide the chat', async (t) => {
+    const { store, projectId, session, folder } = await createSession(t)
+    await writeFile(path.join(folder, 'meta.json'), JSON.stringify({ ...session, modelSettings: { modelId: 'm1', models: [{}], efforts: [] } }))
+    assert.deepEqual(await store.get(projectId, ID), { ...session, modelSettings: undefined })
+})
+
+test('a broken meta.json only hides that chat', async (t) => {
+    const { store, projectId, session, folder } = await createSession(t)
+    await store.create(projectId, { ...session, id: OTHER_ID }, { type: 'user', text: 'hello' })
+    await writeFile(path.join(folder, 'meta.json'), '{"id"')
+    const warnings = muteConsole(t, 'warn')
+    assert.deepEqual(
+        (await store.list(projectId)).map((item) => item.id),
+        [OTHER_ID],
+    )
+    assert.equal(warnings(), 1)
+})
+
+test('a session cannot be saved into a deleted project', async (t) => {
+    const { store, projects, projectId, session, dataDir } = await createSession(t)
+    await projects.delete(projectId)
+    await assert.rejects(store.create(projectId, session, { type: 'user', text: 'hi' }), /no longer exists/)
+    assert.deepEqual(await readdir(path.join(dataDir, 'projects')), [])
+})
+
+test('ids that are not ours never reach the file system', async (t) => {
+    const { store, projects, projectId } = await createSession(t)
+    for (const bad of ['..', '../..', '']) {
+        await store.delete(projectId, bad)
+        assert.throws(() => store.recorder(projectId, bad), /Invalid session/)
+        await assert.rejects(store.readHistory(projectId, bad), /no longer exists/)
+    }
+    assert.ok(await projects.get(projectId))
+    assert.equal((await store.list(projectId)).length, 1)
+})
+
+test('deleting the chats of a bot keeps the others', async (t) => {
+    const { store, projectId, session } = await createSession(t)
+    await store.create(projectId, { ...session, id: OTHER_ID, botId: 'reviewer' }, { type: 'user', text: 'hello' })
+    await store.deleteByBot(projectId, 'general')
+    assert.deepEqual(
+        (await store.list(projectId)).map((item) => item.id),
+        [OTHER_ID],
+    )
+})
+
+test('pieces of one reply are saved as one entry, in order', async (t) => {
+    const { store, projectId } = await createSession(t)
+    const recorder = store.recorder(projectId, ID)
+    const entries: HistoryEntry[] = [
+        { type: 'thought_delta', messageId: 'a', text: 'Let me ' },
+        { type: 'thought_delta', messageId: 'a', text: 'look.' },
+        { type: 'message_delta', messageId: 'a', text: 'First ' },
+        { type: 'message_delta', messageId: 'a', text: 'reply.' },
+        { type: 'message_delta', messageId: 'b', text: 'Second.' },
+        { type: 'tool_call', toolCallId: 't', kind: 'read', title: 'src/app.ts', status: 'pending' },
+        { type: 'message_delta', messageId: 'b', text: 'Done.' },
+        { type: 'turn_end', reason: 'end_turn' },
+    ]
+    for (const entry of entries) recorder.add(entry)
+    assert.deepEqual(await store.readHistory(projectId, ID), [
+        { type: 'user', text: 'hi' },
+        { type: 'thought_delta', messageId: 'a', text: 'Let me look.' },
+        { type: 'message_delta', messageId: 'a', text: 'First reply.' },
+        { type: 'message_delta', messageId: 'b', text: 'Second.' },
+        { type: 'tool_call', toolCallId: 't', kind: 'read', title: 'src/app.ts', status: 'pending' },
+        { type: 'message_delta', messageId: 'b', text: 'Done.' },
+        { type: 'turn_end', reason: 'end_turn' },
+    ])
+})
+
+test('a reply is saved while it is still arriving', async (t) => {
+    const { store, projectId, folder } = await createSession(t)
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    store.recorder(projectId, ID).add({ type: 'message_delta', text: 'Working on it' })
+    assert.doesNotMatch(await readFile(path.join(folder, 'events.jsonl'), 'utf8'), /Working on it/)
+    t.mock.timers.tick(1000)
+    assert.match(await readFile(path.join(folder, 'events.jsonl'), 'utf8'), /Working on it/)
+})
+
+test('a half-written line is skipped and does not swallow the next one', async (t) => {
+    const { store, projectId, folder } = await createSession(t)
+    await appendFile(path.join(folder, 'events.jsonl'), '\n{"type":"message_del')
+    const recorder = store.recorder(projectId, ID)
+    recorder.add({ type: 'user', text: 'again' })
+    recorder.add({ type: 'turn_end', reason: 'end_turn' })
+    assert.deepEqual(await store.readHistory(projectId, ID), [
+        { type: 'user', text: 'hi' },
+        // 第一轮没有 turn_end：当时没跑完 App 就关了
+        { type: 'interrupted' },
+        { type: 'user', text: 'again' },
+        { type: 'turn_end', reason: 'end_turn' },
+    ])
+})
+
+test('entries this version does not understand are skipped', async (t) => {
+    const { store, projectId, folder } = await createSession(t)
+    const unknown = [
+        { type: 'plan', text: 'from a newer version' },
+        { type: 'user', text: 1 },
+        { type: 'tool_call', toolCallId: 't', title: 'x', status: 'paused' },
+        { type: 'permission_request', requestId: 'r', title: 'x', options: [{ id: 'yes' }] },
+        { type: 'turn_end', reason: 'bored' },
+        null,
+    ]
+    await appendFile(path.join(folder, 'events.jsonl'), unknown.map((entry) => `\n${JSON.stringify(entry)}`).join(''))
+    assert.deepEqual(await store.readHistory(projectId, ID), [{ type: 'user', text: 'hi' }, { type: 'interrupted' }])
+})
+
+test('writing to a chat that was just deleted is ignored', async (t) => {
+    const { store, projectId } = await createSession(t)
+    const recorder = store.recorder(projectId, ID)
+    await store.delete(projectId, ID)
+    const errors = muteConsole(t, 'error')
+    recorder.add({ type: 'turn_end', reason: 'cancelled' })
+    assert.equal(errors(), 0)
+    assert.deepEqual(await store.list(projectId), [])
+})

@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { SessionConfigOption } from '@agentclientprotocol/sdk'
+import { toAgentEvent, toModelSettings, toPermissionTitle } from '../src/translate.ts'
+
+const APP = path.resolve('/work/app')
+const API = path.resolve('/work/api')
+const FOLDERS = [APP, API]
+
+test('text becomes deltas, everything the page cannot show is dropped', () => {
+    assert.deepEqual(toAgentEvent({ sessionUpdate: 'agent_message_chunk', messageId: 'm', content: { type: 'text', text: 'Hi' } }, FOLDERS), {
+        type: 'message_delta',
+        messageId: 'm',
+        text: 'Hi',
+    })
+    assert.deepEqual(toAgentEvent({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Hm' } }, FOLDERS), {
+        type: 'thought_delta',
+        messageId: undefined,
+        text: 'Hm',
+    })
+    assert.equal(toAgentEvent({ sessionUpdate: 'agent_message_chunk', content: { type: 'image', data: '', mimeType: 'image/png' } }, FOLDERS), null)
+    assert.equal(toAgentEvent({ sessionUpdate: 'plan', entries: [] }, FOLDERS), null)
+})
+
+test('paths are shortened, but stay full outside the project', () => {
+    const outside = path.resolve('/work/app-old/a.ts')
+    const locations = [path.join(APP, 'src', 'a.ts'), path.join(API, 'b.ts'), outside].map((file) => ({ path: file }))
+    assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Read files', kind: 'read', locations }, FOLDERS), {
+        type: 'tool_call',
+        toolCallId: 't',
+        kind: 'read',
+        title: [path.join('src', 'a.ts'), path.join('api', 'b.ts'), outside].join(', '),
+        status: 'pending',
+    })
+})
+
+test('an edit names each file once, whether it comes from locations or the diff', () => {
+    const file = path.join(APP, 'a.ts')
+    const event = toAgentEvent(
+        {
+            sessionUpdate: 'tool_call',
+            toolCallId: 't',
+            title: 'Editing files',
+            kind: 'edit',
+            status: 'in_progress',
+            locations: [{ path: file }],
+            content: [
+                { type: 'diff', path: file, newText: '' },
+                { type: 'diff', path: path.join(APP, 'b.ts'), newText: '' },
+            ],
+        },
+        FOLDERS,
+    )
+    assert.deepEqual(event, { type: 'tool_call', toolCallId: 't', kind: 'edit', title: 'a.ts, b.ts', status: 'in_progress' })
+})
+
+test('only a step with a terminal is shown as a command', () => {
+    const step = { sessionUpdate: 'tool_call', toolCallId: 't', title: 'pnpm test', kind: 'execute' } as const
+    assert.deepEqual(toAgentEvent({ ...step, content: [{ type: 'terminal', terminalId: '1' }] }, FOLDERS), {
+        type: 'tool_call',
+        toolCallId: 't',
+        kind: 'run',
+        title: 'pnpm test',
+        status: 'pending',
+    })
+    // 调用插件工具也是 execute，但不是命令
+    assert.deepEqual(toAgentEvent(step, FOLDERS), { type: 'tool_call', toolCallId: 't', title: 'pnpm test', status: 'pending' })
+})
+
+test('deleting a file is not shown as an edit', () => {
+    const event = toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Delete a.ts', kind: 'delete', locations: [{ path: path.join(APP, 'a.ts') }] }, FOLDERS)
+    assert.deepEqual(event, { type: 'tool_call', toolCallId: 't', title: 'Delete a.ts', status: 'pending' })
+})
+
+test('null in an update means unchanged', () => {
+    const event = toAgentEvent({ sessionUpdate: 'tool_call_update', toolCallId: 't', title: null, status: null }, FOLDERS)
+    assert.deepEqual(event, { type: 'tool_call_update', toolCallId: 't', status: undefined })
+})
+
+test('a permission request names the files in full', () => {
+    const outside = path.resolve('/work/app/a.ts')
+    const step = { toolCallId: 't', title: 'Editing files', kind: 'edit' } as const
+    assert.equal(toPermissionTitle({ ...step, locations: [{ path: path.join(homedir(), 'app', 'a.ts') }, { path: outside }] }), `Edit ${path.join('~', 'app', 'a.ts')}, ${outside}`)
+    assert.equal(toPermissionTitle(step), 'Editing files')
+    assert.equal(toPermissionTitle({ toolCallId: 't', kind: 'execute', title: 'rm -rf dist' }), 'rm -rf dist')
+    assert.equal(toPermissionTitle({ toolCallId: 't' }), 'The agent wants to perform an action')
+})
+
+test('model settings are read from the config options of the agent', () => {
+    const effort: SessionConfigOption = { id: 'e', name: 'Effort', category: 'thought_level', type: 'select', currentValue: 'low', options: [{ value: 'low', name: 'Low' }] }
+    const model: SessionConfigOption = {
+        id: 'm',
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        currentValue: 'm1',
+        // 分了组的选项要摊平
+        options: [
+            { group: 'new', name: 'New', options: [{ value: 'm1', name: 'M1', description: 'Fast' }] },
+            { group: 'old', name: 'Old', options: [{ value: 'm2', name: 'M2' }] },
+        ],
+    }
+    const high = [{ id: 'high', label: 'High', description: undefined }]
+    const low = [{ id: 'low', label: 'Low', description: undefined }]
+    // 当前模型 m1 的强度以 agent 刚给的为准，不用查到的 high
+    assert.deepEqual(
+        toModelSettings(
+            [effort, model],
+            new Map([
+                ['m1', high],
+                ['m2', high],
+            ]),
+        ),
+        {
+            models: [
+                { id: 'm1', label: 'M1', description: 'Fast', efforts: low },
+                { id: 'm2', label: 'M2', description: undefined, efforts: high },
+            ],
+            modelId: 'm1',
+            efforts: low,
+            effortId: 'low',
+        },
+    )
+    assert.equal(toModelSettings([effort], new Map()), undefined)
+})

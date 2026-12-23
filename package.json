@@ -5,7 +5,7 @@
   "description": "A desktop home for your local coding agents (Claude Code, Codex, Gemini CLI...)",
   "packageManager": "pnpm@12.23.0",
   "engines": {
-    "node": ">=22"
+    "node": "^22.18.0 || >=23.6.0"
   },
   "scripts": {
     "dev": "pnpm --filter @agent-home/desktop dev",
@@ -13,7 +13,8 @@
     "start": "pnpm --filter @agent-home/desktop start",
     "dist:mac": "pnpm --filter @agent-home/desktop dist:mac",
     "dist:win": "pnpm --filter @agent-home/desktop dist:win",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "test": "node --test --test-reporter=spec \"packages/*/test/**/*.test.?(m)ts\""
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
