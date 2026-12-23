@@ -12,6 +12,9 @@ export type PermissionOption = {
 }
 
 /** 工具调用的进度：等待执行 → 执行中 → 完成 / 失败。tool_call 和 tool_call_update 共用 */
+/** 工具调用的操作类型：读文件、改文件（包括新建和删除）、运行命令。其他操作没有对应的值 */
+export type ToolCallKind = 'read' | 'edit' | 'run'
+
 type ToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
 
 /**
@@ -38,7 +41,12 @@ export type AgentEvent =
     | {
           type: 'tool_call'
           toolCallId: string
-          /** 给人看的描述，比如要运行的命令 */
+          /** 操作类型。没有时表示只知道 title 那句描述，界面直接显示它 */
+          kind?: ToolCallKind
+          /**
+           * 给人看的描述。有 kind 时只写操作的对象，比如 'src/app.ts' 或 'pnpm test'，界面在前面加上动作；
+           * 没有 kind 时是 agent 给的一整句话，比如 "Search for 'total' in src"。
+           */
           title: string
           status: ToolCallStatus
       }
@@ -51,8 +59,9 @@ export type AgentEvent =
           type: 'tool_call_update'
           /** 对应之前那条 tool_call 的 toolCallId */
           toolCallId: string
-          /** 新的描述；没变就不给。ACP 里的 null 在翻译时转成不给 */
+          /** 新的描述；没变就不给。ACP 里的 null 在翻译时转成不给。给了 title 时，kind 要跟着一起换（没有就是没有） */
           title?: string
+          kind?: ToolCallKind
           /** 新的进度；没变就不给。ACP 里的 null 在翻译时转成不给 */
           status?: ToolCallStatus
       }

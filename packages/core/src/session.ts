@@ -71,6 +71,8 @@ export class AgentSession {
     private readonly child: ChildProcessWithoutNullStreams
     private readonly connection: ClientConnection
     private readonly session: ActiveSession
+    /** 工作目录，用来把步骤里的完整路径缩短成相对路径 */
+    private readonly cwd: string
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
@@ -90,10 +92,11 @@ export class AgentSession {
      * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
      * 因为启动要 await 好几步，而 constructor 不能是 async 的。
      */
-    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, onEvent: AgentEventListener, stderr: () => string) {
+    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, cwd: string, onEvent: AgentEventListener, stderr: () => string) {
         this.child = child
         this.connection = connection
         this.session = session
+        this.cwd = cwd
         this.onEvent = onEvent
         this.stderr = stderr
         this.configOptions = session.newSessionResponse.configOptions ?? []
@@ -159,7 +162,7 @@ export class AgentSession {
                 clientInfo: { name: 'agent-home', version: '0.1.0' },
             })
             const session = await connection.agent.buildSession(cwd).start()
-            instance = new AgentSession(child, connection, session, onEvent, stderr)
+            instance = new AgentSession(child, connection, session, cwd, onEvent, stderr)
             // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
@@ -221,7 +224,7 @@ export class AgentSession {
                     this.onEvent(toTurnEnd(message.stopReason))
                     return
                 }
-                const event = toAgentEvent(message.update)
+                const event = toAgentEvent(message.update, this.cwd)
                 if (event) this.onEvent(event)
             }
         } catch (error) {

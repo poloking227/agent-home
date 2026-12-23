@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -14,8 +14,8 @@ export type ChatItem =
     | { kind: 'agent'; id: string; messageId?: string; text: string }
     /** agent 的一段思考过程，字段含义和 agent 相同，界面显示成可折叠的灰色文字 */
     | { kind: 'thought'; id: string; messageId?: string; text: string }
-    /** 一次工具调用，id 就是 toolCallId */
-    | { kind: 'tool'; id: string; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
+    /** 一次工具调用，id 就是 toolCallId；action 是操作类型，含义见 AgentEvent 里 tool_call 的 kind */
+    | { kind: 'tool'; id: string; action?: ToolCallKind; title: string; status: Extract<AgentEvent, { type: 'tool_call' }>['status'] }
     /**
      * 权限请求卡片，id 就是 requestId；chosenOptionId 在用户点了按钮之后才有值。
      * expired 为 true 表示那一轮结束时用户还没选，请求已经作废，卡片永远不能再点。
@@ -75,12 +75,12 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
         case 'tool_call': {
             const exists = session.items.some((item) => item.kind === 'tool' && item.id === event.toolCallId)
             if (!exists) {
-                return { ...session, items: [...session.items, { kind: 'tool', id: event.toolCallId, title: event.title, status: event.status }] }
+                return { ...session, items: [...session.items, { kind: 'tool', id: event.toolCallId, action: event.kind, title: event.title, status: event.status }] }
             }
             // 按约定同一个 toolCallId 只会发一次 tool_call；万一重复了，原地覆盖，不新增一行
             return {
                 ...session,
-                items: session.items.map((item) => (item.kind === 'tool' && item.id === event.toolCallId ? { ...item, title: event.title, status: event.status } : item)),
+                items: session.items.map((item) => (item.kind === 'tool' && item.id === event.toolCallId ? { ...item, action: event.kind, title: event.title, status: event.status } : item)),
             }
         }
         case 'tool_call_update':
@@ -90,7 +90,7 @@ function applyToSession(session: SessionView, event: AgentEvent): SessionView {
                 items: session.items.map((item) =>
                     item.kind === 'tool' && item.id === event.toolCallId
                         ? // 只覆盖给了的字段：直接展开 event 的话，值为 undefined 的字段会把旧值冲掉
-                          { ...item, title: event.title ?? item.title, status: event.status ?? item.status }
+                          { ...item, ...(event.title === undefined ? {} : { action: event.kind, title: event.title }), status: event.status ?? item.status }
                         : item,
                 ),
             }
