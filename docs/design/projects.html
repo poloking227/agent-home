@@ -59,9 +59,9 @@ header { height:52px; flex:none; display:flex; align-items:center; gap:10px; pad
 aside { display:flex; flex-direction:column } .bots { flex:1; min-height:0; overflow-y:auto; margin:0 -12px; padding:0 12px 8px }
 .dialog textarea, .dialog select { width:100%; border:1px solid var(--line); border-radius:8px; padding:7px 12px; font:inherit; color:inherit; background:var(--page) } .dialog textarea { resize:vertical; min-height:96px } .dialog :is(textarea,select):focus { outline:0; border-color:color-mix(in srgb,var(--ink) 45%,transparent) }
 .three { display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:0 12px }
-/* harness：每个一格，一行三个 */
-.harness { display:grid; grid-template-columns:repeat(3,1fr); gap:8px } .harness button { display:flex; align-items:center; gap:10px; min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:8px; transition:background-color .15s } .harness button:hover { background:var(--hover) }
-.harness button[aria-checked=true] { background:var(--selected); border-color:color-mix(in srgb,var(--ink) 45%,transparent); font-weight:500 } .harness img { width:18px; height:18px; flex:none } .dialog select:disabled { color:var(--ink3); opacity:1 }
+/* harness：每个一行，和项目的文件夹列表同样的样子 */
+.harness { border:1px solid var(--line); border-radius:12px; overflow:hidden } .harness button { display:flex; align-items:center; gap:10px; width:100%; padding:9px 12px; transition:background-color .15s } .harness button + button { border-top:1px solid var(--line) } .harness button:hover { background:var(--hover) }
+.harness button[aria-checked=true] { background:var(--selected) } .harness img { width:20px; height:20px; flex:none }
 .veil { position:absolute; inset:0; display:grid; place-items:center; background:#00000040; z-index:3; padding:24px; overflow-y:auto }
 .dialog { width:100%; max-width:520px; padding:20px; border:1px solid var(--line); border-radius:12px; background:var(--page); box-shadow:0 8px 24px #00000024 } .dialog h2 { font-size:16px; line-height:22px; font-weight:500 }
 .field { display:block; margin:16px 0 6px; font-size:13px; color:var(--ink2) }
@@ -98,8 +98,8 @@ const MISSING = '~/Projects/old-site'
 const GENERAL = { name: 'General', does: 'Helps with anything in this project.', builtIn: true, model: '', effort: '', mode: 'Ask me' }
 /** 每个模型支持的强度，真实的由 Codex 提供。模型和强度都是 '' 时表示用默认的 */
 const MODELS = { '6.3 Astra': ['Low', 'Medium', 'High', 'Xhigh', 'Max', 'Ultra'], '6.2 Sol': ['Low', 'Medium', 'High', 'Xhigh', 'Max', 'Ultra'], '6 Luna': ['Low', 'Medium', 'High', 'Xhigh', 'Max'] }
-/** 背后干活的 agent。logo 来自 Lobe Icons（MIT 许可），设计稿直接引用网上的，断网时看不到。现在只支持 Codex，另外两个用来看以后的样子 */
-const HARNESSES = [['codex', 'Codex'], ['claudecode', 'Claude Code'], ['geminicli', 'Gemini CLI']]
+/** 背后干活的 agent。logo 来自 Lobe Icons（MIT 许可），设计稿直接引用网上的，断网时看不到。现在只支持 Codex，另外两个用来看以后的样子，版本和位置是示例 */
+const HARNESSES = [['codex', 'Codex', '0.172.0', '/opt/homebrew/bin/codex'], ['claudecode', 'Claude Code', '3.1.4', '~/.local/bin/claude'], ['geminicli', 'Gemini CLI', '1.8.0', '~/.nvm/versions/node/v24.4.0/bin/gemini']]
 const logo = (id) => `<img alt="" src="https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/${id}-color.svg">`
 const MODES = ['Ask me', 'Auto review', 'Full access']
 const samples = () => [
@@ -114,7 +114,7 @@ const samples = () => [
 
 /** 当前画面的全部状态。session 为 -1 表示停在 bot 自己的页面。dialog：{ kind: 'edit' | 'delete' | 'bot', ... } */
 let s
-const reset = (more = {}) => (s = { projects: samples(), current: 0, bot: 1, session: 0, menu: false, dialog: null, later: false, stage: '', all: false, notice: '', more: false, ...more })
+const reset = (more = {}) => (s = { projects: samples(), current: 0, bot: 1, session: 0, menu: false, dialog: null, later: false, stage: '', all: false, notice: '', more: false, missing: false, ...more })
 const newBot = (more = {}) => ({ kind: 'bot', isNew: true, name: '', does: '', harness: 'codex', model: '', effort: '', mode: 'Ask me', ...more })
 const editingBot = ({ name, does, model, effort, mode }) => ({ kind: 'bot', isNew: false, name, does, harness: 'codex', model, effort, mode })
 const editing = (project) => ({ kind: 'edit', isNew: false, name: project.name, folders: [...project.folders] })
@@ -128,8 +128,9 @@ const SCREENS = [
     ['发消息时还没启动好', '进入 bot 的页面时就在后台启动 Codex。打字比它快时，消息先显示出来，启动好自动发出。', () => { reset({ stage: 'starting' }); s.projects[0].bots[1].sessions.unshift(['Add a gift card page', 'starting']) }],
     ['启动失败', '消息还在，不用重新打。点 Try again 会重新启动并补发。', () => { reset({ stage: 'failed' }); s.projects[0].bots[1].sessions.unshift(['Add a gift card page', 'failed']) }],
     ['会话多了', '每个 bot 只列最近 5 个，点 Show all 看全部。正在运行和等你处理的一直显示。', () => { reset(); s.projects[0].bots[1].sessions.push(...['Header on small screens', 'Product filters', 'Empty cart message', 'Search box'].map((x) => [x, x === 'Search box' ? 'need' : ''])) }],
-    ['新建 bot', '点 Bots 旁边的 +。只有名字必填，其余都有默认值。先选用哪个 agent，再选它的模型；不同模型支持的强度不同，选了模型才能选强度。现在只有 Codex。', () => reset({ session: -1, dialog: newBot() })],
+    ['新建 bot', '点 Bots 旁边的 +。只有名字必填，其余都有默认值。先选用哪个 agent，再选它的模型；不同模型支持的强度不同，选了模型才能选强度。现在只有 Codex。agent 下面写着它在本机的位置，右边是版本，就是 App 实际启动的那个。', () => reset({ session: -1, dialog: newBot() })],
     ['以后有多个 agent', '接入 Claude Code 和 Gemini CLI 以后的样子，这次不做，用来确认布局放得下。', () => reset({ session: -1, more: true, dialog: newBot({ name: 'Frontend' }) })],
+    ['找不到 agent', '没有安装 Codex，或者找不到它。写明怎么安装，装好后重新打开窗口就能认出来。照样可以先把 bot 建好。', () => reset({ session: -1, missing: true, dialog: newBot({ name: 'Docs' }) })],
     ['编辑 bot', '在 bot 的页面点右上角的 Edit bot。改动只对之后新建的会话生效。General 没有这个按钮，不能改也不能删。', () => { reset({ session: -1 }); s.dialog = editingBot(s.projects[0].bots[1]) }],
     ['bot 用 Full access', '可以选，但用红字写明后果：它的每个新会话都不会再来问你。', () => reset({ session: -1, dialog: newBot({ name: 'Release', does: 'Runs the release script and publishes the notes.', mode: 'Full access' }) })],
     ['删除 bot', '在编辑窗口的左下角点 Delete bot。写清楚会一起删掉几个会话。', () => reset({ session: -1, dialog: { kind: 'dropbot' } })],
@@ -218,7 +219,8 @@ function dialog() {
     if (d.kind === 'bot') return `<div class="veil"><div class="dialog" role="dialog"><h2>${d.isNew ? 'New bot' : 'Edit bot'}</h2>
         <label class="field" for="name">Name</label><input id="name" value="${esc(d.name)}" placeholder="Frontend">
         <label class="field" for="does">What it does</label><textarea id="does" placeholder="Builds pages in shop-web. Follows the design guide.">${esc(d.does)}</textarea>
-        <span class="field">Runs on</span><div class="harness" role="radiogroup" aria-label="Runs on">${HARNESSES.slice(0, s.more ? 3 : 1).map(([id, label]) => `<button role="radio" aria-checked="${id === d.harness}" data-do="harness" data-id="${id}">${logo(id)}${label}</button>`).join('')}</div>
+        <span class="field">Runs on</span><div class="harness" role="radiogroup" aria-label="Runs on">${HARNESSES.slice(0, s.more ? 3 : 1).map(([id, label, version, path]) => `<button role="radio" aria-checked="${id === d.harness}" data-do="harness" data-id="${id}">${logo(id)}<span class="grow">${label}<span class="small cut ${s.missing ? 'bad' : 'mono t2'}" style="display:block;font-size:12px" title="${s.missing ? '' : path}">${s.missing ? 'Not found on this computer' : path}</span></span>${s.missing ? '' : `<span class="small t2">${version}</span>`}${s.more ? icon('check', id === d.harness ? 'link' : 'hide') : ''}</button>`).join('')}</div>
+        ${s.missing ? '<p class="t2" style="margin-top:8px;font-size:13px">Install it with <span class="mono">brew install codex</span> or <span class="mono">npm install -g @openai/codex</span>, then open this window again.</p>' : ''}
         <div class="three"><label class="field" for="model">Model</label><label class="field" for="effort">Effort</label><label class="field" for="mode">Permission</label>
             <select id="model">${option('', 'Default', d.model)}${d.model && !MODELS[d.model] ? option(d.model, `${d.model} (not available)`, d.model) : ''}${Object.keys(MODELS).map((x) => option(x, x, d.model)).join('')}</select>
             <select id="effort" ${MODELS[d.model] ? '' : 'disabled'}>${option('', 'Default', d.effort)}${(MODELS[d.model] ?? []).map((x) => option(x, x, d.effort)).join('')}</select>
