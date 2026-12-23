@@ -511,7 +511,7 @@ const projectButton = (name, { dot = false, open = false, cls = '' } = {}) =>
     `<button class="project-btn ${cls}" aria-haspopup="menu" aria-expanded="${open}" ${act('menu', 'project')}><span class="grow cut">${esc(name)}</span>${dot ? '<span class="dot" role="img" aria-label="Another project needs you" title="Another project needs you"></span>' : ''}${icon('updown', 't3')}</button>`
 
 function botRow(bot, { at = 0, selected = false, status = '', cls = '' } = {}) {
-    const toggle = bot.chats.length ? `<button class="icon-btn" title="${bot.closed ? 'Show' : 'Hide'} sessions with ${esc(bot.name)}" aria-expanded="${!bot.closed}" ${act('toggle', at)}>${icon('right', bot.closed ? 's14' : 's14 turn')}</button>` : ''
+    const toggle = bot.chats.length ? `<button class="icon-btn" title="${bot.closed ? 'Show' : 'Hide'} chats with ${esc(bot.name)}" aria-expanded="${!bot.closed}" ${act('toggle', at)}>${icon('right', bot.closed ? 's14' : 's14 turn')}</button>` : ''
     return `<div class="bot-row ${selected ? 'sel' : ''} ${cls}"><button ${act('bot', at)}>${character(bot.icon)}<span class="grow cut">${esc(bot.name)}</span>${status}</button>${toggle}</div>`
 }
 const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
@@ -675,7 +675,7 @@ function projectDialog(d) {
         <div class="field">Folders</div>${d.folders.length ? `<div class="box">${d.folders.map((folder, i) => folderRow(folder, i, problems[i])).join('')}</div>` : ''}
         ${[...problems, d.failure].filter(Boolean).map((text) => `<p class="problem">${esc(text)}</p>`).join('')}
         <button class="add-btn" ${act('addFolder')}>${icon('plus')}Add folder</button>
-        <p class="tip">Commands run in the main folder.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <p class="tip">Commands run in the main folder.${d.isNew ? '' : ' Changes apply to new chats.'}</p>
         ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'project')}>Delete project</button>`, main: `<button class="btn primary" ${ready ? '' : 'disabled'} ${act('saveProject')}>${d.isNew ? 'Create project' : 'Save'}</button>` })}</div>`
 }
 
@@ -710,7 +710,7 @@ function botDialog(d, found, menu) {
         ${field('Effort', select('effort', [['', 'Default'], ...efforts.map((name) => [name, name])], d.effort, efforts.length ? '' : 'disabled'))}
         ${field('Permission', select('mode', MODES.map(({ name }) => [name, name]), d.mode))}</div>
         ${d.mode === 'Full access' ? '<p class="problem">With full access, this bot runs any command and edits any file without asking you.</p>' : ''}${d.failure ? `<p class="problem">${d.failure}</p>` : ''}
-        <p class="tip">You can still switch the model, effort and permission in a session.${d.isNew ? '' : ' Changes apply to new sessions.'}</p>
+        <p class="tip">You can still switch the model, effort and permission in a chat.${d.isNew ? '' : ' Changes apply to new chats.'}</p>
         ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'bot')}>Delete bot</button>`, main: `<button class="btn primary" ${d.name.trim() ? '' : 'disabled'} ${act('saveBot')}>${d.isNew ? 'Create bot' : 'Save'}</button>` })}</div>`
 }
 
@@ -784,7 +784,7 @@ function state(more = {}, change) {
 function currentChat(s) {
     const bot = s.projects[s.p].bots[s.b]
     if (s.c >= 0) return bot.chats[s.c]
-    return (bot.page ??= { title: 'New session', items: [], status: 'ready', ...settingsOf(bot) })
+    return (bot.page ??= { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot) })
 }
 const run = (item) => Object.assign(item, { status: 'ready', running: true })
 const shop = (s) => s.projects[0].bots
@@ -844,15 +844,15 @@ const SCREENS = [
     { id: 'project-not-loaded', title: '某个项目读不出来', code: ['EmptyState', 'Sidebar'], note: '照样进入这个项目，这样还能打开它的设置，或者换到别的项目。这时不能新建 Bot。', make: () => state({ load: 'project' }) },
 
     /* ---------- Bot ---------- */
-    { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New session 按钮。', make: () => state({ c: -1 }) },
+    { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New chat 按钮。', make: () => state({ c: -1 }) },
     { id: 'bot-new', title: '新建 Bot', code: ['BotDialog', 'AgentPicker'], note: '点 Bots 旁边的加号。只有名字必填，其余都有默认值。图标自动给一个这个项目里还没用过的，12 个都用过了才会重复。不同模型支持的强度不同，所以选了模型才能选强度。agent 下面是它在本机的位置，右边是版本。', make: () => state({ c: -1, dialog: newBot() }) },
     { id: 'bot-finding', title: '正在查找 agent', code: ['AgentPicker'], note: '每次打开窗口都重新查，要几百毫秒。这期间可以先填别的。', make: () => state({ c: -1, agent: 'finding', dialog: newBot() }) },
     { id: 'bot-no-agent', title: '找不到 agent', code: ['AgentPicker'], note: '写明怎么安装，装好后重新打开窗口就能认出来。照样可以先把 Bot 建好。Windows 上没有 Homebrew，只写 npm 那条命令。', make: () => state({ c: -1, agent: 'missing', dialog: newBot({ name: 'Docs' }) }) },
     { id: 'bot-full-access', title: 'Bot 用 Full access', code: ['BotDialog'], note: '可以选，但用红字写明后果：它的每个新会话都不会再来问你。', make: () => state({ c: -1, dialog: newBot({ name: 'Release', does: 'Runs the release script and publishes the notes.', mode: 'Full access' }) }) },
     { id: 'bot-edit', title: '编辑 Bot', code: ['BotDialog'], note: '在 Bot 的页面点右上角的 Edit bot。改动只对之后新建的会话生效。General 没有这个按钮，不能改也不能删。', make: () => state({ c: -1 }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
     { id: 'bot-delete', title: '删除 Bot', code: ['DeleteDialog'], note: '在编辑窗口的左下角点 Delete bot。写清楚会一起删掉几个会话。', make: () => state({ c: -1, dialog: { kind: 'delete', what: 'bot' } }) },
-    { id: 'bot-model-gone', title: '设定的模型没有了', code: ['Composer'], note: '改用默认模型，在输入框上面说明。换了模型或发出消息后，这句话消失。编辑窗口里原来的模型标着 not available。', make: () => state({ c: -1 }, (s) => { const bot = Object.assign(shop(s)[1], { model: 'gpt-5-sol', effort: '' }); bot.page = { title: 'New session', items: [], status: 'ready', ...settingsOf(bot), notice: 'gpt-5-sol is no longer available. This session uses the default model.' } }) },
-    { id: 'bot-not-started', title: 'agent 启动失败', code: ['ChatView', 'EmptyState'], note: '进入 Bot 的页面时就在后台启动 Codex。还没发消息就失败了，原因直接写在正中，不能输入。', make: () => state({ c: -1 }, (s) => { shop(s)[1].page = { title: 'New session', items: [], status: 'failed', error: NOT_SIGNED_IN } }) },
+    { id: 'bot-model-gone', title: '设定的模型没有了', code: ['Composer'], note: '改用默认模型，在输入框上面说明。换了模型或发出消息后，这句话消失。编辑窗口里原来的模型标着 not available。', make: () => state({ c: -1 }, (s) => { const bot = Object.assign(shop(s)[1], { model: 'gpt-5-sol', effort: '' }); bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'gpt-5-sol is no longer available. This chat uses the default model.' } }) },
+    { id: 'bot-not-started', title: 'agent 启动失败', code: ['ChatView', 'EmptyState'], note: '进入 Bot 的页面时就在后台启动 Codex。还没发消息就失败了，原因直接写在正中，不能输入。', make: () => state({ c: -1 }, (s) => { shop(s)[1].page = { title: 'New chat', items: [], status: 'failed', error: NOT_SIGNED_IN } }) },
 
     { id: 'bot-icon', title: '换图标', code: ['BotIconPicker', 'BotAvatar'], note: '点名字左边的图标打开，新建和编辑时都能换，点 Create bot 或 Save 才生效。General 用的那个不在里面，免得认错。选别的 Bot 用过的也可以。按 Esc 只关菜单，不关窗口。', make: () => state({ c: -1, menu: 'icon' }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
 
@@ -1093,7 +1093,7 @@ const PAGES = [
         specs('批准请求', '', [spec('等你选', permissionCard(INSTALL, { bot: 'Frontend' }), 'wide'), spec('选过了', permissionCard({ ...INSTALL, chosen: 0 }, {}), 'wide'), spec('没选就结束了', permissionCard({ ...INSTALL, expired: true }, {}), 'wide')]),
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
     ].join('') },
-    { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This session uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
+    { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This chat uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
     { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: character('browser', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
 ]
 

@@ -134,7 +134,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
                 <PlusIcon />
                 Add folder
             </button>
-            <p className="mt-2 text-xs text-ink-3">Commands run in the main folder.{project && ' Changes apply to new sessions.'}</p>
+            <p className="mt-2 text-xs text-ink-3">Commands run in the main folder.{project && ' Changes apply to new chats.'}</p>
 
             <div className="mt-5 flex justify-end gap-2">
                 {onDelete && (

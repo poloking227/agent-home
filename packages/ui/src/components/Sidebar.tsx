@@ -97,7 +97,7 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession,
                     <button
                         type="button"
                         aria-expanded={open}
-                        title={`${open ? 'Hide' : 'Show'} sessions with ${bot.name}`}
+                        title={`${open ? 'Hide' : 'Show'} chats with ${bot.name}`}
                         onClick={() => setOpen(!open)}
                         className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
                     >

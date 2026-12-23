@@ -97,7 +97,7 @@ export function useSessions(viewedId: string | null) {
         // 正常的失败会返回 ok: false；catch 防的是调用本身出错，不处理的话会一直停在"启动中"
         const result = await started.catch((error: unknown): CreateSessionResult => {
             console.error('[sessions] starting failed:', error)
-            return { ok: false, error: 'The session could not be started.' }
+            return { ok: false, error: 'The chat could not be started.' }
         })
         if (result.ok && result.modelSettings) setModels(result.modelSettings.models)
         if (!find(id)) {

@@ -137,7 +137,7 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
                 {permissionMode === 'full-access' && <p className="mt-2 text-[13px] text-bad">With full access, this bot runs any command and edits any file without asking you.</p>}
                 {failure && <p className="mt-2 text-[13px] text-bad">{failure}</p>}
             </div>
-            <p className="mt-2 text-xs text-ink-3">You can still switch the model, effort and permission in a session.{bot && ' Changes apply to new sessions.'}</p>
+            <p className="mt-2 text-xs text-ink-3">You can still switch the model, effort and permission in a chat.{bot && ' Changes apply to new chats.'}</p>
 
             <div className="mt-5 flex justify-end gap-2">
                 {onDelete && (

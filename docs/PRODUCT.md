@@ -16,7 +16,7 @@ Agent Home 以**项目**为单位，把文件夹、资产和 Bot 放在一起，
 | 记忆 | Memory | 一条条简短的事实或约定，比如"金额一律用分存" | 项目 |
 | Skill | Skill | 做某件事的步骤说明 | 项目 |
 | Bot | Bot | 用户定义的 AI 角色：名字、职责、用哪个 agent 和模型、权限 | 项目 |
-| 会话 | Session | 和某个 Bot 的一次对话 | 项目和 Bot |
+| 会话 | Chat | 和某个 Bot 的一次对话 | 项目和 Bot |
 
 - **Bot 和 agent 不是一回事**：agent 指 Codex、Claude Code 这些本机安装的程序，是 Bot 背后干活的引擎。换了 agent，Bot 还是那个 Bot。
 - **记忆、文档和 Skill 的区别在于什么时候用到**：记忆每次对话都带上，所以要短；文档和 Skill 只告诉 Bot 有哪些，需要时它再去读。

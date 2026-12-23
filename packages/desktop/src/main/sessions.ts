@@ -85,7 +85,7 @@ export function registerSessionHandlers(): void {
 
     ipcMain.handle('agent-home:resume-session', async (event, projectId: unknown, sessionId: unknown, choice: unknown): Promise<CreateSessionResult> => {
         if (typeof projectId !== 'string' || typeof sessionId !== 'string' || !isSessionChoice(choice)) {
-            return { ok: false, error: 'Invalid session' }
+            return { ok: false, error: 'Invalid chat' }
         }
         // 同一个会话同时只能有一个 agent，否则两边会各聊各的，记录也会混在一起
         if (sessions.has(sessionId) || [...startingSessions.values()].some((item) => item.id === sessionId)) {
