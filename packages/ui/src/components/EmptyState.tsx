@@ -1,0 +1,25 @@
+import type { ReactNode } from 'react'
+
+type EmptyStateProps = {
+    title: string
+    /** 标题下面的说明 */
+    children: ReactNode
+    /** 按钮上的文字，没有就不显示按钮；和 onAction 一起给 */
+    action?: string
+    onAction?: () => void
+}
+
+/** 没有内容可显示时，放在区域正中的标题、说明和按钮 */
+export function EmptyState({ title, children, action, onAction }: EmptyStateProps) {
+    return (
+        <div className="flex h-full flex-1 flex-col items-center justify-center gap-2 px-6 pb-10 text-center">
+            <h2 className="text-xl font-medium">{title}</h2>
+            <div className="max-w-100 text-balance text-ink-2 [&_code]:whitespace-nowrap">{children}</div>
+            {action && (
+                <button type="button" onClick={onAction} className="mt-3 h-9 rounded-lg bg-ink px-4 text-on-ink transition-colors duration-150 hover:bg-ink/85">
+                    {action}
+                </button>
+            )}
+        </div>
+    )
+}

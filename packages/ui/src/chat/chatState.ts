@@ -40,7 +40,7 @@ export type SessionView = {
     modelSettings?: ModelSettings
     /** 最近一次切换失败的是哪一项，它的值仍是原来的；同一项下次切换成功后清除 */
     switchFailed?: 'permissionMode' | 'model'
-    /** 显示在列表和顶栏里的名字，目前用项目文件夹名 */
+    /** 显示在列表和顶栏里的名字：发第一条消息之前是 NEW_SESSION_TITLE，之后是那条消息的第一行 */
     title: string
     agentName: string
     /** agent 的工作目录 */
@@ -49,6 +49,9 @@ export type SessionView = {
     running: boolean
     items: ChatItem[]
 }
+
+/** 还没发过消息的会话显示的名字 */
+const NEW_SESSION_TITLE = 'New session'
 
 let idCounter = 0
 /** 生成界面内部用的 id（用户消息、提示等没有 agent 给的 id） */
@@ -140,8 +143,19 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
 }
 
 /** 新建一个还在启动的会话，先显示在列表里，等主进程返回结果后再用 finishStarting 更新 */
-export function startingSession(title: string, cwd: string): SessionView {
-    return { id: makeId('session'), status: 'starting', title, agentName: 'Codex', cwd, running: false, items: [] }
+export function startingSession(cwd: string): SessionView {
+    return { id: makeId('session'), status: 'starting', title: NEW_SESSION_TITLE, agentName: 'Codex', cwd, running: false, items: [] }
+}
+
+/** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新 */
+export function retryStarting(sessions: SessionView[], id: string): SessionView[] {
+    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined } : session))
+}
+
+/** 会话是否正停下来等用户批准。最后一项是还没回答的权限请求时才算，agent 此时不会继续 */
+export function isWaitingForUser(session: SessionView): boolean {
+    const last = session.items.at(-1)
+    return session.running && last?.kind === 'permission' && last.chosenOptionId === undefined
 }
 
 /** 会话启动有结果了：成功就记下主进程给的 sessionId、权限模式和模型设置，失败就记下原因 */
@@ -174,11 +188,14 @@ export function failSwitch(sessions: SessionView[], id: string, what: 'permissio
     return sessions.map((session) => (session.id === id ? { ...session, switchFailed: what } : session))
 }
 
-/** 用户发出一条消息：加进聊天记录，并标记这一轮开始。id 是界面自己的 id */
+/** 用户发出一条消息：加进聊天记录，并标记这一轮开始；第一条消息同时成为会话的标题。id 是界面自己的 id */
 export function addUserMessage(sessions: SessionView[], id: string, text: string): SessionView[] {
-    return sessions.map((session) =>
-        session.id === id ? { ...session, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] } : session,
-    )
+    return sessions.map((session) => {
+        if (session.id !== id) return session
+        const isFirst = !session.items.some((item) => item.kind === 'user')
+        const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
+        return { ...session, title, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
+    })
 }
 
 /** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点。id 是界面自己的 id */

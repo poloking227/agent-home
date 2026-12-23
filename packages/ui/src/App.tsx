@@ -1,8 +1,9 @@
 import type { ModelSettings, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useState } from 'react'
-import { createSession, folderName, pickFolder } from './bridge'
-import { addUserMessage, applyEvent, changeModelSettings, changePermissionMode, choosePermission, failSwitch, finishStarting, startingSession, type SessionView } from './chat/chatState'
+import { createSession, pickFolder } from './bridge'
+import { addUserMessage, applyEvent, changeModelSettings, changePermissionMode, choosePermission, failSwitch, finishStarting, retryStarting, startingSession, type SessionView } from './chat/chatState'
 import { ChatView } from './components/ChatView'
+import { EmptyState } from './components/EmptyState'
 import { Sidebar } from './components/Sidebar'
 
 /**
@@ -79,15 +80,26 @@ export function App() {
     async function handleNewSession() {
         const cwd = await pickFolder()
         if (cwd === null) return
-        const session = startingSession(folderName(cwd), cwd)
+        const session = startingSession(cwd)
         setSessions((prev) => [...prev, session])
         setSelectedId(session.id)
+        await launch(session.id, cwd)
+    }
+
+    // 启动 agent，把结果记到界面 id 为 id 的会话上。新建和重试共用
+    async function launch(id: string, cwd: string) {
         const result = await createSession(cwd)
-        setSessions((prev) => finishStarting(prev, session.id, result))
+        setSessions((prev) => finishStarting(prev, id, result))
+    }
+
+    function handleRetry() {
+        if (!selected) return
+        setSessions((prev) => retryStarting(prev, selected.id))
+        void launch(selected.id, selected.cwd)
     }
 
     return (
-        <div className="flex h-full text-[13px] text-neutral-900 antialiased select-none dark:text-neutral-100">
+        <div className="flex h-full bg-page text-sm text-ink antialiased select-none">
             <Sidebar sessions={sessions} selectedId={selectedId} onSelect={setSelectedId} onNewSession={handleNewSession} />
             {selected ? (
                 <ChatView
@@ -95,13 +107,19 @@ export function App() {
                     session={selected}
                     onSend={handleSend}
                     onStop={handleStop}
+                    onRetry={handleRetry}
                     onChoosePermission={handleChoosePermission}
                     onChangePermissionMode={handleChangePermissionMode}
                     onChangeModel={(modelId) => void switchModel((sessionId) => window.agentHome?.setModel(sessionId, modelId))}
                     onChangeEffort={(effortId) => void switchModel((sessionId) => window.agentHome?.setEffort(sessionId, effortId))}
                 />
             ) : (
-                <main className="flex flex-1 items-center justify-center bg-content text-black/45 dark:text-white/45">Click + at the top left to start a session</main>
+                <main className="flex min-w-0 flex-1 flex-col">
+                    <div className="h-13 shrink-0 [-webkit-app-region:drag]" />
+                    <EmptyState title="Start a session" action="Choose a folder" onAction={handleNewSession}>
+                        Pick a project folder. Codex can read and edit the files in it.
+                    </EmptyState>
+                </main>
             )}
         </div>
     )

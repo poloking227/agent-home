@@ -1,8 +1,6 @@
 # 界面设计规范
 
-Agent Home 的核心配色和设计风格，给写界面和画设计稿的人看。改动界面的样子前，先按[根目录 CLAUDE.md](../CLAUDE.md) 的规则给出设计稿，经人同意再动工。
-
-> 状态：**计划中**。规范已经确定，`packages/ui` 还没有按它改。
+Agent Home 的核心配色和设计风格，给写界面和画设计稿的人看。颜色的数值定义在 [styles.css](../packages/ui/src/styles.css) 的 `@theme` 里，两边要保持一致。改动界面的样子前，先按[根目录 CLAUDE.md](../CLAUDE.md) 的规则给出设计稿，经人同意再动工。
 
 ## 风格
 
