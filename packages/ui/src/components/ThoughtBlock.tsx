@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ChatItem } from '../chat/chatState'
 import { ChevronRightIcon } from './icons'
+import { Markdown } from './Markdown'
 
 type ThoughtBlockProps = {
     item: Extract<ChatItem, { kind: 'thought' }>
@@ -24,7 +25,11 @@ export function ThoughtBlock({ item, thinking }: ThoughtBlockProps) {
                 <ChevronRightIcon className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`} />
                 {thinking ? 'Thinking…' : 'Thoughts'}
             </button>
-            {open && <div className="mt-1.5 ml-1.5 border-l border-black/10 pl-3 leading-relaxed whitespace-pre-wrap select-text dark:border-white/10">{item.text}</div>}
+            {open && (
+                <div className="mt-1.5 ml-1.5 border-l border-black/10 pl-3 dark:border-white/10">
+                    <Markdown text={item.text} />
+                </div>
+            )}
         </div>
     )
 }

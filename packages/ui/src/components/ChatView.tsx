@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { ChatItem, SessionView } from '../chat/chatState'
 import { Composer } from './Composer'
 import { SpinnerIcon } from './icons'
+import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { ThoughtBlock } from './ThoughtBlock'
 import { ToolCallRow } from './ToolCallRow'
@@ -117,7 +118,7 @@ function ChatItemView({ item, running, isLast, onChoosePermission }: ChatItemVie
                 </div>
             )
         case 'agent':
-            return <div className="leading-relaxed whitespace-pre-wrap select-text">{item.text}</div>
+            return <Markdown text={item.text} />
         case 'thought':
             return <ThoughtBlock item={item} thinking={running && isLast} />
         case 'tool':
