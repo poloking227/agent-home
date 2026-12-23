@@ -15,6 +15,8 @@ type ComposerProps = {
     modelSettings?: ModelSettings
     /** 最近一次切换失败的是哪一项，要告诉用户现在实际用的是什么 */
     switchFailed?: 'permissionMode' | 'model'
+    /** 启动时有什么没能照 bot 的设定来，比如模型没有了 */
+    notice?: string
     onSend: (text: string) => void
     onStop: () => void
     onChangePermissionMode: (mode: PermissionMode) => void
@@ -30,6 +32,7 @@ export function Composer({
     permissionMode,
     modelSettings,
     switchFailed,
+    notice,
     onSend,
     onStop,
     onChangePermissionMode,
@@ -60,6 +63,11 @@ export function Composer({
     return (
         <div className="px-6 pb-5">
             <div className="mx-auto max-w-180">
+                {notice && !stillUsing && (
+                    <div role="status" className="mb-2 px-3.5 text-[13px] text-ink-2">
+                        {notice}
+                    </div>
+                )}
                 {stillUsing && (
                     <div role="alert" className="mb-2 px-3.5 text-[13px] text-bad">
                         Could not switch. Still using {stillUsing}.
