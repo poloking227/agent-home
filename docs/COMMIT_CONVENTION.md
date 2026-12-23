@@ -135,7 +135,27 @@ This reverts commit 1a2b3c4.
 
 ## 分支与合并
 
-- 合并到 `main` 时，若使用 Squash Merge，**PR 标题**也须符合本规范，它会成为最终的提交信息。
+有三个长期分支，代码按 `dev` → `test` → `main` 的顺序往上合并：
+
+| 分支 | 用途 | 代码从哪来 |
+| ---- | ---- | ---------- |
+| `dev` | 日常开发 | 功能分支的 PR |
+| `test` | 发版前测试 | `dev` |
+| `main` | 发版，每个版本打一个 tag，例如 `v0.2.0` | `test` |
+
+- **开发**：从最新的 `dev` 拉分支，PR 开到 `dev`。
+- **测试时发现 bug**：同样从 `dev` 拉分支修，合并到 `dev` 后再合并到 `test`。不直接在 `test` 上改，否则 `dev` 里没有这个修复。
+- **已发布的版本有紧急 bug**：从 `main` 拉 `hotfix/` 开头的分支，合并到 `main` 后，马上再把 `main` 合并到 `test` 和 `dev`。只有这种情况不按上面的顺序走。
+- **都通过 PR 合并**，不直接推送到这三个分支。
+- **只用普通合并（Create a merge commit）**，不用 squash 和 rebase。它们会生成新的提交，三个分支的历史对不上，以后每次合并都容易冲突。
+- **PR 标题**也须符合本规范。长期分支之间的 PR 写成 `chore: 把 dev 合并到 test`。
+- **不要删除长期分支**：把 `dev` 合并到 `test` 后，GitHub 也会显示 Delete branch 按钮，不要点。
+
+### 分支名
+
+用 `<type>/<简短的英文说明>`，例如 `feat/sessions`、`fix/codex-path`。type 用上面表格里的，紧急修复用 `hotfix`。
+
+不能用 `dev/`、`test/`、`main/` 开头：git 不允许 `test` 和 `test/xxx` 同时存在。只改测试的分支用 `chore/`，例如 `chore/session-tests`。
 
 ## 工具（可选）
 

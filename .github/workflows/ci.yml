@@ -1,17 +1,17 @@
-# 每个 PR，以及合并到 main 之后，自动跑一遍检查。只检查，不打包、不发布
+# 每个 PR，以及合并到 dev、test、main 之后，自动跑一遍检查。只检查，不打包、不发布
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [dev, test, main]
 
 # 只需要读代码
 permissions:
   contents: read
 
 # 同一个 PR 推了新的提交时，取消还在跑的旧检查。
-# 合并到 main 的每次各算一组（run_id 不重复），否则连续合并时，排队中的那次会被后来的顶掉，没有检查到
+# 合并后的每次各算一组（run_id 不重复），否则连续合并时，排队中的那次会被后来的顶掉，没有检查到
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
