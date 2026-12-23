@@ -17,7 +17,7 @@ export function isNotFound(error: unknown): boolean {
 export async function writeJson(file: string, data: unknown): Promise<void> {
     const temporary = `${file}.${randomUUID()}.tmp`
     try {
-        await writeFile(temporary, `${JSON.stringify(data, null, 4)}\n`)
+        await writeFile(temporary, `${JSON.stringify(data, null, 4)}\n`, { mode: 0o600 })
         await rename(temporary, file)
     } catch (error) {
         // 比如磁盘满了。不清理的话，每重试一次就多一个残留的文件

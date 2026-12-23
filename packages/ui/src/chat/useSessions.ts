@@ -1,17 +1,23 @@
-import type { AgentModel, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project } from '@agent-home/core'
+import type { AgentModel, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { createSession } from '../bridge'
+import { createSession, readSession, resumeSession } from '../bridge'
 import {
     addUserMessage,
     applyEvent,
     changeModelSettings,
     changePermissionMode,
     choosePermission,
+    dropUnsentMessage,
     endTurnLocally,
     failSwitch,
     finishStarting,
-    isDraft,
+    hasUnsentMessage,
+    markSent,
+    restoreHistory,
     retryStarting,
+    savedSessionView,
+    setHistoryState,
+    setStatus,
     startingSession,
     type SessionView,
 } from './chatState'
@@ -26,8 +32,12 @@ import {
  * 下面的参数 id 都是界面自己的 id（SessionView.id），不是主进程给的 sessionId。
  * send、stop、retry 只收 id，自己去 latest 里找最新的会话：画面上那份可能慢一步，
  * 比如刚启动完、消息已经发出去了，按钮拿到的还是"启动中"的旧数据，会以为不用通知 agent 停下。
+ *
+ * agent 只在需要时运行：正在看的会话，或者正在干活的会话。聊完离开后就关掉，再发消息时恢复，它还记得之前的内容。
+ *
+ * @param viewedId 正在看的会话，停在 bot 的页面时是 null
  */
-export function useSessions() {
+export function useSessions(viewedId: string | null) {
     const [sessions, setSessions] = useState<SessionView[]>([])
     /** agent 最近一次给出的模型列表，编辑 bot 时用。单独记下来：会话关掉以后还能用，不用等新的启动好 */
     const [models, setModels] = useState<AgentModel[]>()
@@ -47,15 +57,46 @@ export function useSessions() {
         return window.agentHome?.onSessionEvent((event) => update((prev) => applyEvent(prev, event)))
     }, [])
 
+    // 关掉聊完了又没在看的会话的 agent，每个要占两三百 MB 内存。换画面、一轮结束时都会走到这里
+    useEffect(() => {
+        for (const { id, sessionId, status, running, draft } of latest.current) {
+            if (status !== 'ready' || running || draft || id === viewedId || !sessionId) continue
+            void window.agentHome?.closeSession(sessionId)
+            update((prev) => setStatus(prev, id, 'idle'))
+        }
+    }, [sessions, viewedId])
+
+    /** 把项目里保存过的会话放进列表。已经在列表里的不动：它可能正在运行 */
+    function addSaved(projectId: string, saved: SavedSession[]) {
+        update((prev) => [...prev, ...saved.filter(({ id }) => !prev.some((session) => session.sessionId === id)).map((item) => savedSessionView(projectId, item))])
+    }
+
+    /** 打开保存过的会话时读出聊天记录，只读一次；上次没读出来的再试 */
+    async function loadHistory(id: string) {
+        const session = find(id)
+        if (!session?.sessionId || (session.history !== 'unloaded' && session.history !== 'failed')) return
+        update((prev) => setHistoryState(prev, id, 'loading'))
+        try {
+            const entries = await readSession(session.projectId, session.sessionId)
+            update((prev) => restoreHistory(prev, id, entries))
+        } catch (error) {
+            console.error('[sessions] reading the chat failed:', error)
+            update((prev) => setHistoryState(prev, id, 'failed'))
+        }
+    }
+
     function find(id: string): SessionView | undefined {
         return latest.current.find((session) => session.id === id)
     }
 
-    /** 启动 agent，把结果记到会话上。会话在等待期间可能已经被丢弃 */
-    async function launch({ id, projectId, botId }: SessionView) {
+    /** 启动 agent，把结果记到会话上：发过消息的恢复，其他的新建。会话在等待期间可能已经被丢弃 */
+    async function launch({ id, sessionId, sent, projectId, botId, permissionMode = 'ask', modelSettings }: SessionView) {
+        const started = sent && sessionId
+            ? resumeSession(projectId, sessionId, { permissionMode, modelId: modelSettings?.modelId, effortId: modelSettings?.effortId })
+            : createSession(projectId, botId)
         // 正常的失败会返回 ok: false；catch 防的是调用本身出错，不处理的话会一直停在"启动中"
-        const result = await createSession(projectId, botId).catch((error: unknown): CreateSessionResult => {
-            console.error('[sessions] createSession failed:', error)
+        const result = await started.catch((error: unknown): CreateSessionResult => {
+            console.error('[sessions] starting failed:', error)
             return { ok: false, error: 'The session could not be started.' }
         })
         if (result.ok && result.modelSettings) setModels(result.modelSettings.models)
@@ -74,6 +115,7 @@ export function useSessions() {
     function deliver(sessionId: string, session: SessionView) {
         const last = session.items.at(-1)
         if (last?.kind !== 'user') return
+        update((prev) => markSent(prev, session.id))
         window.agentHome?.sendPrompt(sessionId, last.text).catch((error: unknown) => {
             // 消息没发出去，主进程就不会发 turn_end，要自己补一个，否则界面会一直显示 is working
             console.error('[sessions] sendPrompt failed:', error)
@@ -83,7 +125,7 @@ export function useSessions() {
 
     /** 保证这个 bot 有一个草稿，没有就新建并启动 */
     function openDraft(project: Project, botId: string) {
-        if (latest.current.some((session) => isDraft(session) && session.projectId === project.id && session.botId === botId)) return
+        if (latest.current.some((session) => session.draft && session.projectId === project.id && session.botId === botId)) return
         const session = startingSession(project, botId)
         update((prev) => [...prev, session])
         void launch(session)
@@ -92,34 +134,40 @@ export function useSessions() {
     /** 从界面上去掉符合条件的会话，并结束它们的 agent */
     function remove(matches: (session: SessionView) => boolean) {
         for (const session of latest.current.filter(matches)) {
-            // 还在启动的没有 sessionId，由 launch 在启动完以后关掉
-            if (session.sessionId) void window.agentHome?.closeSession(session.sessionId)
+            // 还在启动的，由 launch 在启动完以后关掉
+            if (session.sessionId && session.status === 'ready') void window.agentHome?.closeSession(session.sessionId)
         }
         update((prev) => prev.filter((session) => !matches(session)))
     }
 
     function send(id: string, text: string) {
-        // 上一轮还没结束时不能发，agent 不会收
-        if (find(id)?.running !== false) return
+        // 上一轮还没结束时不能发，agent 不会收；聊天记录还没读出来时也不能，否则顺序会乱
+        const before = find(id)
+        if (!before || before.running || before.history) return
         update((prev) => addUserMessage(prev, id, text))
         const session = find(id)
-        // 还在启动时先不发，launch 等启动好以后会补发
-        if (session?.sessionId) deliver(session.sessionId, session)
+        if (!session) return
+        if (session.status === 'ready' && session.sessionId) deliver(session.sessionId, session)
+        if (session.status === 'idle') {
+            update((prev) => setStatus(prev, id, 'starting'))
+            void launch(session)
+        }
+        // 正在启动时先不发，launch 等启动好以后会补发
     }
 
     function stop(id: string) {
         const session = find(id)
         // 还在启动，消息没有发出去，直接在界面上结束。其他时候不改界面：真正停下来以后，主进程会发来 turn_end
-        if (session?.sessionId) void window.agentHome?.cancelTurn(session.sessionId)
+        if (session?.status === 'ready' && session.sessionId) void window.agentHome?.cancelTurn(session.sessionId)
         else update((prev) => endTurnLocally(prev, id, 'cancelled'))
     }
 
-    /** @param project 现在的项目：启动失败可能就是文件夹的问题，用户改好以后要用新的 */
+    /** @param project 现在的项目：启动失败可能就是文件夹的问题，用户改好以后要用新的。保存过的会话始终用它自己的文件夹 */
     function retry(id: string, project: Project) {
         // 连点两下只算一次，否则会启动两个 agent，其中一个没人管
         const session = find(id)
         if (session?.status !== 'failed') return
-        update((prev) => retryStarting(prev, id, project.folders))
+        update((prev) => retryStarting(prev, id, session.sent ? undefined : project.folders))
         void launch(session)
     }
 
@@ -129,31 +177,63 @@ export function useSessions() {
         void window.agentHome?.respondPermission(session.sessionId, requestId, option.id)
     }
 
-    // 等主进程确认切换成功才更新界面。失败时按钮仍显示原来的模式，并提示用户没有换成
-    async function switchPermissionMode(session: SessionView, mode: PermissionMode) {
-        if (!session.sessionId) return
+    /** 接不上的会话里那条没发出去的消息，拿出来放到新会话里发 */
+    function takeUnsent(id: string): string {
+        const session = find(id)
+        const last = session?.items.at(-1)
+        if (!session || !hasUnsentMessage(session) || last?.kind !== 'user') return ''
+        update((prev) => dropUnsentMessage(prev, id))
+        return last.text
+    }
+
+    /**
+     * 切换权限模式。等主进程确认切换成功才更新界面，失败时按钮仍显示原来的模式，并提示用户没有换成。
+     * agent 没有启动（包括启动失败）时只记在界面上，恢复时会带过去。
+     */
+    async function changeMode({ id, sessionId, status }: SessionView, mode: PermissionMode) {
+        if (status === 'idle' || status === 'failed') return update((prev) => changePermissionMode(prev, id, mode))
         try {
-            await window.agentHome?.setPermissionMode(session.sessionId, mode)
-            update((prev) => changePermissionMode(prev, session.id, mode))
+            // 正在启动时用的是切换之前的设定，这时换不了
+            if (status !== 'ready' || !sessionId) throw new Error('The agent is not ready')
+            await window.agentHome?.setPermissionMode(sessionId, mode)
+            update((prev) => changePermissionMode(prev, id, mode))
         } catch (error) {
             console.error('[sessions] setPermissionMode failed:', error)
-            update((prev) => failSwitch(prev, session.id, 'permissionMode'))
+            update((prev) => failSwitch(prev, id, 'permissionMode'))
         }
     }
 
-    // 模型和推理强度的切换只差调用哪个方法，共用这一段；同样等确认成功才更新界面
-    async function switchModel(session: SessionView, change: (sessionId: string) => Promise<ModelSettings> | undefined) {
-        if (!session.sessionId) return
+    /** 切换模型。规则和 changeMode 相同 */
+    function changeModel(session: SessionView, modelId: string) {
+        const { modelSettings } = session
+        const efforts = modelSettings?.models.find((model) => model.id === modelId)?.efforts ?? []
+        // 原来的强度新模型不支持时先空着，恢复后由 agent 决定
+        const effortId = efforts.find((effort) => effort.id === modelSettings?.effortId)?.id
+        return switchModel(session, modelSettings && { ...modelSettings, modelId, efforts, effortId }, (sessionId) => window.agentHome?.setModel(sessionId, modelId))
+    }
+
+    /** 切换推理强度。规则和 changeMode 相同 */
+    function changeEffort(session: SessionView, effortId: string) {
+        return switchModel(session, session.modelSettings && { ...session.modelSettings, effortId }, (sessionId) => window.agentHome?.setEffort(sessionId, effortId))
+    }
+
+    /** 模型和推理强度的切换共用。expected 是 agent 没有启动时，直接记在界面上的设置 */
+    async function switchModel({ id, sessionId, status }: SessionView, expected: ModelSettings | undefined, change: (sessionId: string) => Promise<ModelSettings> | undefined) {
+        if (status === 'idle' || status === 'failed') {
+            if (expected) update((prev) => changeModelSettings(prev, id, expected))
+            return
+        }
         try {
-            const settings = await change(session.sessionId)
+            if (status !== 'ready' || !sessionId) throw new Error('The agent is not ready')
+            const settings = await change(sessionId)
             if (!settings) return
             setModels(settings.models)
-            update((prev) => changeModelSettings(prev, session.id, settings))
+            update((prev) => changeModelSettings(prev, id, settings))
         } catch (error) {
             console.error('[sessions] switching model failed:', error)
-            update((prev) => failSwitch(prev, session.id, 'model'))
+            update((prev) => failSwitch(prev, id, 'model'))
         }
     }
 
-    return { sessions, models, openDraft, remove, send, stop, retry, answerPermission, switchPermissionMode, switchModel }
+    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, changeMode, changeModel, changeEffort }
 }

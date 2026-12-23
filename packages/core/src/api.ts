@@ -4,9 +4,10 @@ import type { SessionEvent } from './event.ts'
 import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
+import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.ts'
 
 /**
- * createSession 的结果。用结果对象而不是抛异常：Electron 会给跨进程抛出的错误加上
+ * createSession 和 resumeSession 的结果。用结果对象而不是抛异常：Electron 会给跨进程抛出的错误加上
  * "Error invoking remote method ..." 前缀，界面拿到的文字没法直接给用户看。
  */
 export type CreateSessionResult =
@@ -15,8 +16,11 @@ export type CreateSessionResult =
      * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个；一切照设定时没有
      */
     | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings; notice?: string }
-    /** 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found */
-    | { ok: false; error: string }
+    /**
+     * 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found。
+     * gone 只在恢复时可能有：agent 自己的记录没有了，重试也没用，聊天记录还能看
+     */
+    | { ok: false; error: string; gone?: true }
 
 /**
  * 网页里 window.agentHome 的约定：preload 按它把功能放到桥上，界面按它调用。
@@ -64,8 +68,21 @@ export type AgentHomeApi = {
      * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。
      * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动。之后修改项目或 bot，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
+     * 发出第一条消息时才保存，之后的聊天记录边聊边存。
      */
     createSession: (projectId: string, botId: string) => Promise<CreateSessionResult>
+
+    /** 项目里保存过的会话，没有排序，不含聊天记录 */
+    listSessions: (projectId: string) => Promise<SavedSession[]>
+    /** 读出一个会话的聊天记录，不启动 agent。读不出来时抛出错误 */
+    readSession: (projectId: string, sessionId: string) => Promise<HistoryEntry[]>
+    /**
+     * 恢复一个保存过的会话，之后就能接着发消息，sessionId 不变。会启动 agent，正常不到一秒。
+     * 文件夹和 bot 的职责用会话开始时的，权限和模型用 choice 里的。会话正开着时返回失败。
+     */
+    resumeSession: (projectId: string, sessionId: string, choice: SessionChoice) => Promise<CreateSessionResult>
+    /** 删除会话和它的聊天记录，不能撤销，正在运行的会停下来。agent 自己保存的那一份不动。不存在时忽略 */
+    deleteSession: (projectId: string, sessionId: string) => Promise<void>
     /**
      * 发一条消息，发出去就返回，不等这一轮结束。
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
@@ -89,7 +106,7 @@ export type AgentHomeApi = {
     setEffort: (sessionId: string, effortId: string) => Promise<ModelSettings>
     /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */
     cancelTurn: (sessionId: string) => Promise<void>
-    /** 关闭会话，结束背后的 agent 进程。之后这个 sessionId 不能再用。会话不存在时忽略 */
+    /** 关闭会话，结束背后的 agent 进程。发过消息的以后可以用 resumeSession 接着聊。会话不存在时忽略 */
     closeSession: (sessionId: string) => Promise<void>
     /**
      * 订阅事件：所有会话的事件都从这里来，用 SessionEvent.sessionId 区分属于哪个会话。

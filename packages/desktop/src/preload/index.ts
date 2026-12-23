@@ -31,6 +31,10 @@ const api: AgentHomeApi = {
 
     /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
     createSession: (projectId, botId) => ipcRenderer.invoke('agent-home:create-session', projectId, botId),
+    listSessions: (projectId) => ipcRenderer.invoke('agent-home:list-sessions', projectId),
+    readSession: (projectId, sessionId) => ipcRenderer.invoke('agent-home:read-session', projectId, sessionId),
+    resumeSession: (projectId, sessionId, choice) => ipcRenderer.invoke('agent-home:resume-session', projectId, sessionId, choice),
+    deleteSession: (projectId, sessionId) => ipcRenderer.invoke('agent-home:delete-session', projectId, sessionId),
     sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),

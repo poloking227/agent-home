@@ -10,7 +10,7 @@ type ComposerProps = {
     initialText: string
     onTextChange: (text: string) => void
     running: boolean
-    /** 会话启动失败，不能输入。正在启动时可以，发出的消息会等启动好再送出去 */
+    /** 会话启动失败，或者聊天记录还没读出来，不能输入。正在启动时可以，发出的消息会等启动好再送出去 */
     disabled: boolean
     /** 会话还没启动好时没有值，此时不显示权限模式按钮 */
     permissionMode?: PermissionMode

@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, ProjectDraft, SaveBotResult, SaveProjectResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, HistoryEntry, ProjectDraft, SaveBotResult, SavedSession, SaveProjectResult, SessionChoice } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -33,6 +33,21 @@ export async function createSession(projectId: string, botId: string): Promise<C
         return { ok: false, error: 'The browser preview cannot connect to an agent. Run pnpm dev and use the desktop window.' }
     }
     return window.agentHome.createSession(projectId, botId)
+}
+
+/** 项目里保存过的会话。在浏览器里预览时没有 */
+export async function listSessions(projectId: string): Promise<SavedSession[]> {
+    return window.agentHome?.listSessions(projectId) ?? []
+}
+
+/** 一个会话的聊天记录 */
+export async function readSession(projectId: string, sessionId: string): Promise<HistoryEntry[]> {
+    return window.agentHome?.readSession(projectId, sessionId) ?? []
+}
+
+/** 恢复一个保存过的会话 */
+export async function resumeSession(projectId: string, sessionId: string, choice: SessionChoice): Promise<CreateSessionResult> {
+    return window.agentHome?.resumeSession(projectId, sessionId, choice) ?? { ok: false, error: 'The browser preview cannot connect to an agent.' }
 }
 
 /** 保存项目。在浏览器里预览时不真的保存，直接当作成功，方便调界面 */

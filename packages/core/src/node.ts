@@ -5,8 +5,9 @@
  * 界面运行在浏览器里，没有 Node 的类型，如果从主入口导出这些，界面的类型检查会报错。
  * 所以：类型和界面也能用的东西放 index.ts；要启动进程、读文件的东西放这里。
  */
-export { AgentSession, type AgentEventListener, type SessionOptions } from './session.ts'
+export { AgentSession, SessionGoneError, type AgentEventListener, type SessionOptions } from './session.ts'
 export { describeCodex } from './codex.ts'
 export { ProjectStore } from './projectStore.ts'
+export { SessionStore, type SessionRecorder, type StoredSession } from './sessionStore.ts'
 export { BotStore, isBotDraft } from './botStore.ts'
 export { isPermissionMode } from './permission.ts'

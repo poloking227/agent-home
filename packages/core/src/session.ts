@@ -8,11 +8,12 @@ import {
     ndJsonStream,
     PROTOCOL_VERSION,
     RequestError,
-    type ActiveSession,
     type ClientConnection,
+    type NewSessionRequest,
     type RequestPermissionRequest,
     type RequestPermissionResponse,
     type SessionConfigOption,
+    type SessionUpdate,
     type SystemPrompt,
 } from '@agentclientprotocol/sdk'
 import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
@@ -34,6 +35,15 @@ export type SessionOptions = {
     /** 没有就用 agent 自己的默认模型 */
     modelId?: string
     effortId?: string
+    /** 恢复以前的会话：它的 AgentSession.id。文件夹和说明要和当时的一样。没有就是新建 */
+    resumeId?: string
+}
+
+/** 要恢复的会话 agent 打不开了：它自己的记录被删掉或者归档了，重试也没有用 */
+export class SessionGoneError extends Error {
+    constructor() {
+        super('Codex can no longer open this chat. It may have been archived or deleted in Codex. You can still read it here.')
+    }
 }
 
 /** codex-acp 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
@@ -69,6 +79,24 @@ function collectStderr(child: ChildProcessWithoutNullStreams): () => string {
 }
 
 /**
+ * agent 那边还有没有这个会话。恢复失败时用它区分"记录没有了"和别的原因：ACP 没有规定专门的错误码，
+ * 报错的文字又会变。查不了时当作还有，这样用户仍然可以重试。
+ */
+async function isListed(connection: ClientConnection, cwd: string, id: string | undefined): Promise<boolean> {
+    try {
+        let cursor: string | null | undefined
+        do {
+            const page = await connection.agent.request(methods.agent.session.list, { cwd, cursor })
+            if (page.sessions.some((session) => session.sessionId === id)) return true
+            cursor = page.nextCursor
+        } while (cursor)
+        return false
+    } catch {
+        return true
+    }
+}
+
+/**
  * 和一个 agent 的一次会话，也就是左侧列表里的一个对话。
  * 每个会话各自启动一个 codex-acp 进程，会话关闭时进程一起结束。
  *
@@ -83,9 +111,10 @@ function collectStderr(child: ChildProcessWithoutNullStreams): () => string {
 export class AgentSession {
     private readonly child: ChildProcessWithoutNullStreams
     private readonly connection: ClientConnection
-    private readonly session: ActiveSession
-    /** agent 能用的文件夹，第一个是主文件夹。用来缩短步骤里的完整路径 */
-    private readonly folders: string[]
+    /** ACP 的会话 id，由 agent 生成。以后恢复会话时要用它 */
+    readonly id: string
+    /** agent 实际使用的文件夹，都是真实路径，第一个是主文件夹。保存会话时要存它：用户选的可能是符号链接，以后会指向别处 */
+    readonly folders: string[]
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
@@ -109,24 +138,24 @@ export class AgentSession {
      * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
      * 因为启动要 await 好几步，而 constructor 不能是 async 的。
      */
-    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, session: ActiveSession, folders: string[], onEvent: AgentEventListener, stderr: () => string) {
+    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, id: string, configOptions: SessionConfigOption[], folders: string[], onEvent: AgentEventListener, stderr: () => string) {
         this.child = child
         this.connection = connection
-        this.session = session
+        this.id = id
         this.folders = folders
         this.onEvent = onEvent
         this.stderr = stderr
-        this.configOptions = session.newSessionResponse.configOptions ?? []
+        this.configOptions = configOptions
     }
 
     /**
-     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话 → 设置权限模式和模型。
+     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建或恢复会话 → 设置权限模式和模型。
      * 任何一步失败都会关掉已经启动的进程，然后抛出错误，错误信息可以直接给用户看。
      *
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start({ folders, permissionMode, instructions, modelId, effortId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+    static async start({ folders, permissionMode, instructions, modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
         // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
         // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
         const realFolders = await Promise.all(
@@ -166,9 +195,12 @@ export class AgentSession {
         // 处理函数要在连接之前登记，可那时会话对象还没造出来，所以先留一个空位，造好后再填进去。
         // 会话建好之前 agent 不会发权限请求；万一发了，就回答取消。
         let instance: AgentSession | undefined
-        const app = client({ name: 'agent-home' }).onRequest(methods.client.session.requestPermission, ({ params }) =>
-            instance ? instance.askPermission(params) : CANCELLED,
-        )
+        const app = client({ name: 'agent-home' })
+            .onRequest(methods.client.session.requestPermission, ({ params }) => (instance ? instance.askPermission(params) : CANCELLED))
+            .onNotification(methods.client.session.update, ({ params }) => {
+                // agent 派出的子任务有自己的会话 id，用的是同一个连接，它们的内容不属于这个会话
+                if (params.sessionId === instance?.id) instance.handleUpdate(params.update)
+            })
 
         // 用 connect 而不是 M0 的 connectWith：connectWith 的回调一结束连接就关了，
         // 而会话要一直开着，等用户发下一条消息。connect 返回的连接会保持到 close() 为止。
@@ -190,9 +222,22 @@ export class AgentSession {
                 throw new Error('This agent does not support instructions')
             }
             const systemPrompt: SystemPrompt | undefined = instructions ? { mode: 'append', content: [{ type: 'text', text: instructions }] } : undefined
-            const session = await connection.agent.buildSession({ cwd, additionalDirectories, mcpServers: [], systemPrompt }).start()
-            instance = new AgentSession(child, connection, session, realFolders, onEvent, stderr)
-            // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。
+            const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers: [], systemPrompt }
+            let id = resumeId
+            let configOptions: SessionConfigOption[] | null | undefined
+            if (id === undefined) {
+                const response = await connection.agent.request(methods.agent.session.new, request)
+                id = response.sessionId
+                configOptions = response.configOptions
+            } else {
+                // 恢复后 agent 记得之前聊过的内容，但不会把聊天记录再发一遍，记录由我们自己保存
+                const response = await connection.agent.request(methods.agent.session.resume, { ...request, sessionId: id }).catch(async (error: unknown) => {
+                    throw (await isListed(connection, cwd, resumeId)) ? error : new SessionGoneError()
+                })
+                configOptions = response.configOptions
+            }
+            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, onEvent, stderr)
+            // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
                 throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
@@ -229,9 +274,9 @@ export class AgentSession {
         }
     }
 
-    /** ACP 的会话 id，由 agent 生成 */
-    get id(): string {
-        return this.session.sessionId
+    /** 是否有一轮正在进行，这时不能发消息 */
+    get busy(): boolean {
+        return this.running
     }
 
     /**
@@ -246,18 +291,10 @@ export class AgentSession {
         }
         this.running = true
         try {
-            // 不 await：prompt 要等整轮结束才兑现，而我们要边等边处理中途的消息。
-            // 它的结果（或错误）SDK 会放进队列，从下面的 nextUpdate() 里取出来，所以这里可以放心丢掉。
-            void this.session.prompt(text)
-            for (;;) {
-                const message = await this.session.nextUpdate()
-                if (message.kind === 'stop') {
-                    this.onEvent(toTurnEnd(message.stopReason))
-                    return
-                }
-                const event = toAgentEvent(message.update, this.folders)
-                if (event) this.onEvent(event)
-            }
+            // 整轮结束才会返回，中途的事件由 handleUpdate 交给 onEvent。
+            // SDK 按收到的顺序逐条处理消息，所以返回时，这一轮的事件都已经处理完了
+            const { stopReason } = await this.connection.agent.request(methods.agent.session.prompt, { sessionId: this.id, prompt: [{ type: 'text', text }] })
+            this.onEvent(toTurnEnd(stopReason))
         } catch (error) {
             // 走到这里有两种情况：close() 关掉了会话，或者 agent 出错（进程崩溃、请求失败等）
             if (this.closed) {
@@ -273,21 +310,29 @@ export class AgentSession {
         }
     }
 
+    /** agent 报告进展时，由 start() 里登记的处理函数调用 */
+    private handleUpdate(update: SessionUpdate): void {
+        const event = toAgentEvent(update, this.folders)
+        if (event && !this.closed) this.onEvent(event)
+    }
+
     /**
      * 回答一个权限请求。由界面上用户点选项后调用（经过主进程转过来）。
      * requestId 来自 permission_request 事件，optionId 是其中某个选项的 id。
      * 找不到这个请求时直接忽略：用户连点两下，或者这一轮刚好已经取消，都会出现这种情况。
+     * 返回这个回答有没有被接受。
      */
-    respondPermission(requestId: string, optionId: string): void {
+    respondPermission(requestId: string, optionId: string): boolean {
         const request = this.pendingPermissions.get(requestId)
-        if (!request) return
+        if (!request) return false
         if (!request.optionIds.includes(optionId)) {
             // agent 没给过这个选项，转给它结果不可预测；不回答，请求继续等着
             console.warn(`[agent-session] permission request ${requestId} has no option ${optionId}, ignored`)
-            return
+            return false
         }
         this.pendingPermissions.delete(requestId)
         request.resolve({ outcome: { outcome: 'selected', optionId } })
+        return true
     }
 
     /**
@@ -319,7 +364,7 @@ export class AgentSession {
      * 从下一轮开始生效：正在进行的这一轮仍按原来的模式走完，想马上拦住它只能 cancel()。
      */
     async setPermissionMode(mode: PermissionMode): Promise<void> {
-        await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.session.sessionId, modeId: CODEX_MODE_IDS[mode] })
+        await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.id, modeId: CODEX_MODE_IDS[mode] })
     }
 
     /** 当前的模型设置。agent 不支持选模型时是 undefined */
@@ -383,7 +428,7 @@ export class AgentSession {
         const option = this.configOptions.find((item) => item.category === category)
         if (!option) throw new Error(`The agent has no "${category}" setting`)
         const response = await this.connection.agent.request(methods.agent.session.setConfigOption, {
-            sessionId: this.session.sessionId,
+            sessionId: this.id,
             configId: option.id,
             value,
         })
@@ -400,7 +445,7 @@ export class AgentSession {
      */
     cancel(): void {
         if (!this.running) return
-        void this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.session.sessionId })
+        void this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.id })
         this.cancelPendingPermissions()
     }
 
@@ -412,7 +457,6 @@ export class AgentSession {
         if (this.closed) return
         this.closed = true
         this.cancelPendingPermissions()
-        this.session.dispose()
         this.connection.close()
         this.child.kill()
     }

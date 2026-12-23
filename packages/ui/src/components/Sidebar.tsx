@@ -1,8 +1,8 @@
 import type { Bot } from '@agent-home/core'
 import { useState, type ReactNode } from 'react'
-import { isDraft, isWaitingForUser, type SessionView } from '../chat/chatState'
+import { isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
-import { ChevronRightIcon, PlusIcon } from './icons'
+import { ChevronRightIcon, PlusIcon, TrashIcon } from './icons'
 
 /** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
@@ -20,10 +20,11 @@ type SidebarProps = {
     onNewBot: () => void
     onOpenBot: (botId: string) => void
     onOpenSession: (session: SessionView) => void
+    onDeleteSession: (session: SessionView) => void
 }
 
 /** 左侧栏：第一层是 bot，展开后是和它的会话 */
-export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBot, onOpenBot, onOpenSession }: SidebarProps) {
+export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBot, onOpenBot, onOpenSession, onDeleteSession }: SidebarProps) {
     return (
         <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
             {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
@@ -45,12 +46,13 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBo
                             <BotItem
                                 key={bot.id}
                                 bot={bot}
-                                // 新的在前；草稿还没说过话，不列出来
-                                sessions={sessions.filter((session) => session.botId === bot.id && !isDraft(session)).reverse()}
+                                // 最近聊过的在前；草稿还没说过话，不列出来
+                                sessions={sessions.filter((session) => session.botId === bot.id && !session.draft).sort((a, b) => b.updatedAt - a.updatedAt)}
                                 selected={bot.id === botId}
                                 sessionId={sessionId}
                                 onOpenBot={onOpenBot}
                                 onOpenSession={onOpenSession}
+                                onDeleteSession={onDeleteSession}
                             />
                         ))}
                     </nav>
@@ -65,10 +67,10 @@ type BotItemProps = {
     /** 和这个 bot 的会话，新的在前 */
     sessions: SessionView[]
     selected: boolean
-} & Pick<SidebarProps, 'sessionId' | 'onOpenBot' | 'onOpenSession'>
+} & Pick<SidebarProps, 'sessionId' | 'onOpenBot' | 'onOpenSession' | 'onDeleteSession'>
 
 /** 一个 bot 和它的会话。点名字进入 bot 的页面，点右边的箭头只展开或收起 */
-function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession }: BotItemProps) {
+function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession, onDeleteSession }: BotItemProps) {
     const [open, setOpen] = useState(true)
     const [showAll, setShowAll] = useState(false)
     const shown = sessions.filter((session, index) => showAll || index < RECENT_COUNT || session.running || session.id === sessionId)
@@ -106,18 +108,32 @@ function BotItem({ bot, sessions, selected, sessionId, onOpenBot, onOpenSession 
 
             {open &&
                 shown.map((session) => (
-                    <button
-                        key={session.id}
-                        type="button"
-                        aria-current={session.id === sessionId}
-                        onClick={() => onOpenSession(session)}
-                        className={`${SESSION_ROW} ${session.id === sessionId ? 'bg-selected font-medium text-ink' : 'text-ink-2 hover:bg-hover'}`}
-                    >
-                        <span title={session.title} className="min-w-0 flex-1 truncate">
-                            {session.title}
-                        </span>
-                        <SessionStatus session={session} />
-                    </button>
+                    <div key={session.id} className="group relative">
+                        <button
+                            type="button"
+                            aria-current={session.id === sessionId}
+                            onClick={() => onOpenSession(session)}
+                            className={`${SESSION_ROW} group-focus-within:pr-9 group-hover:pr-9 ${session.id === sessionId ? 'bg-selected font-medium text-ink' : 'text-ink-2 group-hover:bg-hover'}`}
+                        >
+                            <span title={session.title} className="min-w-0 flex-1 truncate">
+                                {session.title}
+                            </span>
+                            {/* 删除按钮出现时让出位置 */}
+                            <span className="shrink-0 group-focus-within:hidden group-hover:hidden">
+                                <SessionStatus session={session} />
+                            </span>
+                        </button>
+                        {/* 平时看不见也点不到，鼠标移上来或者用键盘切过来时出现。不能放在上面的按钮里面，按钮不能套按钮 */}
+                        <button
+                            type="button"
+                            title="Delete chat"
+                            aria-label={`Delete chat: ${session.title}`}
+                            onClick={() => onDeleteSession(session)}
+                            className="absolute top-[3px] right-1.5 flex size-6 items-center justify-center rounded-md text-ink-3 opacity-0 pointer-events-none group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-hover"
+                        >
+                            <TrashIcon className="size-3.5" />
+                        </button>
+                    </div>
                 ))}
             {open && (showAll ? sessions.length > RECENT_COUNT : shown.length < sessions.length) && (
                 <button type="button" onClick={() => setShowAll(!showAll)} className={`${SESSION_ROW} text-ink-3 hover:bg-hover`}>
