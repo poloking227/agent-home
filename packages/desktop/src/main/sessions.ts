@@ -39,9 +39,8 @@ const watchedOwners = new WeakSet<WebContents>()
  */
 export function registerSessionHandlers(): void {
     ipcMain.handle('agent-home:create-session', async (event, projectId: unknown): Promise<CreateSessionResult> => {
-        const project = typeof projectId === 'string' ? await projectStore.get(projectId) : undefined
-        if (!project) {
-            return { ok: false, error: 'This project no longer exists.' }
+        if (typeof projectId !== 'string') {
+            return { ok: false, error: 'Invalid project' }
         }
         const owner = event.sender
         // 先生成 id：启动过程中还用不到，但回调里推事件要带上它
@@ -53,13 +52,19 @@ export function registerSessionHandlers(): void {
             owner.send(SESSION_EVENT_CHANNEL, message)
         }
 
-        // 监听要在启动之前就装好，启动过程中窗口关闭或刷新也能处理
+        // 这几行要在第一个 await 之前：之后的任何时候窗口关闭、刷新或项目被删除，都能找到它并停下来
         closeSessionsWhenPageGone(owner)
         const starting = new AbortController()
-        startingSessions.set(starting, { owner, projectId: project.id })
+        startingSessions.set(starting, { owner, projectId })
         try {
+            const project = await projectStore.get(projectId)
+            if (!project) throw new Error('This project no longer exists.')
+            // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
+            const problem = (await projectStore.checkFolders(project.folders)).find((item) => item !== null)
+            if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
+            starting.signal.throwIfAborted()
             const session = await AgentSession.start(project.folders, send, starting.signal)
-            sessions.set(sessionId, { session, owner, projectId: project.id })
+            sessions.set(sessionId, { session, owner, projectId })
             return { ok: true, sessionId, permissionMode: DEFAULT_PERMISSION_MODE, modelSettings: session.modelSettings }
         } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) }

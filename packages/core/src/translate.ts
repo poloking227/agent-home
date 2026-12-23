@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import path from 'node:path'
 import type { AgentEvent, ToolCallKind } from './event'
 import { isInside } from './folders.ts'
@@ -69,26 +70,36 @@ export function toAgentEvent(update: SessionUpdate, folders: string[]): AgentEve
 function describeStep(step: ToolCall | ToolCallUpdate, title: string, folders: string[]): { kind?: ToolCallKind; title: string } {
     // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，靠这个区分
     if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title }
-    const files = [
-        ...(step.locations ?? []).map((location) => location.path),
-        // 改文件时，改了哪些在 diff 里，locations 可能是空的
-        ...(step.content ?? []).flatMap((item) => (item.type === 'diff' ? [item.path] : [])),
-    ]
-    const names = [...new Set(files.map((file) => shortenPath(file, folders)))].join(', ')
+    const names = stepFiles(step)
+        .map((file) => shortenPath(file, folders))
+        .join(', ')
     if (names && step.kind === 'read') return { kind: 'read', title: names }
     // 删除（delete）不能算成改文件，会误导用户，保留 agent 的原话
     if (names && step.kind === 'edit') return { kind: 'edit', title: names }
     return { title }
 }
 
+/** 一个步骤涉及的文件，完整路径，去掉重复的 */
+function stepFiles(step: ToolCall | ToolCallUpdate): string[] {
+    return [
+        ...new Set([
+            ...(step.locations ?? []).map((location) => location.path),
+            // 改文件时，改了哪些在 diff 里，locations 可能是空的
+            ...(step.content ?? []).flatMap((item) => (item.type === 'diff' ? [item.path] : [])),
+        ]),
+    ]
+}
+
 /**
  * 权限请求卡片上写的内容。改文件时 Codex 只说 "Editing files"，用户没法判断该不该同意，所以换成具体的文件；
  * 其他情况用 agent 的原话，运行命令时就是命令本身。
  */
-export function toPermissionTitle(step: ToolCallUpdate, folders: string[]): string {
-    const title = step.title ?? 'The agent wants to perform an action'
-    const described = describeStep(step, title, folders)
-    return described.kind === 'edit' ? `Edit ${described.title}` : title
+export function toPermissionTitle(step: ToolCallUpdate): string {
+    const files = stepFiles(step)
+    if (step.kind !== 'edit' || files.length === 0) return step.title ?? 'The agent wants to perform an action'
+    // 写完整路径，只把用户目录缩成 ~。步骤里的短路径可能分不清是哪个文件（两个同名的文件夹），批准之前必须看清楚
+    const home = homedir()
+    return `Edit ${files.map((file) => (isInside(file, home) ? path.join('~', path.relative(home, file)) : file)).join(', ')}`
 }
 
 /**

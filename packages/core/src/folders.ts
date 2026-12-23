@@ -12,14 +12,21 @@ export function isInside(child: string, parent: string): boolean {
 /**
  * 检查一个项目的几个文件夹，返回和传入顺序一一对应的说明，没问题的是 null。
  * 说明可以直接给用户看。重叠只记在后加的那个上，先加的不算有问题。
+ *
+ * @param dataDir App 自己存数据的地方（~/.agent-home），项目的文件夹不能和它重叠：
+ *   在它里面的话，删除项目时会把用户的文件一起删掉；包含它的话，agent 不经用户同意就能改项目的记忆等资产
  */
-export async function checkFolders(folders: string[]): Promise<(string | null)[]> {
+export async function checkFolders(folders: string[], dataDir: string): Promise<(string | null)[]> {
     // 先换成真实路径再比较：两个不同的路径可能通过符号链接指向同一个地方；
     // macOS 和 Windows 的路径不分大小写，realpath 也会换成实际的写法。找不到的是 null
     const real = await Promise.all(folders.map((folder) => realFolder(folder)))
+    // 第一次使用时 dataDir 还没建，换不成真实路径，就用原来的
+    const reserved = (await realFolder(dataDir)) ?? dataDir
     return folders.map((folder, index) => {
         const current = real[index]
         if (!current) return `${path.basename(folder)} could not be found. It may have been moved or renamed.`
+        if (current === reserved || isInside(current, reserved)) return `${path.basename(folder)} is where Agent Home keeps its own data. Choose another folder.`
+        if (isInside(reserved, current)) return `${path.basename(folder) || folder} contains the folder where Agent Home keeps its own data. Choose a folder inside it instead.`
         for (let i = 0; i < index; i++) {
             const other = real[i]
             const otherFolder = folders[i]

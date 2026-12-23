@@ -116,7 +116,8 @@ export class AgentSession {
         const realFolders = await Promise.all(
             folders.map(async (folder) => {
                 const real = await realpath(folder).catch(() => undefined)
-                if (real === undefined || !(await stat(real)).isDirectory()) throw new Error(`Folder does not exist: ${folder}`)
+                const info = real === undefined ? undefined : await stat(real).catch(() => undefined)
+                if (real === undefined || !info?.isDirectory()) throw new Error(`Folder does not exist: ${folder}`)
                 return real
             }),
         )
@@ -278,7 +279,7 @@ export class AgentSession {
         return new Promise((resolve) => {
             // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
             this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
-            this.onEvent({ type: 'permission_request', requestId, title: toPermissionTitle(params.toolCall, this.folders), options })
+            this.onEvent({ type: 'permission_request', requestId, title: toPermissionTitle(params.toolCall), options })
         })
     }
 

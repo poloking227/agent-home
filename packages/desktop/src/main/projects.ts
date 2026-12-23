@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ipcMain } from 'electron'
 import type { Project, ProjectDraft, SaveProjectResult } from '@agent-home/core'
-import { checkFolders, ProjectStore } from '@agent-home/core/node'
+import { ProjectStore } from '@agent-home/core/node'
 
 /**
  * 主进程里的项目管理：把 core 的 ProjectStore 接到 IPC 上。
@@ -15,18 +15,18 @@ import { checkFolders, ProjectStore } from '@agent-home/core/node'
  */
 const DATA_DIR = process.env.AGENT_HOME_DIR ? resolve(process.env.AGENT_HOME_DIR) : join(homedir(), '.agent-home')
 
-export const projectStore = new ProjectStore(join(DATA_DIR, 'projects'))
+export const projectStore = new ProjectStore(DATA_DIR)
 
 /**
  * 登记项目相关的 IPC 频道，要在创建窗口之前调用。
- * @param closeProjectSessions 删除项目前先关掉它的会话，由 sessions.ts 提供。从参数传进来，两个文件就不用互相引用
+ * @param closeProjectSessions 删除项目后关掉它的会话，由 sessions.ts 提供。从参数传进来，两个文件就不用互相引用
  */
 export function registerProjectHandlers(closeProjectSessions: (projectId: string) => void): void {
     ipcMain.handle('agent-home:list-projects', (): Promise<Project[]> => projectStore.list())
 
     ipcMain.handle('agent-home:check-folders', (_event, folders: unknown): Promise<(string | null)[]> => {
         if (!isStringArray(folders)) throw new Error('Invalid folders')
-        return checkFolders(folders)
+        return projectStore.checkFolders(folders)
     })
 
     ipcMain.handle('agent-home:save-project', async (_event, draft: unknown): Promise<SaveProjectResult> => {
@@ -42,13 +42,15 @@ export function registerProjectHandlers(closeProjectSessions: (projectId: string
 
     ipcMain.handle('agent-home:delete-project', async (_event, projectId: unknown): Promise<void> => {
         if (typeof projectId !== 'string') return
-        closeProjectSessions(projectId)
+        // 先删再关会话：删除失败时会话还能继续用。删除期间刚开始启动的会话已经登记过，也会被关掉
         await projectStore.delete(projectId)
+        closeProjectSessions(projectId)
     })
 }
 
 function isStringArray(value: unknown): value is string[] {
-    return Array.isArray(value) && value.every((item) => typeof item === 'string')
+    // Array.from 把数组里的空位变成 undefined，every 会跳过空位，直接用查不出来
+    return Array.isArray(value) && Array.from(value).every((item) => typeof item === 'string')
 }
 
 /** 参数来自网页，类型不可信，要检查 */
