@@ -25,14 +25,14 @@ export async function pickFolder(): Promise<string | null> {
 }
 
 /**
- * 在项目里启动一个 agent 会话，要等几秒。
+ * 和项目里的一个 bot 开始会话，要等几秒。
  * 在浏览器里预览时没有主进程，直接返回失败，界面会像真的启动失败那样显示这句话。
  */
-export async function createSession(projectId: string): Promise<CreateSessionResult> {
+export async function createSession(projectId: string, botId: string): Promise<CreateSessionResult> {
     if (!window.agentHome) {
         return { ok: false, error: 'The browser preview cannot connect to an agent. Run pnpm dev and use the desktop window.' }
     }
-    return window.agentHome.createSession(projectId)
+    return window.agentHome.createSession(projectId, botId)
 }
 
 /** 保存项目。在浏览器里预览时不真的保存，直接当作成功，方便调界面 */

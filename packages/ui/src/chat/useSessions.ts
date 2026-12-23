@@ -49,9 +49,9 @@ export function useSessions() {
     }
 
     /** 启动 agent，把结果记到会话上。会话在等待期间可能已经被丢弃 */
-    async function launch(id: string, projectId: string) {
+    async function launch({ id, projectId, botId }: SessionView) {
         // 正常的失败会返回 ok: false；catch 防的是调用本身出错，不处理的话会一直停在"启动中"
-        const result = await createSession(projectId).catch((error: unknown): CreateSessionResult => {
+        const result = await createSession(projectId, botId).catch((error: unknown): CreateSessionResult => {
             console.error('[sessions] createSession failed:', error)
             return { ok: false, error: 'The session could not be started.' }
         })
@@ -82,7 +82,7 @@ export function useSessions() {
         if (latest.current.some((session) => isDraft(session) && session.projectId === project.id && session.botId === botId)) return
         const session = startingSession(project, botId)
         update((prev) => [...prev, session])
-        void launch(session.id, project.id)
+        void launch(session)
     }
 
     /** 从界面上去掉符合条件的会话，并结束它们的 agent */
@@ -113,9 +113,10 @@ export function useSessions() {
     /** @param project 现在的项目：启动失败可能就是文件夹的问题，用户改好以后要用新的 */
     function retry(id: string, project: Project) {
         // 连点两下只算一次，否则会启动两个 agent，其中一个没人管
-        if (find(id)?.status !== 'failed') return
+        const session = find(id)
+        if (session?.status !== 'failed') return
         update((prev) => retryStarting(prev, id, project.folders))
-        void launch(id, project.id)
+        void launch(session)
     }
 
     function answerPermission(session: SessionView, requestId: string, option: PermissionOption) {

@@ -21,8 +21,13 @@ const api: AgentHomeApi = {
     saveProject: (draft) => ipcRenderer.invoke('agent-home:save-project', draft),
     deleteProject: (projectId) => ipcRenderer.invoke('agent-home:delete-project', projectId),
 
+    /** bot 相关的方法，主进程那边在 main/bots.ts 里登记 */
+    listBots: (projectId) => ipcRenderer.invoke('agent-home:list-bots', projectId),
+    saveBot: (projectId, draft) => ipcRenderer.invoke('agent-home:save-bot', projectId, draft),
+    deleteBot: (projectId, botId) => ipcRenderer.invoke('agent-home:delete-bot', projectId, botId),
+
     /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
-    createSession: (projectId) => ipcRenderer.invoke('agent-home:create-session', projectId),
+    createSession: (projectId, botId) => ipcRenderer.invoke('agent-home:create-session', projectId, botId),
     sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),

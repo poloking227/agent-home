@@ -13,15 +13,28 @@ import {
     type RequestPermissionRequest,
     type RequestPermissionResponse,
     type SessionConfigOption,
+    type SystemPrompt,
 } from '@agentclientprotocol/sdk'
 import { CODEX_MODE_IDS, codexAcpEntry, findCodex } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelSettings } from './model.ts'
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from './permission.ts'
+import type { PermissionMode } from './permission.ts'
 import { toAgentEvent, toModelSettings, toPermissionTitle, toTurnEnd } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
 export type AgentEventListener = (event: AgentEvent) => void
+
+/** 启动会话时的设定，来自项目和 bot */
+export type SessionOptions = {
+    /** agent 能读写的文件夹，至少一个，完整路径。第一个是主文件夹，命令默认在这里运行 */
+    folders: string[]
+    permissionMode: PermissionMode
+    /** 追加给 agent 的说明，比如 bot 的职责。它原有的说明仍然有效 */
+    instructions?: string
+    /** 没有就用 agent 自己的默认模型 */
+    modelId?: string
+    effortId?: string
+}
 
 /** codex-acp 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
 const STDERR_LIMIT = 8_000
@@ -60,7 +73,7 @@ function collectStderr(child: ChildProcessWithoutNullStreams): () => string {
  * 每个会话各自启动一个 codex-acp 进程，会话关闭时进程一起结束。
  *
  * 用法：
- *   const session = await AgentSession.start(cwd, onEvent)
+ *   const session = await AgentSession.start({ folders, permissionMode: 'ask' }, onEvent)
  *   await session.prompt('...')   // 这一轮的事件陆续交给 onEvent，最后一个一定是 turn_end
  *   session.respondPermission(requestId, optionId)   // 收到 permission_request 事件后，用户选好时调用
  *   session.close()
@@ -78,6 +91,8 @@ export class AgentSession {
     private readonly stderr: () => string
     /** agent 提供的会话设置（模型、推理强度等）和它们当前的值，每次切换后换成 agent 返回的最新一份 */
     private configOptions: SessionConfigOption[]
+    /** 启动时有什么没能照设定来，可以直接给用户看；一切正常时没有 */
+    notice?: string
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
     private running = false
     /** close() 之后为 true，用来区分"被关掉"和"出错" */
@@ -103,14 +118,13 @@ export class AgentSession {
     }
 
     /**
-     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话 → 设置权限模式。
+     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建会话 → 设置权限模式和模型。
      * 任何一步失败都会关掉已经启动的进程，然后抛出错误，错误信息可以直接给用户看。
      *
-     * @param folders agent 能读写的文件夹，至少一个，完整路径。第一个是主文件夹，命令默认在这里运行
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start(folders: string[], onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+    static async start({ folders, permissionMode, instructions, modelId, effortId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
         // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
         // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
         const realFolders = await Promise.all(
@@ -169,13 +183,19 @@ export class AgentSession {
             if (additionalDirectories.length > 0 && !agentCapabilities?.sessionCapabilities?.additionalDirectories) {
                 throw new Error('This agent can only work in one folder')
             }
-            const session = await connection.agent.buildSession({ cwd, additionalDirectories, mcpServers: [] }).start()
+            // 同样宁可报错：忽略职责的话，bot 会做它不该做的事，用户却看不出来
+            if (instructions && !agentCapabilities?.sessionCapabilities?.systemPrompt) {
+                throw new Error('This agent does not support instructions')
+            }
+            const systemPrompt: SystemPrompt | undefined = instructions ? { mode: 'append', content: [{ type: 'text', text: instructions }] } : undefined
+            const session = await connection.agent.buildSession({ cwd, additionalDirectories, mcpServers: [], systemPrompt }).start()
             instance = new AgentSession(child, connection, session, realFolders, onEvent, stderr)
-            // codex-acp 默认由 Codex 自己审批，这里换成我们的默认值。
+            // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
-            await instance.setPermissionMode(DEFAULT_PERMISSION_MODE).catch((error: unknown) => {
+            await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
                 throw new Error('Could not set the permission mode, so the session was not started. The codex-acp version may be incompatible.', { cause: error })
             })
+            if (modelId !== undefined) await instance.useModel(modelId, effortId)
             return instance
         }
 
@@ -316,6 +336,19 @@ export class AgentSession {
     /** 切换推理强度，规则和 setModel 相同。effortId 要是当前模型支持的 */
     setEffort(effortId: string): Promise<ModelSettings> {
         return this.setConfigOption('thought_level', effortId)
+    }
+
+    /** 启动时换成设定的模型和强度。模型会下线，设定可能已经用不了：这时用 agent 的默认，并在 notice 里说明，不算启动失败 */
+    private async useModel(modelId: string, effortId?: string): Promise<void> {
+        const available = this.modelSettings?.models.some((model) => model.id === modelId)
+        if (!available) {
+            this.notice = `${modelId} is no longer available. This session uses the default model.`
+            return
+        }
+        const settings = await this.setModel(modelId)
+        if (effortId === undefined || effortId === settings.effortId) return
+        if (settings.efforts.some((effort) => effort.id === effortId)) await this.setEffort(effortId)
+        else this.notice = `${modelId} does not support ${effortId} reasoning effort. This session uses ${settings.effortId ?? 'its default'}.`
     }
 
     /** category 是 ACP 规定的分类。各家 agent 给设置起的 id 可能不同，所以按分类找，不写死 id */

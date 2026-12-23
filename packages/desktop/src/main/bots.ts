@@ -1,0 +1,39 @@
+import { ipcMain } from 'electron'
+import type { Bot, SaveBotResult } from '@agent-home/core'
+import { BotStore, isBotDraft } from '@agent-home/core/node'
+import { projectStore } from './projects'
+
+/**
+ * 主进程里的 Bot 管理：把 core 的 BotStore 接到 IPC 上。
+ */
+export const botStore = new BotStore(projectStore)
+
+/**
+ * 登记 Bot 相关的 IPC 频道，要在创建窗口之前调用。
+ * @param closeBotSessions 删除 Bot 后关掉它的会话，由 sessions.ts 提供
+ */
+export function registerBotHandlers(closeBotSessions: (projectId: string, botId: string) => void): void {
+    ipcMain.handle('agent-home:list-bots', async (_event, projectId: unknown): Promise<Bot[]> => {
+        if (typeof projectId !== 'string') throw new Error('Invalid project')
+        return botStore.list(projectId)
+    })
+
+    ipcMain.handle('agent-home:save-bot', async (_event, projectId: unknown, draft: unknown): Promise<SaveBotResult> => {
+        if (typeof projectId !== 'string' || !isBotDraft(draft)) return { ok: false, error: 'Invalid bot' }
+        try {
+            return await botStore.save(projectId, draft)
+        } catch (error) {
+            console.error('[bots] saving failed:', error)
+            return { ok: false, error: 'The bot could not be saved.' }
+        }
+    })
+
+    ipcMain.handle('agent-home:delete-bot', async (_event, projectId: unknown, botId: unknown): Promise<void> => {
+        if (typeof projectId !== 'string' || typeof botId !== 'string') return
+        // General 删不掉，也就不能关它的会话
+        if ((await botStore.get(projectId, botId))?.builtIn) return
+        // 先删再关会话，原因和删除项目时一样
+        await botStore.delete(projectId, botId)
+        closeBotSessions(projectId, botId)
+    })
+}
