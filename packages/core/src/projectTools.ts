@@ -45,14 +45,14 @@ export class ProjectTools {
             },
             {
                 name: 'edit_memory',
-                description: 'Replace one line of the project memory. Only lines written by a bot can be changed: they have a name in brackets after the time.',
+                description: 'Replace one line of the project memory. Only lines written by a bot can be changed: they are marked with [bot: a name] after the time.',
                 parameters: { old_text: 'The line to replace, copied from the project memory.', text: 'What the line should say instead. Do not include a time or a name.' },
                 describe: () => 'Change the project memory',
                 run: ({ old_text = '', text = '' }) => this.changeMemory((name) => options.memory.edit(options.projectId, old_text, text, name)),
             },
             {
                 name: 'delete_memory',
-                description: 'Delete one line of the project memory. Only lines written by a bot can be deleted: they have a name in brackets after the time.',
+                description: 'Delete one line of the project memory. Only lines written by a bot can be deleted: they are marked with [bot: a name] after the time.',
                 parameters: { text: 'The line to delete, copied from the project memory.' },
                 describe: () => 'Delete from the project memory',
                 run: ({ text = '' }) => this.changeMemory(() => options.memory.remove(options.projectId, text)),

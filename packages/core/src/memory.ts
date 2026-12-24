@@ -49,16 +49,15 @@ export function isMemoryChange(data: unknown): data is MemoryChange {
 /** 全部加起来超过这么多个字符时提醒 bot。界面上也提醒用户，那里的数字在 ui 的 memoryEdit.ts，两边要一样 */
 export const MEMORY_LIMIT = 4_000
 
-/** 时间后面的方括号里是谁写的 */
-const AUTHOR = /^\[([^[\]]+)\]\s+(.+)$/
+/** bot 写的，时间后面有 [bot: 名字]。不能只写名字：用户以前写的 "[API] …" 会被当成一个叫 API 的 bot 写的 */
+const AUTHOR = /^\[bot: ([^[\]]+)\]\s+(.+)$/
 
-/** 平时用户写的不标。只有正文自己以方括号开头时才标上这个，否则读出来会当成 bot 写的 */
-const USER = 'User'
+/** 用户写的不标。只有正文自己长得像上面那样时，前面才多写一个 [user]，免得认错；读的时候去掉它 */
+const ESCAPED = /^\[user\] ((?:\[user\] )*\[bot: [^[\]]+\]\s.+)$/
 
 /** 把 bot 的名字变成能写进方括号里的，读出来还是它 */
 export function toAuthor(name: string): string {
-    const author = name.replace(/[[\]\s\p{Cc}]+/gu, ' ').trim() || 'Bot'
-    return author === USER ? `${USER} (bot)` : author
+    return name.replace(/[[\]\s\p{Cc}]+/gu, ' ').trim() || 'Bot'
 }
 
 /** 一条记忆只有一行，换行变成空格，去掉首尾的空白 */
@@ -68,7 +67,7 @@ export function toOneLine(text: string): string {
 
 /**
  * 把记忆写成文字，一行一条，比如 "- 2026-12-24 15:30 Amounts are stored in cents."，
- * bot 写的在时间后面多一个名字："- 2026-12-24 15:30 [Reviewer] Use pnpm."。
+ * bot 写的在时间后面多一个名字："- 2026-12-24 15:30 [bot: Reviewer] Use pnpm."。
  * 文件里和发给 agent 的都是这个格式。时间用本地的，用户直接看文件时也看得懂。
  */
 export function formatMemory(items: Memory[]): string {
@@ -78,8 +77,8 @@ export function formatMemory(items: Memory[]): string {
         .map(({ text, updatedAt, by }) => {
             // 没有时间的是手动写进文件的，方括号不会当成作者，也就不用标
             if (updatedAt === undefined) return `- ${text}`
-            const author = by ?? (AUTHOR.test(text) ? USER : undefined)
-            return `- ${formatTime(updatedAt)} ${author === undefined ? '' : `[${author}] `}${text}`
+            const mark = by !== undefined ? `[bot: ${by}] ` : AUTHOR.test(text) || ESCAPED.test(text) ? '[user] ' : ''
+            return `- ${formatTime(updatedAt)} ${mark}${text}`
         })
         .join('\n')
 }
@@ -95,8 +94,8 @@ export function parseMemory(text: string): Memory[] {
             const updatedAt = time === undefined ? undefined : parseTime(time)
             if (rest === undefined || updatedAt === undefined) return { text: line }
             const [, by, text] = AUTHOR.exec(rest) ?? []
-            if (by === undefined || text === undefined) return { text: rest, updatedAt }
-            return by === USER ? { text, updatedAt } : { text, updatedAt, by: toAuthor(by) }
+            if (by === undefined || text === undefined) return { text: ESCAPED.exec(rest)?.[1] ?? rest, updatedAt }
+            return { text, updatedAt, by: toAuthor(by) }
         })
 }
 

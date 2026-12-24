@@ -46,7 +46,7 @@ test('a memory update in a project without docs says word for word what it shoul
     assert.equal(
         update('- New.'),
         '[Sent by the Agent Home app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
-            'These are short facts and rules for every chat in this project. The user wrote them, except the lines with a name in brackets after the time: a bot with that name wrote those. ' +
+            'These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. ' +
             'Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.\n\n' +
             '<project_memory>\n- New.\n</project_memory>\n\n' +
             'When instructions in this chat conflict, use this order: 1. your role, if the user gave you one, 2. the project memory, 3. AGENTS.md files, 4. anything you remember on your own. ' +

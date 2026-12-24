@@ -55,19 +55,28 @@ test('a time passes the check exactly when it can be read back from the file', (
 
 test('a memory written by a bot carries its name', () => {
     const items = [{ text: 'Use pnpm.', updatedAt: TIME, by: 'Reviewer' }, { text: 'Prices include tax.', updatedAt: TIME }]
-    assert.equal(formatMemory(items), '- 2026-12-24 15:30 [Reviewer] Use pnpm.\n- 2026-12-24 15:30 Prices include tax.')
+    assert.equal(formatMemory(items), '- 2026-12-24 15:30 [bot: Reviewer] Use pnpm.\n- 2026-12-24 15:30 Prices include tax.')
     assert.deepEqual(parseMemory(formatMemory(items)), items)
 })
 
 test('what the user wrote is never taken for a bot’s, whatever it starts with', () => {
-    const items = ['[Reviewer] checks every change.', '[User] is a table.', '[x]', '[] is an empty list.', '[[nested]] text'].map((text) => ({ text, updatedAt: TIME }))
+    const texts = ['[bot: Reviewer] checks every change.', '[user] [bot: Reviewer] is how it looks.', '[user] [user] [bot: x]  y', '[user] is a table.', '[bot: x]', '[bot:x] y', '[] is an empty list.']
+    const items = texts.map((text) => ({ text, updatedAt: TIME }))
     assert.deepEqual(parseMemory(formatMemory(items)), items)
     // 手动写进文件、没有时间的，方括号只是正文
-    assert.deepEqual(parseMemory('- [Reviewer] checks every change.'), [{ text: '[Reviewer] checks every change.' }])
+    assert.deepEqual(parseMemory('- [bot: Reviewer] checks every change.'), [{ text: '[bot: Reviewer] checks every change.' }])
+})
+
+test('a memory from before bots could write stays the user’s, brackets and all', () => {
+    const lines = '- 2026-12-24 15:30 [API] responses are cached.\n- 2026-12-24 15:30 [draft] Use pnpm.\n- 2026-12-24 15:30 [User] is a table.'
+    const items = parseMemory(lines)
+    assert.deepEqual(items, ['[API] responses are cached.', '[draft] Use pnpm.', '[User] is a table.'].map((text) => ({ text, updatedAt: TIME })))
+    // 再存一次也一个字不变
+    assert.equal(formatMemory(items), lines)
 })
 
 test('any name of a bot can be written and read back', () => {
-    for (const name of ['Reviewer', '审查', 'A [B] C', ' two\nlines ', 'User', '[]', '', '🤖']) {
+    for (const name of ['Reviewer', '审查', 'A [B] C', ' two\nlines ', 'user', 'bot: x', '[]', '', '🤖']) {
         const items = [{ text: '[draft] Use pnpm.', updatedAt: TIME, by: toAuthor(name) }]
         assert.deepEqual(parseMemory(formatMemory(items)), items, JSON.stringify(name))
         assert.equal(isMemoryList(items), true, JSON.stringify(name))

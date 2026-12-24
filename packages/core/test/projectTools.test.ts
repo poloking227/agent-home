@@ -67,7 +67,7 @@ test('the agent sees five tools that ask for text only and need no approval', as
 test('a memory the agent adds is saved, shown and known to it', async (t) => {
     const { call, memory, projectId, events, written } = await openTools(t)
     await memory.save(projectId, [{ text: 'Use pnpm.' }], [])
-    assert.match(await call('add_memory', { text: 'Prices include tax.' }), /^Saved\.[^]*\[Frontend\] Prices include tax\.$/)
+    assert.match(await call('add_memory', { text: 'Prices include tax.' }), /^Saved\.[^]*\[bot: Frontend\] Prices include tax\.$/)
     const items = await memory.read(projectId)
     assert.deepEqual(events.map((event) => event.type === 'memory_saved' && event.change), [{ after: items[1], at: 1 }])
     assert.deepEqual(written, [{ what: 'memory', before: '- Use pnpm.', after: formatMemory(items) }])

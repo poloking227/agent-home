@@ -18,7 +18,7 @@ export type KnownNotes = { memory: string | null; docs: string | null; saving: s
 
 /** 怎么看待这些记忆。启动时和更新时都要说：启动时还没有记忆的会话，更新时是第一次听说 */
 const MEMORY_RULES =
-    'These are short facts and rules for every chat in this project. The user wrote them, except the lines with a name in brackets after the time: a bot with that name wrote those. ' +
+    'These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. ' +
     'Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.'
 
 /** 怎么用这些文档。和 MEMORY_RULES 一样，启动时和更新时都要说。措辞同样要用真实的 agent 试过才能改 */

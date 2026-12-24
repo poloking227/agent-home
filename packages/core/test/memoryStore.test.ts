@@ -98,7 +98,7 @@ test('a bot adds a memory at the end, with its name', async (t) => {
     const added = await store.add(projectId, ' Prices\ninclude tax. ', 'Frontend')
     const item = { text: 'Prices include tax.', updatedAt: TIME, by: 'Frontend' }
     assert.deepEqual(added, { ok: true, change: { after: item, at: 1 }, before: [CENTS], items: [CENTS, item] })
-    assert.equal(await readFile(file, 'utf8'), '- 2026-12-24 15:30 Amounts are stored in cents.\n- 2026-12-24 15:30 [Frontend] Prices include tax.\n')
+    assert.equal(await readFile(file, 'utf8'), '- 2026-12-24 15:30 Amounts are stored in cents.\n- 2026-12-24 15:30 [bot: Frontend] Prices include tax.\n')
 })
 
 test('a bot cannot add nothing, something too long, or the same thing twice', async (t) => {
