@@ -12,7 +12,7 @@ const TAKEN: SaveDocResult = { ok: false, error: 'Another doc already has this t
 const CHANGED: SaveDocResult = {
     ok: false,
     changed: true,
-    error: 'This doc was changed outside Agent Home after you opened it. Saving now replaces that version, but you can still restore it from the history.',
+    error: 'This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.',
 }
 const DELETED: SaveDocResult = { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
 

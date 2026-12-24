@@ -88,6 +88,7 @@ async function prepareCopies(t: TestContext): Promise<() => Promise<Prepared>> {
     }
 }
 
+const BOT = { bot: 'Frontend', note: 'Kept it right' }
 const PLAN = { title: 'Plan', text: DOCS_BEFORE.Plan }
 /** 每一种操作，和做成以后有哪些文档 */
 const ACTIONS: Record<string, { run: (prepared: Prepared) => Promise<unknown>; docs: Record<string, string> }> = {
@@ -98,6 +99,8 @@ const ACTIONS: Record<string, { run: (prepared: Prepared) => Promise<unknown>; d
     'creating a doc': { run: ({ store, projectId }) => store.save(projectId, { title: 'New', text: 'mine' }), docs: { ...DOCS_BEFORE, New: 'mine' } },
     'creating a doc that was deleted outside': { run: ({ store, projectId }) => store.save(projectId, { title: 'Gone', text: 'mine' }), docs: { ...DOCS_BEFORE, Gone: 'mine' } },
     'deleting a doc': { run: ({ store, projectId }) => store.delete(projectId, 'Plan'), docs: {} },
+    'a bot creates a doc': { run: ({ store, projectId }) => store.create(projectId, { title: 'New', text: 'mine' }, BOT), docs: { ...DOCS_BEFORE, New: 'mine' } },
+    'a bot changes a doc': { run: ({ store, projectId }) => store.edit(projectId, 'Plan', DOCS_BEFORE.Plan, 'mine', BOT), docs: { Plan: 'mine' } },
     'reading a doc': { run: ({ store, projectId }) => store.read(projectId, 'Plan'), docs: DOCS_BEFORE },
     'reading a history': { run: ({ store, projectId }) => store.readHistory(projectId, 'Plan'), docs: DOCS_BEFORE },
     'restoring an earlier version': { run: ({ store, projectId, plan }) => store.restore(projectId, plan, 1), docs: { Plan: 'plan' } },
@@ -224,4 +227,27 @@ test('a doc that was only partly deleted forever can be deleted again', async (t
         for (const text of TEXTS_BEFORE) assert.equal(texts.has(text), !text.startsWith('old'), text)
         return calls
     })
+})
+
+test('nothing but its own draft is lost whatever step fails while a bot changes a doc again in the same turn', async (t) => {
+    const prepare = await prepareCopies(t)
+    muteConsole(t, 'warn')
+    for (const crash of [false, true]) {
+        await failEachStep(async (failing) => {
+            const prepared = await prepare()
+            const { store, projectId, folder } = prepared
+            const first = await store.edit(projectId, 'Plan', DOCS_BEFORE.Plan, 'draft', BOT)
+            assert.ok(first.ok && first.historyId && first.version)
+            const repair = breakDisk(t, WRITES, failing, crash)
+            const done = await succeeds(store.edit(projectId, 'Plan', 'draft', 'mine', { ...BOT, merge: { historyId: first.historyId, number: first.version.number } }))
+            const calls = repair()
+            const when = `when step ${failing} fails`
+            const now = (await readDocs(folder)).Plan
+            if (!crash) assert.equal(now, done ? 'mine' : 'draft', when)
+            // 顺便检查最新的一版就是文档现在的样子
+            const texts = await findTexts(prepared)
+            for (const text of [...TEXTS_BEFORE, now ?? '']) assert.ok(texts.has(text), `“${text}” is lost ${when}`)
+            return calls
+        })
+    }
 })

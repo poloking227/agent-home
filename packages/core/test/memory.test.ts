@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatMemory, isMemoryList, parseMemory } from '../src/memory.ts'
+import { formatMemory, isMemoryChange, isMemoryList, parseMemory, toAuthor } from '../src/memory.ts'
 
 /** 本地时间 2026-12-24 15:30，和运行测试的电脑在哪个时区无关 */
 const TIME = new Date(2026, 11, 24, 15, 30).getTime()
@@ -51,4 +51,36 @@ test('a time passes the check exactly when it can be read back from the file', (
     }
     // 后两个是一万年以后和公元前
     for (const updatedAt of [NaN, Infinity, Date.UTC(10_000, 1), -1e14]) assert.equal(isMemoryList([{ text: 'a', updatedAt }]), false, String(updatedAt))
+})
+
+test('a memory written by a bot carries its name', () => {
+    const items = [{ text: 'Use pnpm.', updatedAt: TIME, by: 'Reviewer' }, { text: 'Prices include tax.', updatedAt: TIME }]
+    assert.equal(formatMemory(items), '- 2026-12-24 15:30 [Reviewer] Use pnpm.\n- 2026-12-24 15:30 Prices include tax.')
+    assert.deepEqual(parseMemory(formatMemory(items)), items)
+})
+
+test('what the user wrote is never taken for a bot’s, whatever it starts with', () => {
+    const items = ['[Reviewer] checks every change.', '[User] is a table.', '[x]', '[] is an empty list.', '[[nested]] text'].map((text) => ({ text, updatedAt: TIME }))
+    assert.deepEqual(parseMemory(formatMemory(items)), items)
+    // 手动写进文件、没有时间的，方括号只是正文
+    assert.deepEqual(parseMemory('- [Reviewer] checks every change.'), [{ text: '[Reviewer] checks every change.' }])
+})
+
+test('any name of a bot can be written and read back', () => {
+    for (const name of ['Reviewer', '审查', 'A [B] C', ' two\nlines ', 'User', '[]', '', '🤖']) {
+        const items = [{ text: '[draft] Use pnpm.', updatedAt: TIME, by: toAuthor(name) }]
+        assert.deepEqual(parseMemory(formatMemory(items)), items, JSON.stringify(name))
+        assert.equal(isMemoryList(items), true, JSON.stringify(name))
+        assert.equal(toAuthor(toAuthor(name)), toAuthor(name))
+    }
+    assert.equal(isMemoryList([{ text: 'a', updatedAt: TIME, by: 'A]B' }]), false)
+    assert.equal(isMemoryList([{ text: 'a', updatedAt: TIME, by: 1 }]), false)
+})
+
+test('only a change of one memory passes the check', () => {
+    const memory = { text: 'a', updatedAt: TIME }
+    for (const good of [{ after: memory, at: 0 }, { before: memory, at: 3 }, { before: memory, after: memory, at: 1 }]) assert.equal(isMemoryChange(good), true, JSON.stringify(good))
+    for (const bad of [null, {}, { at: 0 }, { after: memory }, { after: memory, at: -1 }, { after: memory, at: 0.5 }, { after: 'a', at: 0 }, { before: { text: 1 }, after: memory, at: 0 }]) {
+        assert.equal(isMemoryChange(bad), false, JSON.stringify(bad))
+    }
 })

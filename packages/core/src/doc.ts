@@ -24,14 +24,28 @@ export type SaveDocResult =
      */
     | { ok: false; error: string; changed?: true }
 
+/** bot 新建或修改一篇文档的结果 */
+export type BotDocResult =
+    /** version 是它在历史里的那一版。已经写好了，但是没记进历史时没有，下次读到时才补记 */
+    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion }
+    /** error 是告诉 agent 的话 */
+    | { ok: false; error: string }
+
+/** 历史的 id 对应的那一篇现在叫什么，是不是已经删掉了 */
+export type FoundDoc = { title: string; deleted: boolean }
+
 /** 一篇文档的一个版本，也就是历史里的一次修改 */
 export type DocVersion = {
     /** 第几版，从 1 开始，一个接一个 */
     number: number
     /** 什么时候改的，毫秒。在 App 外面改的是文件的修改时间，可能比前一版还早，比如从备份换回了旧文件，所以先后只看 number */
     savedAt: number
-    /** user 是在 App 里保存的；outside 是在 App 外面改的，App 后来读到时才补记 */
-    by: 'user' | 'outside'
+    /** user 是用户在 App 里保存的；bot 是 bot 改的，一轮对话里改几次只算一版；outside 是在 App 外面改的，App 后来读到时才补记 */
+    by: 'user' | 'bot' | 'outside'
+    /** 哪个 bot 改的，是它改的时候的名字。by 是 bot 时才有 */
+    bot?: string
+    /** bot 自己写的一句说明，代替 summary 显示 */
+    note?: string
     /** 那时的标题。和前一版不一样就是改了名 */
     title: string
     /** 和前一版比，加减了几行，第一版和空白比。两版里有一版不是 UTF-8 的文字时没有，比不了 */

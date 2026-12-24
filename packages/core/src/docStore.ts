@@ -2,12 +2,26 @@ import { randomUUID } from 'node:crypto'
 import type { Dirent } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, SaveDocResult } from './doc.ts'
+import type { BotDocResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, SaveDocResult } from './doc.ts'
 import { diffTexts } from './docDiff.ts'
 import { CONTROL_CHARACTERS, isSameContent, nameOf, toText } from './docFile.ts'
 import { addVersion, getHistory, listHistories, readVersion, removeHistory, titleOf, writeHistory, type NewVersion, type StoredHistory } from './docHistory.ts'
 import type { ProjectStore } from './projectStore.ts'
 import { isNotFound } from './storage.ts'
+
+/** 哪个 bot 在写，以及它自己写的一句说明 */
+export type BotAuthor = {
+    bot: string
+    note: string
+    /** 这一轮里它已经改过这一篇的话，是历史里的哪一版。之后没有别人改过，就并进这一版，不另外算 */
+    merge?: { historyId: string; number: number }
+}
+
+/** 谁在写，记进历史里 */
+type Author = Pick<NewVersion, 'by' | 'bot' | 'note'> & Pick<BotAuthor, 'merge'>
+
+/** 写好了的话，history 是记好以后的历史，没记进去时没有 */
+type WriteResult = Exclude<SaveDocResult, { ok: true }> | { ok: true; doc: DocInfo; history?: StoredHistory }
 
 /**
  * 文档的保存和读取。每篇一个文件：<项目的文件夹>/docs/<标题>.md。
@@ -60,65 +74,93 @@ export class DocStore {
      * @param previous 用户改之前看到的，新建时没有。和文件里现在的不一样，说明文件在别处被改过，这时不保存，免得盖掉那边的改动
      */
     async save(projectId: string, doc: Doc, previous?: Doc): Promise<SaveDocResult> {
+        const saved = await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => this.write(projectFolder, doc, previous, { by: 'user' })))
+        if (!saved) return { ok: false, error: 'This project no longer exists.' }
+        return saved.ok ? { ok: true, doc: saved.doc } : saved
+    }
+
+    /** bot 新建一篇，标题已经有了就不写。写不进去时抛出错误 */
+    async create(projectId: string, doc: Doc, author: BotAuthor): Promise<BotDocResult> {
+        const created = await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => this.write(projectFolder, doc, undefined, { by: 'bot', ...author })))
+        return toBotResult(created)
+    }
+
+    /**
+     * bot 改一篇：把其中的 oldText 换成 newText，别的都不动，所以不会盖掉刚被别人改过的地方。
+     * oldText 要刚好出现一次，否则不知道改哪里；原来是空的文档才能是空字符串。标题带不带 .md 都可以。写不进去时抛出错误，原来的那篇不变
+     */
+    async edit(projectId: string, title: string, oldText: string, newText: string, author: BotAuthor): Promise<BotDocResult> {
+        const edit = async (projectFolder: string): Promise<WriteResult> => {
+            const folder = path.join(projectFolder, FOLDER)
+            const file = (await findFile(folder, title)) ?? (await findFile(folder, title.replace(/\.md$/i, '')))
+            if (file === undefined) return { ok: false, error: 'There is no project doc with this title.' }
+            const text = toText(await readFile(file))
+            if (text === undefined) return { ok: false, error: 'This doc is not UTF-8 text, so it cannot be changed.' }
+            const changed = replaceOnce(text, toText(Buffer.from(oldText)) ?? '', toText(Buffer.from(newText)) ?? '')
+            if (!changed.ok) return changed
+            const found = path.basename(file, '.md')
+            return this.write(projectFolder, { title: found, text: changed.text }, { title: found, text }, { by: 'bot', ...author })
+        }
+        return toBotResult(await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => edit(projectFolder))))
+    }
+
+    /** 真正写一篇，save、create 和 edit 共用，规则见 save。要在 withProject 和 retryIfChanged 里面调用 */
+    private async write(projectFolder: string, doc: Doc, previous: Doc | undefined, { merge, ...author }: Author): Promise<WriteResult> {
         // 标题没改就一个字也不动，也不检查：用户自己放进来的文件，名字可能不合规矩，也要能照样保存
         const title = doc.title === previous?.title ? doc.title : doc.title.trim()
         const isNewTitle = title !== previous?.title
         const problem = isNewTitle ? findTitleProblem(title) : undefined
         if (problem) return { ok: false, error: problem }
 
-        const save = async (projectFolder: string): Promise<SaveDocResult> => {
-            const folder = path.join(projectFolder, FOLDER)
-            if (isNewTitle && (await isTaken(folder, title, previous?.title))) return { ok: false, error: 'Another doc already has this title.' }
+        const folder = path.join(projectFolder, FOLDER)
+        if (isNewTitle && (await isTaken(folder, title, previous?.title))) return { ok: false, error: 'Another doc already has this title.' }
 
-            const target = path.join(folder, nameOf(title))
-            const source = previous ? await findFile(folder, previous.title) : target
-            if (source === undefined) {
-                return { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
-            }
-            let current: NewVersion | undefined
-            let history: StoredHistory | undefined
-            if (previous) {
-                current = await readCurrent(source, previous.title)
-                const text = toText(current.data)
-                // previous 也照读文件的方式处理一遍：网页传来的要是带着 \r，写进去再读出来就不一样了，每次保存都会说在别处改过
-                const isChanged = text !== toText(Buffer.from(previous.text))
-                try {
-                    const histories = await listHistories(projectFolder)
-                    // 在别处改过的，这次虽然不保存，也先记下来：等用户选好留哪一份，它可能又被改掉了
-                    history = await keep(projectFolder, histories, findHistory(histories, previous.title), current)
-                    if (isNewTitle && !isChanged) await releaseTitle(projectFolder, histories, title, history.id)
-                } catch (error) {
-                    console.warn('[doc-store] could not keep the current version of a doc:', error)
-                    if (!isChanged) {
-                        return {
-                            ok: false,
-                            error: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
-                        }
-                    }
-                }
-                // 读不出来的不能盖掉，重试也没有用，所以说清楚怎么办
-                if (text === undefined) {
-                    return { ok: false, error: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.' }
-                }
-                if (isChanged) {
+        const target = path.join(folder, nameOf(title))
+        const source = previous ? await findFile(folder, previous.title) : target
+        if (source === undefined) {
+            return { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
+        }
+        let current: NewVersion | undefined
+        let history: StoredHistory | undefined
+        if (previous) {
+            current = await readCurrent(source, previous.title)
+            const text = toText(current.data)
+            // previous 也照读文件的方式处理一遍：网页传来的要是带着 \r，写进去再读出来就不一样了，每次保存都会说在别处改过
+            const isChanged = text !== toText(Buffer.from(previous.text))
+            try {
+                const histories = await listHistories(projectFolder)
+                // 在别处改过的，这次虽然不保存，也先记下来：等用户选好留哪一份，它可能又被改掉了
+                history = await keep(projectFolder, histories, findHistory(histories, previous.title), current)
+                if (isNewTitle && !isChanged) await releaseTitle(projectFolder, histories, title, history.id)
+            } catch (error) {
+                console.warn('[doc-store] could not keep the current version of a doc:', error)
+                if (!isChanged) {
                     return {
                         ok: false,
-                        changed: true,
-                        error: 'This doc was changed outside Agent Home after you opened it. Saving now replaces that version, but you can still restore it from the history.',
+                        error: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
                     }
                 }
             }
-
-            const data = Buffer.from(doc.text)
-            const updatedAt = await replaceFile(source, target, data, async () => {
-                if (current && (await isChangedSince(source, current))) return false
-                return !isNewTitle || !(await isTaken(folder, title, previous?.title))
-            })
-            await record(projectFolder, history, { title, data, savedAt: updatedAt, by: 'user' })
-            return { ok: true, doc: { title, updatedAt } }
+            // 读不出来的不能盖掉，重试也没有用，所以说清楚怎么办
+            if (text === undefined) {
+                return { ok: false, error: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.' }
+            }
+            if (isChanged) {
+                return {
+                    ok: false,
+                    changed: true,
+                    error: 'This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.',
+                }
+            }
         }
-        const saved = await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => save(projectFolder)))
-        return saved ?? { ok: false, error: 'This project no longer exists.' }
+
+        const data = Buffer.from(doc.text)
+        const updatedAt = await replaceFile(source, target, data, async () => {
+            if (current && (await isChangedSince(source, current))) return false
+            return !isNewTitle || !(await isTaken(folder, title, previous?.title))
+        })
+        const recorded = await record(projectFolder, history, { title, data, savedAt: updatedAt, ...author }, merge)
+        return { ok: true, doc: { title, updatedAt }, history: recorded }
     }
 
     /** 删除一篇，以后可以找回。要先存进历史，存不进去时抛出错误，不删。不存在时忽略。不用 withProject，原因见 BotStore.delete */
@@ -221,6 +263,16 @@ export class DocStore {
         }
         const restored = await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => restore(projectFolder)))
         return restored ?? { ok: false, error: 'This project no longer exists.' }
+    }
+
+    /** 一份历史是哪一篇的，文档改过名或者删掉了也找得到。历史已经彻底删除了时返回 null，读不出来时抛出错误 */
+    async find(projectId: string, historyId: string): Promise<FoundDoc | null> {
+        const found = await this.projects.withProject(projectId, async (projectFolder): Promise<FoundDoc | null> => {
+            const history = await getHistory(projectFolder, historyId)
+            return history ? { title: titleOf(history), deleted: isDeleted(history, await readTitles(path.join(projectFolder, FOLDER))) } : null
+        })
+        if (found === undefined) throw new Error('This project no longer exists.')
+        return found
     }
 
     /** 删掉了、还能找回的文档，最近删的在前；不知道什么时候删的在最后，它们之间按最后一版的时间排。读不出来时抛出错误 */
@@ -405,14 +457,34 @@ async function releaseTitle(projectFolder: string, histories: StoredHistory[], t
     }
 }
 
-/** 把刚写好的文档记进历史。记不进去只记日志：文档已经存好了，不能说没存成，下次读到时会补记 */
-async function record(projectFolder: string, history: StoredHistory | undefined, version: NewVersion): Promise<void> {
+/** 把刚写好的文档记进历史，返回记好以后的。记不进去只记日志，返回 undefined：文档已经存好了，不能说没存成，下次读到时会补记 */
+async function record(projectFolder: string, known: StoredHistory | undefined, version: NewVersion, merge?: BotAuthor['merge']): Promise<StoredHistory | undefined> {
     try {
         // 新建的也可能有历史：同名的在 App 外面删掉过，算同一篇，接着用
-        await addVersion(projectFolder, history ?? findHistory(await listHistories(projectFolder), version.title), version)
+        const history = known ?? findHistory(await listHistories(projectFolder), version.title)
+        return await addVersion(projectFolder, history, version, merge?.historyId === history?.id ? merge?.number : undefined)
     } catch (error) {
         console.warn('[doc-store] could not add a saved doc to its history:', error)
+        return undefined
     }
+}
+
+/** 把 text 里唯一的一处 oldText 换成 newText。error 是告诉 agent 的话 */
+function replaceOnce(text: string, oldText: string, newText: string): { ok: true; text: string } | { ok: false; error: string } {
+    if (oldText === newText) return { ok: false, error: 'The old and the new text are the same, so there is nothing to change.' }
+    if (oldText === '') return text === '' ? { ok: true, text: newText } : { ok: false, error: 'Give the text to replace. It can only be empty when the doc is empty.' }
+    const at = text.indexOf(oldText)
+    if (at < 0) return { ok: false, error: 'The text to replace is not in this doc. It may have changed: read the file again, then copy the text exactly.' }
+    if (text.indexOf(oldText, at + 1) >= 0) return { ok: false, error: 'The text to replace is in this doc more than once. Include more of the text around it.' }
+    // 不用 replace：newText 里的 $& 会被当成特殊的记号
+    return { ok: true, text: text.slice(0, at) + newText + text.slice(at + oldText.length) }
+}
+
+function toBotResult(result: WriteResult | undefined): BotDocResult {
+    if (!result) return { ok: false, error: 'This project no longer exists.' }
+    // changed 的说明是写给用户看的。刚读完就变了，再读一次就好
+    if (!result.ok) return { ok: false, error: result.changed ? 'This doc is being changed right now. Read the file again, then try again.' : result.error }
+    return { ok: true, doc: result.doc, historyId: result.history?.id, version: result.history?.versions.at(-1) }
 }
 
 /** 这份历史的文档是不是已经删掉了，包括在 App 外面删的。titles 是还在的文档 */
