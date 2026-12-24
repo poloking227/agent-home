@@ -32,6 +32,7 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
     const [focusCount, setFocusCount] = useState(0)
     /** 正在保存，连点时只算一次 */
     const savingRef = useRef(false)
+    /** Add memory 按钮。列表下面和空页面上各有一个，不会同时出现 */
     const addRef = useRef<HTMLButtonElement>(null)
     /** 下次画面更新后，把焦点放到 Add memory 上 */
     const focusAddRef = useRef(false)
@@ -176,7 +177,7 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
                     </div>
                 ) : items?.length === 0 && !edit && !deleted && !problem ? (
                     <div className="flex min-h-full flex-col">
-                        <EmptyState title="No memory yet" action="Add memory" onAction={add}>
+                        <EmptyState title="No memory yet" action="Add memory" onAction={add} actionRef={addRef}>
                             Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat.
                         </EmptyState>
                     </div>
