@@ -186,13 +186,18 @@ for (const [what, { run, docs }] of Object.entries(ACTIONS)) {
     test(`nothing is lost when a file cannot be read while ${what}`, async (t) => {
         const prepare = await prepareCopies(t)
         muteConsole(t, 'warn')
+        const deletedBefore = await showDeleted(await prepare())
         await failEachStep(async (failing) => {
             const prepared = await prepare()
             const repair = breakDisk(t, READS, failing, false)
-            await succeeds(run(prepared))
+            const done = await succeeds(run(prepared))
             const calls = repair()
+            const when = `when reading fails at step ${failing}`
+            // 要么做成了，要么什么都没变。不能文件已经换好了，却说没做成
+            assert.deepEqual(await readDocs(prepared.folder), done ? docs : DOCS_BEFORE, when)
+            if (!done) assert.deepEqual(await showDeleted(prepared), deletedBefore, when)
             const texts = await findTexts(prepared)
-            for (const text of TEXTS_BEFORE) assert.ok(texts.has(text), `“${text}” is lost when reading fails at step ${failing}`)
+            for (const text of TEXTS_BEFORE) assert.ok(texts.has(text), `“${text}” is lost ${when}`)
             return calls
         })
     })

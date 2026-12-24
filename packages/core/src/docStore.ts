@@ -394,16 +394,18 @@ async function replaceFile(source: string, target: string, data: Uint8Array): Pr
     await mkdir(folder, { recursive: true, mode: 0o700 })
     try {
         await writeFile(temporary, data, { mode: 0o600 })
+        // 改名不会改变修改时间，所以先读好。换上去以后再读的话，读不出来就会说没存成，其实已经存好了
+        const updatedAt = await readTime(temporary)
         if (source !== target) {
             await rename(source, target)
             renamed = true
         }
         await rename(temporary, target)
+        return updatedAt
     } catch (error) {
         await rm(temporary, { force: true }).catch(() => {})
         // 名字改了、内容没换上，要改回去。否则用户再保存一次，会说标题已经有了
         if (renamed) await rename(target, source).catch(() => {})
         throw error
     }
-    return readTime(target)
 }
