@@ -26,6 +26,11 @@
     --color-warn: #9a4506;
     --color-bad: #c62828;
     --color-link: #2456c7;
+    /* 文档的历史里，加减的行的底色。word 是行里改了的词，叠在整行的底色上面 */
+    --color-added: #116b351a;
+    --color-added-word: #116b3538;
+    --color-removed: #c628281a;
+    --color-removed-word: #c6282838;
 
     /*
      * Tailwind 自带的字号里没有的两种，字号和行高一起定。
@@ -62,6 +67,10 @@
         --color-warn: #f0a63a;
         --color-bad: #f47c7c;
         --color-link: #8ab0ff;
+        --color-added: #4cc38a1f;
+        --color-added-word: #4cc38a40;
+        --color-removed: #f47c7c1f;
+        --color-removed-word: #f47c7c40;
     }
 }
 

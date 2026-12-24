@@ -85,7 +85,7 @@ export function formatDate(ms: number): string {
     return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-/** 鼠标停在上面时显示的完整时间 */
-export function formatDateTime(ms: number): string {
-    return new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+/** 鼠标停在上面时显示的完整时间，文档的历史里也用它。withSeconds 时精确到秒 */
+export function formatDateTime(ms: number, withSeconds = false): string {
+    return new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: withSeconds ? '2-digit' : undefined })
 }
