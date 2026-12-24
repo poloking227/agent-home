@@ -51,6 +51,26 @@ export function relocate(edit: MemoryEdit, items: Memory[]): MemoryEdit {
     return { at: items.length, text: edit.text }
 }
 
+/**
+ * 正在写的那条存好了，items 是保存后的列表。保存要等一会儿，期间又打了字的话，接着改刚存好的那一条；
+ * 没有的话就写完了，返回 undefined。
+ */
+export function afterSave(edit: MemoryEdit, items: Memory[]): MemoryEdit | undefined {
+    const at = edit.original === undefined ? items.length - 1 : edit.at
+    const next = { at, original: items[at]?.text, text: edit.text }
+    return hasChanges(next) ? next : undefined
+}
+
+/** 第 at 条删掉了，正在写的那条跟着往前挪。不能只用 relocate：有几条文字一样时，它可能找到别的一条 */
+export function afterRemove(edit: MemoryEdit, at: number, items: Memory[]): MemoryEdit {
+    return relocate({ ...edit, at: edit.at > at ? edit.at - 1 : edit.at }, items)
+}
+
+/** 第 at 条放回来了，正在写的那条跟着往后挪 */
+export function afterInsert(edit: MemoryEdit, at: number, items: Memory[]): MemoryEdit {
+    return relocate({ ...edit, at: edit.at >= at ? edit.at + 1 : edit.at }, items)
+}
+
 /** 删掉一条，或者撤销时放回去 */
 export function without(items: Memory[], at: number): Memory[] {
     return items.filter((_, index) => index !== at)

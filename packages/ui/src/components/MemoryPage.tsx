@@ -1,7 +1,7 @@
 import type { Memory } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { readMemory, saveMemory } from '../bridge'
-import { applyEdit, canSave, formatDate, formatDateTime, hasChanges, insertAt, memoryLength, MEMORY_LIMIT, relocate, without, type MemoryEdit } from '../memory/memoryEdit'
+import { afterInsert, afterRemove, afterSave, applyEdit, canSave, formatDate, formatDateTime, hasChanges, insertAt, memoryLength, MEMORY_LIMIT, relocate, without, type MemoryEdit } from '../memory/memoryEdit'
 import { EmptyState } from './EmptyState'
 import { PlusIcon, TrashIcon } from './icons'
 
@@ -23,6 +23,8 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
     const [loadFailed, setLoadFailed] = useState(false)
     /** 正在写的一条，一次只有一条 */
     const [edit, setEdit] = useState(initialEdit)
+    /** 和 edit 一样，但随时都是最新的。读写文件要等，等完以后要用它：这期间用户可能又打了字 */
+    const editRef = useRef(edit)
     /** 刚删掉的一条，可以撤销。做下一件事就没有了 */
     const [deleted, setDeleted] = useState<{ item: Memory; at: number }>()
     const [problem, setProblem] = useState<Problem>()
@@ -52,7 +54,7 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
             setLoadFailed(false)
             setProblem(undefined)
             setDeleted(undefined)
-            if (edit) changeEdit(relocate(edit, loaded))
+            if (editRef.current) changeEdit(relocate(editRef.current, loaded))
             setFocusCount((count) => count + 1)
         } catch (error) {
             console.error('[memory] loading failed:', error)
@@ -61,6 +63,7 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
     }
 
     function changeEdit(next: MemoryEdit | undefined) {
+        editRef.current = next
         setEdit(next)
         onEditChange(next)
     }
@@ -81,6 +84,11 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
         focusAddRef.current = false
         addRef.current.focus()
     })
+
+    /** 不想写了。正在保存时不关：存好以后会自己关，没存成的话文字还在 */
+    function cancelEdit() {
+        if (edit && !savingRef.current) closeEdit(edit)
+    }
 
     /** 不写了。新加的话，焦点放到 Add memory 上，再按一次回车就能接着加下一条 */
     function closeEdit(closed: MemoryEdit) {
@@ -115,7 +123,11 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
     async function saveEdit() {
         if (!items || !edit || !canSave(edit)) return
         const next = applyEdit(items, edit, Date.now())
-        if (next === items || (await save(next, 'edit', 'saved'))) closeEdit(edit)
+        const saved = next === items ? items : await save(next, 'edit', 'saved')
+        if (!saved || !editRef.current) return
+        const rest = afterSave(editRef.current, saved)
+        if (rest) changeEdit(rest)
+        else closeEdit(edit)
     }
 
     async function remove(at: number) {
@@ -124,13 +136,13 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
         const saved = await save(without(items, at), 'list', 'deleted')
         if (!saved) return setDeleted(undefined)
         setDeleted({ item, at })
-        if (edit) changeEdit(relocate(edit, saved))
+        if (editRef.current) changeEdit(afterRemove(editRef.current, at, saved))
     }
 
     async function undo() {
         if (!items || !deleted) return
         const saved = await save(insertAt(items, deleted.at, deleted.item), 'list', 'saved')
-        if (saved && edit) changeEdit(relocate(edit, saved))
+        if (saved && editRef.current) changeEdit(afterInsert(editRef.current, deleted.at, saved))
     }
 
     const editor = edit && (
@@ -139,9 +151,9 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
             canSave={canSave(edit)}
             focusCount={focusCount}
             problem={problem?.place === 'edit' ? problem : undefined}
-            onChange={(text) => changeEdit({ ...edit, text })}
+            onChange={(text) => editRef.current && changeEdit({ ...editRef.current, text })}
             onSave={() => void saveEdit()}
-            onCancel={() => closeEdit(edit)}
+            onCancel={cancelEdit}
             onReload={() => void load()}
         />
     )
