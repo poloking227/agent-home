@@ -18,6 +18,11 @@ test('saving without a change keeps the time', () => {
     assert.equal(applyEdit(items, { at: 0, original: A.text, text: `${A.text} ` }, NOW), items)
 })
 
+test('every kind of line break counts as a space, as it does when the file is written', () => {
+    const items = [{ text: 'A B', updatedAt: 1 }]
+    for (const text of ['A\nB', 'A\r\nB', 'A\u2028B', 'A\u2029B']) assert.equal(applyEdit(items, { at: 0, original: 'A B', text }, NOW), items, JSON.stringify(text))
+})
+
 test('only real changes stop you from editing something else', () => {
     assert.equal(hasChanges({ at: 0, original: A.text, text: `${A.text}\n` }), false)
     assert.equal(hasChanges({ at: 0, original: A.text, text: '' }), true)

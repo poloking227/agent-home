@@ -19,7 +19,7 @@ export function memoryLength(items: Memory[]): number {
 
 /** 记忆是一行文字。粘贴进来的换行换成空格，和 core 保存时做的一样，这里先换是为了和原来的文字比较 */
 function toOneLine(text: string): string {
-    return text.replace(/\s*[\r\n]\s*/g, ' ').trim()
+    return text.replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ').trim()
 }
 
 /** 有没有改了还没保存的内容，有的话不能换到别的一条去，否则就丢了 */
