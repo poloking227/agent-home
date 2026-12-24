@@ -878,7 +878,7 @@ function deleteContent(s) {
         const { name, chats } = project.bots[s.b], n = chats.length
         return { what, failed, title: `Delete “${name}”?`, text: `This removes the bot${n ? ` and its ${n === 1 ? 'chat' : `${n} chats`}` : ''} ${rest}` }
     }
-    if (what === 'doc') return { what, failed, title: `Delete “${s.dialog.title}”?`, text: 'Bots in this project can no longer read it. This cannot be undone.' }
+    if (what === 'doc') return { what, failed, title: `Delete “${s.dialog.title}”?`, text: `Bots in this project can no longer read it.${hasDraft(project, s.dialog.title) ? ' Your unsaved changes to it will be lost, too.' : ''} This cannot be undone.` }
     const chat = project.bots[at[0]].chats[at[1]]
     return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Agent Home.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' }
 }
@@ -1116,7 +1116,7 @@ const SCREENS = [
     { id: 'doc-discard', title: '放弃修改', code: ['DocEditor', 'Dialog'], note: '改了以后点 Cancel 才会问，没改就直接回去。文档可能写了很久，所以不像记忆那样直接丢掉。按 Esc 只关这个窗口，不会丢内容。', make: () => editRules({ dialog: { kind: 'discard' } }) },
     { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，用户或者别的程序直接改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Agent Home after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。做了版本历史以后，两份都能找回来。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
     { id: 'doc-save-failed', title: '保存失败', code: ['DocEditor', 'DocHeader'], note: '写好的内容还在，可以直接再点一次。', make: () => editRules({}, { problem: 'failed' }) },
-    { id: 'doc-delete', title: '删除一篇', code: ['DocList', 'DeleteDialog'], note: '在列表里点那一行右边的删除按钮。文档比记忆长，所以先确认，不用撤销。没删成时窗口不关，写明没有删掉。做了版本历史以后可以找回来，这句话会跟着改。', make: () => docs('list', { dialog: { kind: 'delete', what: 'doc', title: 'Checkout page design' } }) },
+    { id: 'doc-delete', title: '删除一篇', code: ['DocList', 'DeleteDialog'], note: '在列表里点那一行右边的删除按钮。文档比记忆长，所以先确认，不用撤销。这一篇有没保存的内容时，多写一句 Your unsaved changes to it will be lost, too.没删成时窗口不关，写明没有删掉。做了版本历史以后可以找回来，这句话会跟着改。', make: () => docs('list', { dialog: { kind: 'delete', what: 'doc', title: 'Checkout page design' } }) },
     { id: 'doc-not-loaded', title: '列表读不出来', code: ['DocList', 'EmptyState'], note: '不能显示成“还没有文档”，用户会以为全没了。', make: () => docs('failed') },
     { id: 'doc-not-opened', title: '某一篇读不出来', code: ['DocView', 'EmptyState'], note: '比如文件不是 UTF-8 的文字。这时不能改，否则一保存，原来的内容就没了。点左上角的 Docs 可以回到列表。正在写的时候文件变成这样，保存时会说明原因，写好的内容还在，可以复制到新的一篇。', make: () => docs('broken', { doc: 'Coupon rules' }) },
     { id: 'doc-updated', title: '旧会话收到新的列表', code: ['ChatView', 'ToolCallRow'], note: '新建、修改、改名或删除文档以后，在以前的会话里发消息，新的列表跟着这条消息一起发给 agent，下面写一行 Docs updated。列表里只有标题和修改时间，它自己决定要不要去读，读的时候步骤里写 Project docs，不会和项目文件夹里的 docs 弄混。Codex 常把读文档和别的命令拼成一条，命令里的那段长路径同样写成 Project docs；请你批准时仍然写完整的命令。', make: () => state({}, (s) => { const read = step('Read', 'Project docs/Coupon rules.md'); read.open = true; shop(s)[1].chats[0].items.push(user('Check the coupon page against the rules.'), { kind: 'docs' }, read, step('Read', 'shop-web/src/pages/coupon.tsx'), reply('<p>One rule is missing: the page accepts orders below $12. Everything else matches.</p>')) }) },

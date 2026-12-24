@@ -129,7 +129,7 @@ export function DocList({ projectId, projectName, drafts, fromEditor, onOpen, on
             </div>
             {deleting !== undefined && (
                 <DeleteDialog kind="doc" title={`Delete “${deleting}”?`} onDelete={() => deleteDoc(projectId, deleting)} onDeleted={() => handleDeleted(deleting)} onClose={() => setDeleting(undefined)}>
-                    Bots in this project can no longer read it. This cannot be undone.
+                    Bots in this project can no longer read it.{findUnsaved(drafts, deleting) && ' Your unsaved changes to it will be lost, too.'} This cannot be undone.
                 </DeleteDialog>
             )}
         </main>
