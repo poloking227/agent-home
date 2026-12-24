@@ -1,7 +1,9 @@
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { TestContext } from 'node:test'
+import { DocStore } from '../src/docStore.ts'
 import { ProjectStore } from '../src/projectStore.ts'
 
 /** 几个测试文件共用的准备工作。文件名不带 .test，所以不会被当成测试运行 */
@@ -39,4 +41,45 @@ export async function createProject({ projects, app }: Workspace, name = 'Shop')
 export function muteConsole(t: TestContext, method: 'warn' | 'error'): () => number {
     const muted = t.mock.method(console, method, () => {})
     return () => muted.mock.callCount()
+}
+
+export type DocWorkspace = Workspace & {
+    projectId: string
+    store: DocStore
+    /** 文档所在的文件夹，一开始不存在 */
+    folder: string
+    /** 历史所在的文件夹，一开始也不存在 */
+    historyFolder: string
+    titles: () => Promise<string[]>
+}
+
+/** 测试文档用的，已经建好了一个项目 */
+export async function openProject(t: TestContext): Promise<DocWorkspace> {
+    const workspace = await createWorkspace(t)
+    const projectId = await createProject(workspace)
+    const store = new DocStore(workspace.projects)
+    const projectFolder = path.join(workspace.dataDir, 'projects', projectId)
+    return {
+        ...workspace,
+        projectId,
+        store,
+        folder: path.join(projectFolder, 'docs'),
+        historyFolder: path.join(projectFolder, 'doc-history'),
+        titles: async () => (await store.list(projectId)).map((doc) => doc.title),
+    }
+}
+
+/** 直接写进文件夹里，和用户自己放进去的一样 */
+export async function putFiles(folder: string, files: Record<string, string | Uint8Array>): Promise<void> {
+    await mkdir(folder, { recursive: true })
+    for (const [name, content] of Object.entries(files)) await writeFile(path.join(folder, name), content)
+}
+
+/** 用 t.mock 换掉 fs 的函数以后调用，测试结束时恢复。被测试的文件里 import 进来的名字不会自己跟着换 */
+export function applyFsMocks(t: TestContext): void {
+    syncBuiltinESMExports()
+    t.after(() => {
+        t.mock.restoreAll()
+        syncBuiltinESMExports()
+    })
 }

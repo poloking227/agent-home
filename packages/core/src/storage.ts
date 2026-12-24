@@ -19,7 +19,7 @@ export async function writeJson(file: string, data: unknown): Promise<void> {
  * 写一个文件。先写到临时文件，写完再改名：改名是一步完成的，写到一半被强制结束时，
  * 原来的文件还是完整的；直接写的话会留下半截内容，以后就打不开了。
  */
-export async function writeText(file: string, text: string): Promise<void> {
+export async function writeText(file: string, text: string | Uint8Array): Promise<void> {
     const temporary = `${file}.${randomUUID()}.tmp`
     try {
         await writeFile(temporary, text, { mode: 0o600 })

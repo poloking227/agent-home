@@ -1,48 +1,20 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import fs, { mkdir, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
-import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import type { SaveDocResult } from '../src/doc.ts'
 import { DocStore, isDoc } from '../src/docStore.ts'
 import { ProjectStore } from '../src/projectStore.ts'
-import { createProject, createWorkspace, muteConsole, type Workspace } from './helpers.ts'
+import { applyFsMocks, muteConsole, openProject, putFiles } from './helpers.ts'
 
 const TAKEN: SaveDocResult = { ok: false, error: 'Another doc already has this title.' }
-const CHANGED: SaveDocResult = { ok: false, changed: true, error: 'This doc was changed outside Agent Home after you opened it. Saving now replaces that version.' }
+const CHANGED: SaveDocResult = {
+    ok: false,
+    changed: true,
+    error: 'This doc was changed outside Agent Home after you opened it. Saving now replaces that version, but you can still restore it from the history.',
+}
 const DELETED: SaveDocResult = { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
-
-type Opened = Workspace & {
-    projectId: string
-    store: DocStore
-    /** 文档所在的文件夹，一开始不存在 */
-    folder: string
-    titles: () => Promise<string[]>
-}
-
-async function openProject(t: TestContext): Promise<Opened> {
-    const workspace = await createWorkspace(t)
-    const projectId = await createProject(workspace)
-    const store = new DocStore(workspace.projects)
-    const folder = path.join(workspace.dataDir, 'projects', projectId, 'docs')
-    return { ...workspace, projectId, store, folder, titles: async () => (await store.list(projectId)).map((doc) => doc.title) }
-}
-
-/** 直接写进文件夹里，和用户自己放进去的一样 */
-async function putFiles(folder: string, files: Record<string, string | Uint8Array>): Promise<void> {
-    await mkdir(folder, { recursive: true })
-    for (const [name, content] of Object.entries(files)) await writeFile(path.join(folder, name), content)
-}
-
-/** 用 t.mock 换掉 fs 的函数以后调用，测试结束时恢复。docStore.ts 里 import 进来的名字不会自己跟着换 */
-function applyFsMocks(t: TestContext): void {
-    syncBuiltinESMExports()
-    t.after(() => {
-        t.mock.restoreAll()
-        syncBuiltinESMExports()
-    })
-}
 
 test('a new project has no docs', async (t) => {
     const { store, projectId, folder } = await openProject(t)
@@ -215,7 +187,7 @@ test('a title that cannot be a file name is rejected, on every system', async (t
 })
 
 test('a title of 80 Chinese characters fits in a file name, and so does the temporary file', async (t) => {
-    const { store, projectId, titles } = await openProject(t)
+    const { store, projectId, folder, titles } = await openProject(t)
     const renames = t.mock.method(fs, 'rename')
     applyFsMocks(t)
     const [first, second] = ['优'.repeat(80), '惠'.repeat(80)]
@@ -223,9 +195,9 @@ test('a title of 80 Chinese characters fits in a file name, and so does the temp
     assert.ok((await store.save(projectId, { title: second, text: 'two' }, { title: first, text: 'one' })).ok)
     assert.deepEqual(await titles(), [second])
     // Linux 上文件名最多 255 字节。macOS 按字数算，超过了也不报错，所以直接检查用过的名字
-    const names = renames.mock.calls.flatMap((call) => call.arguments.map((file) => path.basename(String(file))))
-    assert.equal(names.length, 6)
-    for (const name of names) assert.ok(Buffer.byteLength(name) <= 255, name)
+    const files = renames.mock.calls.flatMap((call) => call.arguments.map(String))
+    assert.equal(files.filter((file) => path.dirname(file) === folder).length, 6)
+    for (const file of files) assert.ok(Buffer.byteLength(path.basename(file)) <= 255, file)
 })
 
 test('a file the user named can be saved as it is, but no title can be changed to such a name', async (t) => {

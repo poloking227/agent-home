@@ -1,6 +1,6 @@
 import type { AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
-import type { Doc, DocInfo, SaveDocResult } from './doc.ts'
+import type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, SaveDocResult } from './doc.ts'
 import type { SessionEvent } from './event.ts'
 import type { Memory, SaveMemoryResult } from './memory.ts'
 import type { ModelSettings } from './model.ts'
@@ -82,11 +82,32 @@ export type AgentHomeApi = {
     /**
      * 新建或修改一篇文档。标题改了，文件也跟着改名。
      * previous 是用户改之前看到的，新建时没有。和文件里现在的不一样就不保存，见 SaveDocResult 的 changed。
+     * 每保存一次，历史里多一个版本，标题和正文都没变的不算。原来的那一版要先存进历史，存不进去就不保存。
      * 新会话一开始就知道有哪些文档；已有的会话在下次发消息时更新，那时会收到 docs_updated 事件。
      */
     saveDoc: (projectId: string, doc: Doc, previous?: Doc) => Promise<SaveDocResult>
-    /** 删除一篇文档，不能撤销。不存在时忽略 */
+    /** 删除一篇文档，以后可以找回，见 listDeletedDocs。要先把它存进历史，存不进去就不删，抛出错误。不存在时忽略 */
     deleteDoc: (projectId: string, title: string) => Promise<void>
+
+    /**
+     * 一篇文档的历史。在 App 外面改过的话，先补记一个版本，所以第一个总是现在的样子。
+     * 文件不在了，但 App 以前读到过的，也有历史。从来没有过这一篇，读不出来，或者补记不了时抛出错误。
+     */
+    readDocHistory: (projectId: string, title: string) => Promise<DocHistory>
+    /**
+     * 从第 from 版到第 to 版改了什么，没改的行也在里面。from 是 0 时和空白比，得到的就是第 to 版的全文；from 可以比 to 大。
+     * 有一版不是 UTF-8 的文字、比不了时返回 null。读不出来时抛出错误。
+     */
+    diffDoc: (projectId: string, historyId: string, from: number, to: number) => Promise<DiffLine[] | null>
+    /**
+     * 把正文换成第 number 版的，标题不变，算一次新的修改。现在的样子会先存进历史，所以不用问有没有在别处改过，也不会丢。
+     * 和现在的一样时不多算一个版本。删掉的文档也用它找回；标题已经被别的文档占用时不找回，返回可以直接显示的说明。
+     */
+    restoreDoc: (projectId: string, historyId: string, number: number) => Promise<SaveDocResult>
+    /** 删掉了、还能找回的文档，最近删的在前，不知道是什么时候删的在最后。读不出来时抛出错误 */
+    listDeletedDocs: (projectId: string) => Promise<DeletedDoc[]>
+    /** 彻底删除一篇已经删掉的文档和它的全部版本，不能撤销。已经没有了时忽略；文件又回来了的话不删，抛出错误 */
+    deleteDocForever: (projectId: string, historyId: string) => Promise<void>
 
     /**
      * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。

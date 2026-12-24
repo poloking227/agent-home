@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, Doc, DocInfo, HistoryEntry, Memory, ProjectDraft, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, HistoryEntry, Memory, ProjectDraft, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -101,6 +101,44 @@ export async function saveDoc(projectId: string, doc: Doc, previous?: Doc): Prom
 /** 删除一篇文档。在浏览器里预览时不真的删除，直接当作成功 */
 export async function deleteDoc(projectId: string, title: string): Promise<void> {
     await window.agentHome?.deleteDoc(projectId, title)
+}
+
+/** 在浏览器里预览时的历史，删掉的那一篇也用它。预览时没有文档，要从 Deleted docs 进去才看得到历史和 diff */
+const PREVIEW_HISTORY: DocHistory = {
+    id: 'preview',
+    versions: [
+        { number: 2, savedAt: Date.UTC(2026, 11, 11), by: 'user', title: 'Holiday sale plan', lines: { added: 1, removed: 1 }, summary: 'The sale runs until January 2.' },
+        { number: 1, savedAt: Date.UTC(2026, 11, 4), by: 'user', title: 'Holiday sale plan', lines: { added: 9, removed: 0 }, summary: 'The sale runs until December 31.' },
+    ],
+}
+
+/** 一篇文档的历史。在浏览器里预览时是假的 */
+export async function readDocHistory(projectId: string, title: string): Promise<DocHistory> {
+    return window.agentHome?.readDocHistory(projectId, title) ?? PREVIEW_HISTORY
+}
+
+/** 从第 from 版到第 to 版改了什么。在浏览器里预览时不管比哪两版，都是同一份假的 */
+export async function diffDoc(projectId: string, historyId: string, from: number, to: number): Promise<DiffLine[] | null> {
+    return window.agentHome?.diffDoc(projectId, historyId, from, to) ?? [
+        { before: 1, parts: [{ text: 'The sale runs until ', changed: false }, { text: 'December 31', changed: true }, { text: '.', changed: false }] },
+        { after: 1, parts: [{ text: 'The sale runs until ', changed: false }, { text: 'January 2', changed: true }, { text: '.', changed: false }] },
+        ...[2, 3, 4, 5, 6, 7, 8, 9].map((line) => ({ before: line, after: line, parts: [{ text: `Line ${line} is the same in both.`, changed: false }] })),
+    ]
+}
+
+/** 恢复到第 number 版，删掉的也用它找回。在浏览器里预览时不真的恢复，直接当作成功 */
+export async function restoreDoc(projectId: string, historyId: string, number: number): Promise<SaveDocResult> {
+    return window.agentHome?.restoreDoc(projectId, historyId, number) ?? { ok: true, doc: { title: 'Holiday sale plan', updatedAt: Date.now() } }
+}
+
+/** 删掉了、还能找回的文档。在浏览器里预览时有一篇假的 */
+export async function listDeletedDocs(projectId: string): Promise<DeletedDoc[]> {
+    return window.agentHome?.listDeletedDocs(projectId) ?? [{ ...PREVIEW_HISTORY, deletedAt: Date.UTC(2026, 11, 21) }]
+}
+
+/** 彻底删除一篇已经删掉的文档。在浏览器里预览时不真的删除，直接当作成功 */
+export async function deleteDocForever(projectId: string, historyId: string): Promise<void> {
+    await window.agentHome?.deleteDocForever(projectId, historyId)
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */

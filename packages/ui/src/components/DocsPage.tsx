@@ -1,6 +1,9 @@
+import type { DeletedDoc } from '@agent-home/core'
 import { useState } from 'react'
 import { draftKey, startDraft, type DocDraft, type DocDrafts } from '../docs/docDraft'
+import { DeletedDocs } from './DeletedDocs'
 import { DocEditor } from './DocEditor'
+import { DocHistory } from './DocHistory'
 import { DocList } from './DocList'
 import { DocView } from './DocView'
 
@@ -11,19 +14,37 @@ type DocsPageProps = {
     drafts: DocDrafts
 }
 
-/** 停在哪一页。fromEditor 表示不写了才来的（保存好了或者放弃了），不是点进来的 */
-type Place = { page: 'list'; fromEditor?: boolean } | { page: 'open'; title: string; fromEditor?: boolean } | { page: 'edit'; draft: DocDraft }
+/**
+ * 停在哪一页。returned 表示在别的页面做完一件事才来的（存好了、放弃了、恢复了、彻底删除了），不是点进来的。
+ * 后面两页是删掉的文档，docs 是全部，doc 是正在看的一篇。都是文档列表那里读到的，不再读
+ */
+type Place =
+    | { page: 'list'; returned?: boolean }
+    | { page: 'open'; title: string; returned?: boolean }
+    | { page: 'edit'; draft: DocDraft }
+    | { page: 'history'; title: string }
+    | { page: 'deleted'; docs: DeletedDoc[] }
+    | { page: 'deleted-history'; doc: DeletedDoc; docs: DeletedDoc[] }
 
-/** 项目的文档。总是从列表开始，点进去看一篇，再点 Edit 才能改 */
+/** 项目的文档。总是从列表开始，点进去看一篇，再点 Edit 才能改，点 History 看以前的版本 */
 export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
     const [place, setPlace] = useState<Place>({ page: 'list' })
     const backToList = () => setPlace({ page: 'list' })
     const edit = (draft: DocDraft) => setPlace({ page: 'edit', draft })
+    /** 做完一件事，从这一页去 next。保存、恢复这些要等一会儿，这期间已经去了别的页面的话，留在那里 */
+    const leaveFor = (next: Place) => setPlace((now) => (now === place ? next : now))
+    /** 存好了，或者恢复好了，去看这一篇 */
+    const showResult = (title: string) => leaveFor({ page: 'open', title, returned: true })
 
     /** 不写了：改的回到那一篇，新建的回到列表 */
     function discard(draft: DocDraft) {
         drafts.delete(draftKey(draft))
-        setPlace(draft.previous ? { page: 'open', title: draft.previous.title, fromEditor: true } : { page: 'list', fromEditor: true })
+        setPlace(draft.previous ? { page: 'open', title: draft.previous.title, returned: true } : { page: 'list', returned: true })
+    }
+
+    /** 彻底删除了一篇，rest 是剩下的。一篇也不剩的话，没有 Deleted docs 可看，回到列表 */
+    function handleDeletedForever(rest: DeletedDoc[]) {
+        leaveFor(rest.length > 0 ? { page: 'deleted', docs: rest } : { page: 'list', returned: true })
     }
 
     switch (place.page) {
@@ -33,9 +54,10 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
                     projectId={projectId}
                     projectName={projectName}
                     drafts={drafts}
-                    fromEditor={place.fromEditor}
+                    returned={place.returned}
                     onOpen={(title) => setPlace({ page: 'open', title })}
                     onEdit={edit}
+                    onOpenDeleted={(docs) => setPlace({ page: 'deleted', docs })}
                 />
             )
         case 'open':
@@ -43,22 +65,39 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
                 <DocView
                     projectId={projectId}
                     title={place.title}
-                    fromEditor={place.fromEditor}
+                    returned={place.returned}
                     onBack={backToList}
+                    onHistory={() => setPlace({ page: 'history', title: place.title })}
                     onEdit={(doc) => edit(startDraft(drafts, doc))}
-                    onGone={() => setPlace({ page: 'list', fromEditor: true })}
+                    onGone={() => setPlace({ page: 'list', returned: true })}
                 />
             )
         case 'edit':
+            return <DocEditor projectId={projectId} drafts={drafts} initialDraft={place.draft} onBack={backToList} onSaved={showResult} onDiscard={discard} />
+        case 'history':
             return (
-                <DocEditor
+                <DocHistory
                     projectId={projectId}
+                    title={place.title}
                     drafts={drafts}
-                    initialDraft={place.draft}
                     onBack={backToList}
-                    // 保存要等一会儿，这期间已经去了别的页面的话，留在那里
-                    onSaved={(title) => setPlace((now) => (now === place ? { page: 'open', title, fromEditor: true } : now))}
-                    onDiscard={discard}
+                    onUp={() => setPlace({ page: 'open', title: place.title })}
+                    onRestored={showResult}
+                />
+            )
+        case 'deleted':
+            return <DeletedDocs docs={place.docs} onBack={backToList} onOpen={(doc) => setPlace({ page: 'deleted-history', doc, docs: place.docs })} />
+        case 'deleted-history':
+            return (
+                <DocHistory
+                    projectId={projectId}
+                    title={place.doc.versions[0]?.title ?? ''}
+                    deleted={place.doc}
+                    drafts={drafts}
+                    onBack={backToList}
+                    onUp={() => setPlace({ page: 'deleted', docs: place.docs })}
+                    onRestored={showResult}
+                    onDeletedForever={() => handleDeletedForever(place.docs.filter(({ id }) => id !== place.doc.id))}
                 />
             )
     }

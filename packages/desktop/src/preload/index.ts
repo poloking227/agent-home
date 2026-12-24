@@ -38,6 +38,11 @@ const api: AgentHomeApi = {
     readDoc: (projectId, title) => ipcRenderer.invoke('agent-home:read-doc', projectId, title),
     saveDoc: (projectId, doc, previous) => ipcRenderer.invoke('agent-home:save-doc', projectId, doc, previous),
     deleteDoc: (projectId, title) => ipcRenderer.invoke('agent-home:delete-doc', projectId, title),
+    readDocHistory: (projectId, title) => ipcRenderer.invoke('agent-home:read-doc-history', projectId, title),
+    diffDoc: (projectId, historyId, from, to) => ipcRenderer.invoke('agent-home:diff-doc', projectId, historyId, from, to),
+    restoreDoc: (projectId, historyId, number) => ipcRenderer.invoke('agent-home:restore-doc', projectId, historyId, number),
+    listDeletedDocs: (projectId) => ipcRenderer.invoke('agent-home:list-deleted-docs', projectId),
+    deleteDocForever: (projectId, historyId) => ipcRenderer.invoke('agent-home:delete-doc-forever', projectId, historyId),
 
     /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
     createSession: (projectId, botId) => ipcRenderer.invoke('agent-home:create-session', projectId, botId),
