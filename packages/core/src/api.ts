@@ -106,7 +106,10 @@ export type AgentHomeApi = {
     restoreDoc: (projectId: string, historyId: string, number: number) => Promise<SaveDocResult>
     /** 删掉了、还能找回的文档，最近删的在前，不知道是什么时候删的在最后。读不出来时抛出错误 */
     listDeletedDocs: (projectId: string) => Promise<DeletedDoc[]>
-    /** 彻底删除一篇已经删掉的文档和它的全部版本，不能撤销。已经没有了时忽略；文件又回来了的话不删，抛出错误 */
+    /**
+     * 彻底删除一篇已经删掉的文档和它的全部版本，不能撤销。已经没有了时忽略。
+     * 在 App 外面删掉的，文件又回来了的话不删，抛出错误。在 App 里删掉的，后来又有了同名的文件，那是另一篇，照样删这一篇的。
+     */
     deleteDocForever: (projectId: string, historyId: string) => Promise<void>
 
     /**
