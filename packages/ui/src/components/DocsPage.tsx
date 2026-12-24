@@ -23,7 +23,7 @@ type Place =
     | { page: 'open'; title: string; returned?: boolean }
     | { page: 'edit'; draft: DocDraft }
     | { page: 'history'; title: string }
-    | { page: 'deleted'; docs: DeletedDoc[] | null }
+    | { page: 'deleted'; docs: DeletedDoc[] | null; returned?: boolean }
     | { page: 'deleted-history'; doc: DeletedDoc; docs: DeletedDoc[] }
 
 /** 项目的文档。总是从列表开始，点进去看一篇，再点 Edit 才能改，点 History 看以前的版本 */
@@ -44,7 +44,7 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
 
     /** 彻底删除了一篇，rest 是剩下的。一篇也不剩的话，没有 Deleted docs 可看，回到列表 */
     function handleDeletedForever(rest: DeletedDoc[]) {
-        leaveFor(rest.length > 0 ? { page: 'deleted', docs: rest } : { page: 'list', returned: true })
+        leaveFor(rest.length > 0 ? { page: 'deleted', docs: rest, returned: true } : { page: 'list', returned: true })
     }
 
     switch (place.page) {
@@ -86,7 +86,15 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
                 />
             )
         case 'deleted':
-            return <DeletedDocs projectId={projectId} initialDocs={place.docs} onBack={backToList} onOpen={(doc, docs) => setPlace({ page: 'deleted-history', doc, docs })} />
+            return (
+                <DeletedDocs
+                    projectId={projectId}
+                    initialDocs={place.docs}
+                    returned={place.returned}
+                    onBack={backToList}
+                    onOpen={(doc, docs) => setPlace({ page: 'deleted-history', doc, docs })}
+                />
+            )
         case 'deleted-history':
             return (
                 <DocHistory

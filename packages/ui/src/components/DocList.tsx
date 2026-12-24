@@ -186,18 +186,21 @@ type DocRowProps = {
     date?: string
     /** 有没保存的内容时，用来代替日期的一句话 */
     note?: string
+    /** 出现时就把焦点放在这一行上 */
+    autoFocus?: boolean
     onOpen: () => void
     /** 没有就没有删除按钮：没保存过的没有文件可删，点开以后再放弃；删掉的也是点开以后再彻底删除 */
     onDelete?: () => void
 }
 
 /** 列表里的一篇，Deleted docs 也用它。点整行打开；平时右边是日期，鼠标移上来或者用键盘切过来时换成删除按钮 */
-export function DocRow({ title, hint, date, note, onOpen, onDelete }: DocRowProps) {
+export function DocRow({ title, hint, date, note, autoFocus, onOpen, onDelete }: DocRowProps) {
     return (
         <div className="group relative">
             <button
                 type="button"
                 title={hint}
+                autoFocus={autoFocus}
                 onClick={onOpen}
                 className="flex w-full items-baseline gap-4 px-3.5 py-2.5 text-left transition-colors duration-150 group-hover:bg-hover focus-visible:rounded-xl focus-visible:-outline-offset-2"
             >
