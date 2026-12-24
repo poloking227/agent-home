@@ -151,6 +151,8 @@ export class AgentSession {
     private onCommands: () => void = () => {}
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
     private running = false
+    /** 用户点了停止，agent 还没有真正停下。这期间它还能发来工具调用，不能再让它改东西 */
+    private stopping = false
     /** close() 之后为 true，用来区分"被关掉"和"出错" */
     private closed = false
     /**
@@ -266,7 +268,7 @@ export class AgentSession {
                 throw new Error('This agent does not support instructions')
             }
             const systemPrompt: SystemPrompt | undefined = startInstructions ? { mode: 'append', content: [{ type: 'text', text: startInstructions }] } : undefined
-            const handler = serveTools(supported, () => instance !== undefined && instance.running && !instance.closed)
+            const handler = serveTools(supported, () => instance !== undefined && instance.running && !instance.stopping && !instance.closed)
             const mcpServers = supported.length > 0 ? [toolProvider.registerServer(connection.agent, { name: TOOL_SERVER_NAME, handler }).declaration] : []
             const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers, systemPrompt }
             let id = resumeId
@@ -342,6 +344,7 @@ export class AgentSession {
             throw new Error('The previous turn is still running, cannot send a new message')
         }
         this.running = true
+        this.stopping = false
         try {
             // 整轮结束才会返回，中途的事件由 handleUpdate 交给 onEvent。
             // SDK 按收到的顺序逐条处理消息，所以返回时，这一轮的事件都已经处理完了
@@ -358,8 +361,9 @@ export class AgentSession {
             }
         } finally {
             this.running = false
-            // 一轮结束了，还挂着的权限请求已经没有意义（正常情况下这里是空的）
+            // 一轮结束了，还挂着的权限请求和工具调用已经没有意义（正常情况下这里都是空的）
             this.cancelPendingPermissions()
+            this.ownCalls.clear()
         }
     }
 
@@ -539,6 +543,7 @@ export class AgentSession {
      */
     cancel(): void {
         if (!this.running) return
+        this.stopping = true
         void this.connection.agent.notify(methods.agent.session.cancel, { sessionId: this.id })
         this.cancelPendingPermissions()
     }
