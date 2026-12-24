@@ -37,9 +37,20 @@ test('a memory that starts with a dash keeps it', () => {
 
 test('only a list of memories passes the check', () => {
     assert.equal(isMemoryList([{ text: 'a' }, { text: 'b', updatedAt: 1 }]), true)
-    for (const bad of [null, {}, [null], ['a'], [{ text: 1 }], [{ text: 'a', updatedAt: '1' }], [{ text: 'a', updatedAt: NaN }], [{ text: 'a', updatedAt: Infinity }], [{ text: 'a', updatedAt: -1 }]]) {
+    // 最后一个是有空位的数组，every 会跳过空位
+    for (const bad of [null, {}, [null], ['a'], [{ text: 1 }], [{ text: 'a', updatedAt: '1' }], [, { text: 'a' }]]) {
         assert.equal(isMemoryList(bad), false, JSON.stringify(bad))
     }
+})
+
+test('a time passes the check exactly when it can be read back from the file', () => {
+    for (const time of ['1960-01-01 12:00', '9999-12-31 23:59']) {
+        const items = parseMemory(`- ${time} Founded.`)
+        assert.equal(items[0]?.text, 'Founded.')
+        assert.equal(isMemoryList(items), true, time)
+    }
+    // 后两个是一万年以后和公元前
+    for (const updatedAt of [NaN, Infinity, Date.UTC(10_000, 1), -1e14]) assert.equal(isMemoryList([{ text: 'a', updatedAt }]), false, String(updatedAt))
 })
 
 test('a chat starts with the memory, the role and which of them wins', () => {

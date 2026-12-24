@@ -16,14 +16,15 @@ export type SaveMemoryResult =
 
 /** 检查一个值是不是 Memory 的数组。网页传来的参数类型不可信，主进程用它检查 */
 export function isMemoryList(data: unknown): data is Memory[] {
-    return Array.isArray(data) && data.every(isMemory)
+    // Array.from 把数组里的空位变成 undefined，every 会跳过空位，直接用查不出来
+    return Array.isArray(data) && Array.from(data).every(isMemory)
 }
 
 function isMemory(data: unknown): data is Memory {
     if (typeof data !== 'object' || data === null) return false
     const { text, updatedAt } = data as Record<string, unknown>
-    // 年份超过四位的时间写进文件以后就读不回来了
-    return typeof text === 'string' && (updatedAt === undefined || (typeof updatedAt === 'number' && updatedAt >= 0 && updatedAt < Date.UTC(9999, 0)))
+    // 写进文件以后读不回来的时间不行，比如年份超过四位的。用读取时的判断，否则会有读得出来、却存不回去的
+    return typeof text === 'string' && (updatedAt === undefined || (typeof updatedAt === 'number' && parseTime(formatTime(updatedAt)) !== undefined))
 }
 
 /**
