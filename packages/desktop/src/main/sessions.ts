@@ -139,7 +139,7 @@ export function registerSessionHandlers(): void {
         }
         if (open.preparing || open.session.busy) throw new Error('The previous turn is still running')
         open.preparing = 'waiting'
-        const [memory] = await Promise.all([memoryForAgent(open.projectId), saveMessage(open, text)])
+        const [memory, isCommand] = await Promise.all([memoryForAgent(open.projectId), open.session.isCommand(text), saveMessage(open, text)])
         // 重新读一遍再清掉：等待期间用户可能点了停止
         const stopped = isStopped(open)
         open.preparing = undefined
@@ -152,8 +152,8 @@ export function registerSessionHandlers(): void {
             open.send({ type: 'turn_end', reason: 'cancelled' })
             return
         }
-        // 读不出来时照常发消息，agent 仍然用它知道的那份
-        const note = memory === undefined ? undefined : open.memory.update(memory, text)
+        // 命令不能带，留到下一条消息。记忆读不出来时照常发，agent 仍然用它知道的那份
+        const note = memory === undefined || isCommand ? undefined : open.memory.update(memory)
         if (note !== undefined) open.send({ type: 'memory_updated' })
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。

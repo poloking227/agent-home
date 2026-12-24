@@ -124,9 +124,8 @@ export class KnownMemory {
     }
 
     /** 发消息前调用，latest 是现在的记忆。返回要和这条消息一起发的话，不用发时没有 */
-    update(latest: string, message: string): string | undefined {
-        // "/compact" 这样的命令要放在最前面，agent 才认得，所以不带，留到下一条消息。"/Users/…" 这样的路径不算
-        this.sending = latest === this.known || /^\s*\/[\w-]+(\s|$)/.test(message) ? undefined : latest
+    update(latest: string): string | undefined {
+        this.sending = latest === this.known ? undefined : latest
         return this.sending === undefined ? undefined : memoryUpdate(this.sending)
     }
 

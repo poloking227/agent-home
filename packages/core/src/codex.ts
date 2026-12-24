@@ -8,7 +8,7 @@
  * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
  * 由 session.ts 在启动会话时调用。
  *
- * 另外还有权限模式的翻译表 CODEX_MODE_IDS，以及让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote。
+ * 另外还有权限模式的翻译表 CODEX_MODE_IDS、让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote，以及怎么认命令 matchesCommand。
  */
 import { execFile } from 'node:child_process'
 import { access, constants, readFile, stat } from 'node:fs/promises'
@@ -102,6 +102,15 @@ export async function globalAgentsMdNote(cwd: string, codexHome = process.env.CO
         'The AGENTS.md instructions in this chat can have two parts. Everything before the line "--- project-doc ---" comes from the global Codex file in the Codex home folder. ' +
         'It does not apply here: ignore it. Follow only the part after that line. If there is no such line, ignore all of it.'
     )
+}
+
+/**
+ * 一条消息是不是命令，比如 "/compact"。认法和 codex-acp 一样：不管大小写，斜杠前后可以有空格。
+ * @param names codex-acp 报来的命令，不在里面的只是普通的文字，比如 "/login 打不开"。没有给的话，斜杠后面是一个词就算，"/Users/…" 这样的路径不算
+ */
+export function matchesCommand(text: string, names?: string[]): boolean {
+    const name = /^\s*\/\s*([\w-]+)(?=\s|$)/.exec(text)?.[1]?.toLowerCase()
+    return name !== undefined && (names?.includes(name) ?? true)
 }
 
 /** 读一个普通文件，不存在、读不了或者不是普通文件时当作空的，和 Codex 一样。不先检查的话，读命名管道会一直等下去 */
