@@ -108,39 +108,43 @@ function memoryUpdate(memory: string): string {
 export class KnownMemory {
     /** 这次启动 agent 时，写在启动说明里的那份 */
     private readonly atStart: string
-    private known: string
+    /** null 表示说不准是哪份，这时下一条消息一定要带上最新的，就算它和 agent 本来知道的一样。重复了没有坏处 */
+    private known: string | null
     /** 跟着正在进行的这一轮发出去的那份。这一轮正常结束，才算 agent 知道了 */
     private sending: string | undefined
 
     /** @param known 恢复会话时，它上次知道的那份。新会话就是启动说明里的 */
-    constructor(atStart: string, known = atStart) {
+    constructor(atStart: string, known: string | null = atStart) {
         this.atStart = atStart
         this.known = known
     }
 
-    /** agent 现在知道的那份，保存会话时要存下来 */
-    get current(): string {
+    /** agent 现在知道的那份，说不准时是 null。每次变了都要存下来，恢复会话时要用 */
+    get current(): string | null {
         return this.known
     }
 
-    /** 发消息前调用，latest 是现在的记忆。返回要和这条消息一起发的话，不用发时没有 */
+    /** 发消息前调用，latest 是现在的记忆。返回要和这条消息一起发的话，不用发时没有。返回了就一定要发 */
     update(latest: string): string | undefined {
-        this.sending = latest === this.known ? undefined : latest
-        return this.sending === undefined ? undefined : memoryUpdate(this.sending)
+        if (latest === this.known) return undefined
+        // 从现在起就说不准了，不能等到这一轮结束：App 可能中途被强制退出
+        this.known = null
+        this.sending = latest
+        return memoryUpdate(latest)
     }
 
-    /** 一轮结束时调用。出错和停止时说不准 agent 收到没有，下次再发一遍，重复了没有坏处 */
+    /** 一轮结束时调用。出错和停止时 agent 可能已经收到了，也可能没有，所以仍然是说不准 */
     turnEnded(reason: Extract<AgentEvent, { type: 'turn_end' }>['reason']): void {
         if (this.sending !== undefined && reason !== 'error' && reason !== 'cancelled') this.known = this.sending
         this.sending = undefined
     }
 
     /**
-     * agent 压缩了前面的聊天内容时调用。压缩后它用启动说明重新开头，之后收到的更新可能已经丢掉，
-     * 所以当作它只知道启动时的那份。在 Codex 0.172.0 上确认过。
+     * agent 压缩了前面的聊天内容时调用。压缩后它用启动说明重新开头，中途收到的更新可能丢掉了，也可能还在，
+     * 在的话写着"取代启动时的那份"，所以两份不一样时说不准它听哪份。在 Codex 0.172.0 上确认过。
      */
     compacted(): void {
-        this.known = this.atStart
+        if (this.known !== this.atStart) this.known = null
         this.sending = undefined
     }
 }

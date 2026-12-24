@@ -96,7 +96,7 @@ export type AgentHomeApi = {
     /**
      * 发一条消息，发出去就返回，不等这一轮结束。
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
-     * 记忆在上次告诉 agent 以后变过的话，新的会跟着这条消息一起发给它，先收到一个 memory_updated。
+     * 记忆在上次告诉 agent 以后变过，或者说不准它收到没有的话，最新的会跟着这条消息一起发给它，先收到一个 memory_updated。
      * sessionId 不存在时会抛出错误。
      */
     sendPrompt: (sessionId: string, text: string) => Promise<void>

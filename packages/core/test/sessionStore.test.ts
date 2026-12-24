@@ -55,6 +55,9 @@ test('what the agent knows of the memory is saved, but not listed', async (t) =>
     // 存过以后，别的改动不能把它弄丢
     await store.update(projectId, ID, { updatedAt: 2 })
     assert.deepEqual(await store.get(projectId, ID), { ...session, memory: '- Use pnpm.', updatedAt: 2, modelSettings: undefined })
+    // null 是说不准它知道哪份，会话照样要能打开
+    await store.update(projectId, ID, { memory: null })
+    assert.equal((await store.get(projectId, ID))?.memory, null)
 })
 
 test('changing a deleted session does not bring it back', async (t) => {

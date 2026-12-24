@@ -68,12 +68,25 @@ test('a change is sent again when it may not have arrived', () => {
     for (const reason of ['error', 'cancelled'] as const) {
         assert.ok(known.update('- New.'))
         known.turnEnded(reason)
-        assert.equal(known.current, '- Old.')
+        assert.equal(known.current, null)
     }
     // 回复被截断，消息本身是收到了的
     assert.ok(known.update('- New.'))
     known.turnEnded('max_tokens')
     assert.equal(known.current, '- New.')
+})
+
+test('a change that may have arrived is taken back when the memory is changed back', () => {
+    const known = new KnownMemory('- Old.')
+    known.update('- New.')
+    // 从发出去起就说不准了：App 要是这时被强制结束，存下来的就是它
+    assert.equal(known.current, null)
+    known.turnEnded('cancelled')
+    assert.match(known.update('- Old.') ?? '', /- Old\./)
+    known.turnEnded('end_turn')
+    assert.equal(known.update('- Old.'), undefined)
+    // 恢复的会话也一样
+    assert.ok(new KnownMemory('- Old.', null).update('- Old.'))
 })
 
 test('removing every memory is a change too', () => {
@@ -91,21 +104,29 @@ test('a resumed chat compares with what it knew, not with what it is started wit
     assert.ok(known.update('- New.'))
 })
 
-test('after compaction a chat only knows what it was started with', () => {
+test('compaction may lose a change or keep it, so the chat is told again', () => {
     const known = new KnownMemory('- Old.')
+    known.compacted()
+    assert.equal(known.update('- Old.'), undefined)
+
     known.update('- New.')
     known.turnEnded('end_turn')
     known.compacted()
-    assert.equal(known.current, '- Old.')
-    assert.ok(known.update('- New.'))
+    assert.equal(known.current, null)
+    // 改回原来的也要说：刚才那次更新可能还在，写着取代启动时的那份
+    assert.ok(known.update('- Old.'))
 
-    // 就在带着更新的那一轮里压缩了：说不准更新还在不在，也要再发
+    // 就在带着更新的那一轮里压缩了
     known.compacted()
     known.turnEnded('end_turn')
-    assert.equal(known.current, '- Old.')
+    assert.equal(known.current, null)
+})
 
-    // 恢复时已经换成新的说明，压缩后就是新的，不用再发
-    const resumed = new KnownMemory('- New.', '- Old.')
-    resumed.compacted()
-    assert.equal(resumed.update('- New.'), undefined)
+test('compaction loses nothing when the chat was started with the latest memory', () => {
+    // 恢复时启动说明已经是新的，又跟着消息说过一次，丢没丢都一样
+    const known = new KnownMemory('- New.', '- Old.')
+    known.update('- New.')
+    known.turnEnded('end_turn')
+    known.compacted()
+    assert.equal(known.update('- New.'), undefined)
 })

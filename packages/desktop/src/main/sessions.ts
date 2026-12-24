@@ -48,8 +48,8 @@ type OpenSession = SessionInfo & {
 type SessionPlan = {
     /** 说明里只有 bot 的职责，记忆由 startSession 加上 */
     options: SessionOptions
-    /** 恢复会话时，agent 上次知道的那份记忆。新会话没有 */
-    knownMemory?: string
+    /** 恢复会话时，agent 上次知道的那份记忆，null 是说不准。新会话没有 */
+    knownMemory?: string | null
 }
 
 /** 所有开着的会话，键是 sessionId */
@@ -110,7 +110,7 @@ export function registerSessionHandlers(): void {
             info.botId = saved.botId
             const problem = await findFolderProblem(saved.folders)
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
-            return { options: { ...choice, folders: saved.folders, instructions: saved.instructions, resumeId: saved.agentSessionId }, knownMemory: saved.memory ?? '' }
+            return { options: { ...choice, folders: saved.folders, instructions: saved.instructions, resumeId: saved.agentSessionId }, knownMemory: saved.memory === undefined ? '' : saved.memory }
         })
     })
 
@@ -153,7 +153,7 @@ export function registerSessionHandlers(): void {
             return
         }
         // 命令不能带，留到下一条消息。记忆读不出来时照常发，agent 仍然用它知道的那份
-        const note = memory === undefined || isCommand ? undefined : open.memory.update(memory)
+        const note = memory === undefined || isCommand ? undefined : changeKnownMemory(open, () => open.memory.update(memory))
         if (note !== undefined) open.send({ type: 'memory_updated' })
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
@@ -309,14 +309,16 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
     }
 }
 
-/** agent 知道的记忆可能变了，变了就存下来，下次恢复时才知道要不要再告诉它 */
-function changeKnownMemory(open: OpenSession, change: () => void): void {
+/** agent 知道的记忆可能变了，变了就存下来，下次恢复时才知道要不要再告诉它。返回 change 的结果 */
+function changeKnownMemory<T>(open: OpenSession, change: () => T): T {
     const before = open.memory.current
-    change()
-    if (open.memory.current === before) return
-    saveSettings(open)
-    const stored = unsaved.get(open.id)
-    if (stored) stored.memory = open.memory.current
+    const result = change()
+    if (open.memory.current !== before) {
+        saveSettings(open)
+        const stored = unsaved.get(open.id)
+        if (stored) stored.memory = open.memory.current
+    }
+    return result
 }
 
 /** 记下会话现在用的权限、模型和 agent 知道的记忆。还没保存过的不用记，第一次保存时会一起写 */

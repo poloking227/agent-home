@@ -13,8 +13,8 @@ export type StoredSession = SavedSession & {
     agentSessionId: string
     /** 会话开始时 bot 的职责。之后修改 bot 不影响它 */
     instructions?: string
-    /** agent 知道的那份记忆，格式见 formatMemory。加记忆功能之前的会话没有，就是什么都没告诉过它 */
-    memory?: string
+    /** agent 知道的那份记忆，格式见 formatMemory。null 是说不准它知道哪份，见 KnownMemory。加记忆功能之前的会话没有，就是什么都没告诉过它 */
+    memory?: string | null
 }
 
 /** 连续的回复片段攒这么久再写一次。太短会写得很碎，太长的话突然退出时丢得多 */
@@ -249,7 +249,7 @@ function isStoredSession(data: unknown): data is StoredSession {
         [id, botId, title, agentSessionId].every(isText) &&
         typeof updatedAt === 'number' &&
         isOptionalText(instructions) &&
-        isOptionalText(memory) &&
+        (memory === null || isOptionalText(memory)) &&
         isPermissionMode(permissionMode) &&
         Array.isArray(folders) &&
         folders.length > 0 &&
