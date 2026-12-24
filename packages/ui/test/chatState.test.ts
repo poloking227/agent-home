@@ -86,6 +86,15 @@ test('a message that brought new memory says so right below it', () => {
     assert.deepEqual(withoutIds(only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, { type: 'memory_updated' }]))), withoutIds(session))
 })
 
+test('a message that brought a new list of docs says so below it, after the memory', () => {
+    const events = [{ type: 'memory_updated' }, { type: 'docs_updated' }] as const
+    const session = events.reduce((current, event) => only(applyEvent([current], { sessionId: SESSION_ID, event })), say(ready(), 'hi'))
+    assert.deepEqual(withoutIds(session), [{ kind: 'user', text: 'hi' }, { kind: 'memory' }, { kind: 'docs' }])
+
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    assert.deepEqual(withoutIds(only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, ...events]))), withoutIds(session))
+})
+
 test('events only change the session they belong to', () => {
     const session = say(ready(), 'hi')
     assert.equal(applyEvent([session], { sessionId: 'another', event: TOOL })[0], session)

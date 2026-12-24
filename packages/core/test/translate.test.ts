@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { SessionConfigOption } from '@agentclientprotocol/sdk'
+import type { SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk'
 import { toAgentEvent, toModelSettings, toPermissionTitle } from '../src/translate.ts'
 
 const APP = path.resolve('/work/app')
@@ -41,6 +41,48 @@ test('paths are shortened, but stay full outside the project', () => {
         title: [path.join('src', 'a.ts'), path.join('api', 'b.ts'), outside].join(', '),
         status: 'pending',
     })
+})
+
+test('a doc of the project is named without the long path to it', () => {
+    const docsFolder = path.resolve('/data/projects/1/docs')
+    const doc = path.join(docsFolder, 'Coupon rules.md')
+    const memory = path.resolve('/data/projects/1/memory.md')
+    const shown = path.join('Project docs', 'Coupon rules.md')
+    // 用户代码里也可能有 docs 文件夹，要分得清。旁边别的文件不算文档
+    const locations = [doc, path.join(APP, 'docs', 'Coupon rules.md'), memory].map((file) => ({ path: file }))
+    for (const kind of ['read', 'edit'] as const) {
+        assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Files', kind, locations }, FOLDERS, docsFolder), {
+            type: 'tool_call',
+            toolCallId: 't',
+            kind,
+            title: [shown, path.join('docs', 'Coupon rules.md'), memory].join(', '),
+            status: 'pending',
+        })
+    }
+    const update: SessionUpdate = { sessionUpdate: 'tool_call_update', toolCallId: 't', title: 'Files', kind: 'read', locations: [{ path: doc }] }
+    assert.deepEqual(toAgentEvent(update, FOLDERS, docsFolder), { type: 'tool_call_update', toolCallId: 't', kind: 'read', title: shown, status: undefined })
+    assert.deepEqual(toAgentEvent(update, FOLDERS), { type: 'tool_call_update', toolCallId: 't', kind: 'read', title: doc, status: undefined })
+    // 批准之前必须看清楚是哪个文件，所以权限请求里仍然是完整路径
+    assert.equal(toPermissionTitle({ toolCallId: 't', title: 'Editing files', kind: 'edit', locations: [{ path: doc }] }), `Edit ${doc}`)
+})
+
+test('a doc is named in a command, too, but the command to approve stays as it is', () => {
+    const docsFolder = path.resolve('/data/projects/1/docs')
+    const doc = path.join(docsFolder, 'Coupon rules.md')
+    const shown = path.join('Project docs', 'Coupon rules.md')
+    const title = (text: string, more: object = {}): unknown => {
+        const event = toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: text, ...more }, FOLDERS, docsFolder)
+        return event && 'title' in event ? event.title : undefined
+    }
+    // Codex 常把读文档和别的命令拼成一条
+    const run = { kind: 'execute', content: [{ type: 'terminal', terminalId: 'x' }] }
+    assert.equal(title(`sed -n '1,240p' '${doc}' && rg coupon src && cat '${doc}'`, run), `sed -n '1,240p' '${shown}' && rg coupon src && cat '${shown}'`)
+    // 没有对应动作的步骤是 agent 的原话，文件夹本身也换
+    assert.equal(title(`Search for 'coupon' in ${docsFolder}`), "Search for 'coupon' in Project docs")
+    assert.equal(title(`ls ${docsFolder}; ls ${docsFolder}-old ${docsFolder}2`), `ls Project docs; ls ${docsFolder}-old ${docsFolder}2`)
+    // 不知道文档在哪时原样显示
+    assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: `cat ${doc}` }, FOLDERS), { type: 'tool_call', toolCallId: 't', title: `cat ${doc}`, status: 'pending' })
+    assert.equal(toPermissionTitle({ toolCallId: 't', title: `cat ${doc}`, kind: 'execute' }), `cat ${doc}`)
 })
 
 test('an edit names each file once, whether it comes from locations or the diff', () => {

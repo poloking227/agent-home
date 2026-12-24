@@ -2,10 +2,13 @@ import type { Bot } from '@agent-home/core'
 import { useState, type ReactNode } from 'react'
 import { isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
-import { ChevronRightIcon, MemoryIcon, PlusIcon, TrashIcon } from './icons'
+import { ChevronRightIcon, DocIcon, MemoryIcon, PlusIcon, TrashIcon } from './icons'
 
 /** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
+
+/** 整个项目共用的东西，侧栏底部每样一个入口，点了右边换成它的页面 */
+export type Asset = 'docs' | 'memory'
 
 type SidebarProps = {
     /** 顶部的项目菜单；还没有项目时没有，侧栏是空的 */
@@ -17,17 +20,17 @@ type SidebarProps = {
     botId: string
     /** 正在看哪个会话；null 表示停在 bot 自己的页面 */
     sessionId: string | null
-    /** 正在看 Memory 页面，这时 bot 和会话都不算选中 */
-    memoryOpen: boolean
+    /** 正在看 Docs 或 Memory 的页面，这时 bot 和会话都不算选中；null 表示都不是 */
+    asset: Asset | null
     onNewBot: () => void
     onOpenBot: (botId: string) => void
     onOpenSession: (session: SessionView) => void
     onDeleteSession: (session: SessionView) => void
-    onOpenMemory: () => void
+    onOpenAsset: (asset: Asset) => void
 }
 
 /** 左侧栏：第一层是 bot，展开后是和它的会话。整个项目共用的东西固定在底部 */
-export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, memoryOpen, onNewBot, onOpenBot, onOpenSession, onDeleteSession, onOpenMemory }: SidebarProps) {
+export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, asset, onNewBot, onOpenBot, onOpenSession, onDeleteSession, onOpenAsset }: SidebarProps) {
     return (
         <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
             {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
@@ -51,7 +54,7 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, memoryO
                                 bot={bot}
                                 // 最近聊过的在前；草稿还没说过话，不列出来
                                 sessions={sessions.filter((session) => session.botId === bot.id && !session.draft).sort((a, b) => b.updatedAt - a.updatedAt)}
-                                selected={bot.id === botId && !memoryOpen}
+                                selected={bot.id === botId && asset === null}
                                 sessionId={sessionId}
                                 onOpenBot={onOpenBot}
                                 onOpenSession={onOpenSession}
@@ -62,23 +65,29 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, memoryO
                     {/* 和上面的加号一样，项目没读出来时没有 */}
                     {bots.length > 0 && (
                         <div className="shrink-0 border-t border-line px-3 py-2">
-                            <button
-                                type="button"
-                                aria-current={memoryOpen}
-                                onClick={onOpenMemory}
-                                className={`flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors duration-150 ${memoryOpen ? 'bg-selected font-medium' : 'hover:bg-hover'}`}
-                            >
-                                {/* 和 bot 的图标一样占 20，文字才能对齐 */}
-                                <span className="flex size-5 shrink-0 items-center justify-center text-ink-2">
-                                    <MemoryIcon />
-                                </span>
-                                Memory
-                            </button>
+                            <AssetRow icon={<DocIcon />} name="Docs" selected={asset === 'docs'} onOpen={() => onOpenAsset('docs')} />
+                            <AssetRow icon={<MemoryIcon />} name="Memory" selected={asset === 'memory'} onOpen={() => onOpenAsset('memory')} />
                         </div>
                     )}
                 </>
             )}
         </aside>
+    )
+}
+
+/** 侧栏底部的一个入口 */
+function AssetRow({ icon, name, selected, onOpen }: { icon: ReactNode; name: string; selected: boolean; onOpen: () => void }) {
+    return (
+        <button
+            type="button"
+            aria-current={selected}
+            onClick={onOpen}
+            className={`flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors duration-150 ${selected ? 'bg-selected font-medium' : 'hover:bg-hover'}`}
+        >
+            {/* 和 bot 的图标一样占 20，文字才能对齐 */}
+            <span className="flex size-5 shrink-0 items-center justify-center text-ink-2">{icon}</span>
+            {name}
+        </button>
     )
 }
 

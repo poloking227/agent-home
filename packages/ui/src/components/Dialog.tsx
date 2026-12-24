@@ -34,7 +34,7 @@ export function Dialog({ title, width, onClose, children }: DialogProps) {
             }}
             className={`m-auto max-h-[calc(100vh-48px)] w-[calc(100vw-48px)] overflow-y-auto rounded-xl border border-line bg-page p-5 text-sm text-ink shadow-[0_8px_24px_#00000024] select-none backdrop:bg-black/25 ${width}`}
         >
-            <h2 className="text-base font-medium">{title}</h2>
+            <h2 className="text-base font-medium wrap-anywhere">{title}</h2>
             {children}
         </dialog>
     )

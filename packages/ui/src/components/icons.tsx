@@ -98,6 +98,15 @@ export function FolderIcon(props: IconProps) {
     )
 }
 
+/** 文档 */
+export function DocIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M10 1.3H4A1.3 1.3 0 0 0 2.7 2.7v10.6A1.3 1.3 0 0 0 4 14.7h8a1.3 1.3 0 0 0 1.3-1.4V4.7zM9.3 1.3v4h4M5.3 8.7h5.4M5.3 11.3h3.4" />
+        </Svg>
+    )
+}
+
 /** 记忆 */
 export function MemoryIcon(props: IconProps) {
     return (

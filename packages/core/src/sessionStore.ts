@@ -13,8 +13,10 @@ export type StoredSession = SavedSession & {
     agentSessionId: string
     /** 会话开始时 bot 的职责。之后修改 bot 不影响它 */
     instructions?: string
-    /** agent 知道的那份记忆，格式见 formatMemory。null 是说不准它知道哪份，见 KnownMemory。加记忆功能之前的会话没有，就是什么都没告诉过它 */
+    /** agent 知道的那份记忆，格式见 formatMemory。null 是说不准它知道哪份，见 Briefing。加记忆功能之前的会话没有，就是什么都没告诉过它 */
     memory?: string | null
+    /** agent 知道的文档列表，格式见 formatDocs，规则和 memory 一样 */
+    docs?: string | null
 }
 
 /** 连续的回复片段攒这么久再写一次。太短会写得很碎，太长的话突然退出时丢得多 */
@@ -70,7 +72,7 @@ export class SessionStore {
     }
 
     /** 更新会话的一部分设定。会话不存在时忽略 */
-    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory'>>): Promise<void> {
+    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs'>>): Promise<void> {
         const folder = this.folder(projectId, id)
         if (!folder) return
         await this.projects.withProject(projectId, async () => {
@@ -226,6 +228,7 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
         case 'permission_answer':
             return isText(data.requestId) && isText(data.optionId)
         case 'memory_updated':
+        case 'docs_updated':
             return true
         case 'turn_end':
             return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
@@ -244,12 +247,12 @@ function isPermissionOption(value: unknown): boolean {
 /** 不检查 modelSettings，由调用方单独处理 */
 function isStoredSession(data: unknown): data is StoredSession {
     if (!isObject(data)) return false
-    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory } = data
+    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs } = data
     return (
         [id, botId, title, agentSessionId].every(isText) &&
         typeof updatedAt === 'number' &&
         isOptionalText(instructions) &&
-        (memory === null || isOptionalText(memory)) &&
+        [memory, docs].every((known) => known === null || isOptionalText(known)) &&
         isPermissionMode(permissionMode) &&
         Array.isArray(folders) &&
         folders.length > 0 &&

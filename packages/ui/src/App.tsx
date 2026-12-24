@@ -6,16 +6,18 @@ import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
 import { ChatView } from './components/ChatView'
 import { DeleteDialog } from './components/DeleteDialog'
+import { DocsPage } from './components/DocsPage'
 import { EmptyState } from './components/EmptyState'
 import { MemoryPage } from './components/MemoryPage'
 import { ProjectDialog } from './components/ProjectDialog'
 import { ProjectMenu } from './components/ProjectMenu'
-import { Sidebar } from './components/Sidebar'
+import { Sidebar, type Asset } from './components/Sidebar'
+import { DocDrafts } from './docs/docDraft'
 import { readLastPlace, saveLastPlace } from './lastPlace'
 import type { MemoryEdit } from './memory/memoryEdit'
 
 /**
- * 整个界面的根组件：管项目，以及当前显示哪个项目、哪个 bot、哪个会话，还是项目的 Memory 页面。会话的数据和操作在 useSessions 里。
+ * 整个界面的根组件：管项目，以及当前显示哪个项目、哪个 bot、哪个会话，还是项目的 Docs 或 Memory 页面。会话的数据和操作在 useSessions 里。
  * 子组件只负责显示，用户的操作通过 onXxx 回调传回这里。
  */
 export function App() {
@@ -33,8 +35,12 @@ export function App() {
     const unsentRef = useRef(new Map<string, string>())
     /** 打开的会话（SessionView.id）；null 表示停在 bot 自己的页面，那里用的是草稿会话 */
     const [openSessionId, setOpenSessionId] = useState<string | null>(null)
-    /** 正在看项目的 Memory 页面，不是 bot 或会话 */
-    const [memoryOpen, setMemoryOpen] = useState(false)
+    /** 正在看项目的 Docs 或 Memory 页面；null 表示都不是，在看 bot 或会话 */
+    const [asset, setAsset] = useState<Asset | null>(null)
+    /** 第几次点侧栏的 Docs，用作页面的 key：每点一次都从列表重新开始，就算正在看某一篇 */
+    const [docsVisit, setDocsVisit] = useState(0)
+    /** 每个项目没保存的文档，键是项目的 id。和 unsentRef 一样，关掉 App 就没了 */
+    const docDraftsRef = useRef(new Map<string, DocDrafts>())
     /** 每个项目在 Memory 页面上没保存的那条，键是项目的 id。和 unsentRef 一样，关掉 App 就没了 */
     const memoryEditRef = useRef(new Map<string, MemoryEdit>())
     const [dialog, setDialog] = useState<'new' | 'settings' | 'delete' | 'new-bot' | 'edit-bot' | 'delete-bot' | 'delete-chat' | null>(null)
@@ -104,7 +110,7 @@ export function App() {
             setProjectId(next.id)
             // 不再看着上一个项目的会话，它的 agent 才能关掉
             setOpenSessionId(null)
-            setMemoryOpen(false)
+            setAsset(null)
             setLoadFailed({ kind: 'project', botId: nextBotId })
         }
     }
@@ -116,17 +122,25 @@ export function App() {
         setProjectId(next.id)
         setBotId(nextBotId)
         setOpenSessionId(null)
-        setMemoryOpen(false)
+        setAsset(null)
         saveLastPlace({ projectId: next.id, botId: nextBotId })
         chat.openDraft(next, nextBotId)
     }
 
-    /** 打开项目的 Memory 页面。草稿不留着：回到 bot 的页面时会重新启动，那时带上的就是新的记忆 */
-    function openMemory() {
+    /** 打开项目的 Docs 或 Memory 页面。草稿不留着：回到 bot 的页面时会重新启动，那时带上的就是新的记忆和文档列表 */
+    function openAsset(next: Asset) {
         cancelOpening()
         chat.remove((item) => item.draft)
         setOpenSessionId(null)
-        setMemoryOpen(true)
+        setAsset(next)
+        if (next === 'docs') setDocsVisit((count) => count + 1)
+    }
+
+    /** 某个项目没保存的文档。页面直接改它，不用再交回来 */
+    function docDraftsOf(id: string): DocDrafts {
+        const drafts = docDraftsRef.current.get(id) ?? new DocDrafts()
+        docDraftsRef.current.set(id, drafts)
+        return drafts
     }
 
     function handleCreated(created: Project) {
@@ -140,7 +154,7 @@ export function App() {
         setProjects((prev) => (prev ?? []).map((item) => (item.id === changed.id ? changed : item)))
         // 草稿是用原来的文件夹启动的，文件夹变了就换一个新的；已经聊过的会话不受影响
         chat.remove((item) => item.draft && item.projectId === changed.id && !sameFolders(item.folders, changed.folders))
-        if (bot && openSessionId === null && !memoryOpen) chat.openDraft(changed, bot.id)
+        if (bot && openSessionId === null && asset === null) chat.openDraft(changed, bot.id)
     }
 
     function handleDeleted(deleted: Project) {
@@ -149,7 +163,7 @@ export function App() {
         const rest = (projects ?? []).filter((item) => item.id !== deleted.id)
         setProjects(rest)
         setProjectId(null)
-        setMemoryOpen(false)
+        setAsset(null)
         setLoadFailed(null)
         if (rest[0]) void openProject(rest[0])
     }
@@ -213,7 +227,7 @@ export function App() {
                 sessions={ownSessions}
                 botId={botId}
                 sessionId={openSessionId}
-                memoryOpen={memoryOpen}
+                asset={asset}
                 onNewBot={() => openDialog('new-bot')}
                 onOpenBot={(id) => {
                     cancelOpening()
@@ -224,7 +238,7 @@ export function App() {
                     chat.remove((item) => item.draft)
                     setBotId(item.botId)
                     setOpenSessionId(item.id)
-                    setMemoryOpen(false)
+                    setAsset(null)
                     saveLastPlace({ projectId: item.projectId, botId: item.botId })
                     void chat.loadHistory(item.id)
                 }}
@@ -232,10 +246,12 @@ export function App() {
                     setDeletingId(item.id)
                     openDialog('delete-chat')
                 }}
-                onOpenMemory={openMemory}
+                onOpenAsset={openAsset}
             />
 
-            {memoryOpen && project ? (
+            {asset === 'docs' && project ? (
+                <DocsPage key={`${project.id}:${docsVisit}`} projectId={project.id} projectName={project.name} drafts={docDraftsOf(project.id)} />
+            ) : asset === 'memory' && project ? (
                 <MemoryPage
                     key={project.id}
                     projectId={project.id}
@@ -293,7 +309,7 @@ export function App() {
             {dialog === 'settings' && project && <ProjectDialog project={project} onSaved={handleChanged} onDelete={() => setDialog('delete')} onClose={() => setDialog(null)} />}
             {dialog === 'delete' && project && (
                 <DeleteDialog kind="project" title={`Delete “${project.name}”?`} onDelete={() => window.agentHome?.deleteProject(project.id)} onDeleted={() => handleDeleted(project)} onClose={() => setDialog(null)}>
-                    This removes the project with its bots and chats from Agent Home. It cannot be undone. Your folders are not touched.
+                    This removes the project with its bots, chats, memory and docs from Agent Home. It cannot be undone. Your folders are not touched.
                 </DeleteDialog>
             )}
             {(dialog === 'new-bot' || (dialog === 'edit-bot' && bot)) && project && (
