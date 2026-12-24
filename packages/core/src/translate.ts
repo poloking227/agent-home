@@ -75,14 +75,28 @@ export function toAgentEvent(update: SessionUpdate, folders: string[], docsFolde
  */
 function describeStep(step: ToolCall | ToolCallUpdate, title: string, folders: string[], docsFolder?: string): { kind?: ToolCallKind; title: string } {
     // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，靠这个区分
-    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title }
+    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title: nameDocs(title, docsFolder) }
     const names = stepFiles(step)
         .map((file) => shortenPath(file, folders, docsFolder))
         .join(', ')
     if (names && step.kind === 'read') return { kind: 'read', title: names }
     // 删除（delete）不能算成改文件，会误导用户，保留 agent 的原话
     if (names && step.kind === 'edit') return { kind: 'edit', title: names }
-    return { title }
+    return { title: nameDocs(title, docsFolder) }
+}
+
+/** 步骤里项目的文档写在这个名字下面，比如 Project docs/Coupon rules.md。只写 docs 的话，会和用户代码里的 docs 文件夹分不清 */
+const DOCS_NAME = 'Project docs'
+
+/**
+ * 命令或者 agent 的原话里提到文档的文件夹时，同样写成 Project docs。Codex 常把读文档和别的命令拼成一条，
+ * 那段路径又很长，不换的话看不出读了哪篇。只换显示的文字，执行的还是原来的命令。
+ * 后面紧跟着字母、数字或 - 的是名字相近的别的文件夹，不换。
+ */
+function nameDocs(title: string, docsFolder: string | undefined): string {
+    if (docsFolder === undefined) return title
+    const [first = '', ...rest] = title.split(docsFolder)
+    return rest.reduce((text, part) => `${text}${/^[\w-]/.test(part) ? docsFolder : DOCS_NAME}${part}`, first)
 }
 
 /** 一个步骤涉及的文件，完整路径，去掉重复的 */
@@ -111,10 +125,10 @@ export function toPermissionTitle(step: ToolCallUpdate): string {
 /**
  * 缩短文件路径。主文件夹里的显示成相对路径（src/app.ts）；其他文件夹里的前面加上文件夹名（shop-api/config.ts），
  * 否则分不清是哪个文件夹的；都不在的保持完整路径，让用户看得出它在项目外面。
- * 项目的文档存在 App 自己的文件夹里，路径很长，写成 Project docs/Coupon rules.md。只写 docs 的话，会和用户代码里的 docs 文件夹分不清。
+ * 项目的文档存在 App 自己的文件夹里，路径很长，写成 Project docs/Coupon rules.md。
  */
 function shortenPath(file: string, folders: string[], docsFolder?: string): string {
-    if (docsFolder !== undefined && isInside(file, docsFolder)) return path.join('Project docs', path.relative(docsFolder, file))
+    if (docsFolder !== undefined && isInside(file, docsFolder)) return path.join(DOCS_NAME, path.relative(docsFolder, file))
     const folder = folders.find((item) => isInside(file, item))
     if (!folder) return file
     const relative = path.relative(folder, file)
