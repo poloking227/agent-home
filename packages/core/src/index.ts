@@ -20,6 +20,6 @@ export type { Bot, BotDraft, BotIcon, SaveBotResult } from './bot'
 
 export type { Memory, SaveMemoryResult } from './memory'
 
-export type { Doc, DocInfo, SaveDocResult } from './doc'
+export type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocVersion, SaveDocResult } from './doc'
 
 export type { AgentHomeApi, CreateSessionResult } from './api'

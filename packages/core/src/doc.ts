@@ -24,6 +24,51 @@ export type SaveDocResult =
      */
     | { ok: false; error: string; changed?: true }
 
+/** 一篇文档的一个版本，也就是历史里的一次修改 */
+export type DocVersion = {
+    /** 第几版，从 1 开始，一个接一个 */
+    number: number
+    /** 什么时候改的，毫秒。在 App 外面改的是文件的修改时间，可能比前一版还早，比如从备份换回了旧文件，所以先后只看 number */
+    savedAt: number
+    /** user 是在 App 里保存的；outside 是在 App 外面改的，App 后来读到时才补记 */
+    by: 'user' | 'outside'
+    /** 那时的标题。和前一版不一样就是改了名 */
+    title: string
+    /** 和前一版比，加减了几行，第一版和空白比。两版里有一版不是 UTF-8 的文字时没有，比不了 */
+    lines?: { added: number; removed: number }
+    /** 改动的第一行，可以直接显示，用来认出是哪一次。正文没变，或者只加减了空行时没有 */
+    summary?: string
+    /** 恢复出来的才有：恢复的是第几版 */
+    restored?: number
+}
+
+/** 一篇文档的历史 */
+export type DocHistory = {
+    /** 比较、恢复时用它指明是哪一篇，不用标题：删掉以后可以再建同名的，算两篇，各有各的历史 */
+    id: string
+    /** 最新的在前，至少有一个 */
+    versions: DocVersion[]
+}
+
+/** 删掉了、还能找回的一篇。标题是最后一版的 */
+export type DeletedDoc = DocHistory & {
+    /** 什么时候删的，毫秒。在 App 外面删的没有，不知道是什么时候 */
+    deletedAt?: number
+}
+
+/** 两个版本之间的一行 */
+export type DiffLine = {
+    /** 在旧的那一版里是第几行，从 1 开始。加的行没有 */
+    before?: number
+    /** 在新的那一版里是第几行。减的行没有。before 和 after 都有的是没改的行 */
+    after?: number
+    /**
+     * 这一行的文字，按改没改切成几段，连起来就是整行。
+     * 没改的行只有一段，加减的行找不到差不多的另一行时也是，changed 都是 false：整行都算改了，不用再标出词
+     */
+    parts: { text: string; changed: boolean }[]
+}
+
 /**
  * 把文档的列表写成文字给 agent 看，一行一篇，比如 "- 2026-12-24 15:30:07.042 Coupon rules.md"。
  * 时间精确到毫秒：内容变没变只能从它看出来，少写一点的话，紧接着又改一次就看不出来了。
