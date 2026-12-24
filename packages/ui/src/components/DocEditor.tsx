@@ -20,13 +20,18 @@ type DocEditorProps = {
 const INPUT = 'mt-1.5 w-full rounded-lg border border-line bg-page text-sm text-ink outline-none placeholder:text-ink-3 focus:border-ink/45'
 const SMALL_BUTTON = 'rounded-md px-2 py-1 text-xs text-ink-2 hover:bg-hover'
 
-/** 写一篇文档，新建和修改共用。点 Save 或者按 ⌘S（Windows 上是 Ctrl+S）才存进文件，免得 bot 读到写了一半的内容 */
+/**
+ * 写一篇文档，新建和修改共用。点 Save 或者按 ⌘S（Windows 上是 Ctrl+S）才存进文件，免得 bot 读到写了一半的内容。
+ * 点 Save 存好以后离开，按 ⌘S 则留在这里：手还在键盘上，换了页面的话，接着打的字就没有地方去了。
+ */
 export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, onDiscard }: DocEditorProps) {
     const [draft, setDraft] = useState(initialDraft)
     /** 和 draft 一样，但随时都是最新的。保存要等，等完以后画面可能还没更新，用户就又打了字 */
     const draftRef = useRef(draft)
     /** 正在保存，连点时只算一次 */
     const savingRef = useRef(false)
+    /** 刚按 ⌘S 存好，还没有接着写，顶栏显示 Saved */
+    const [saved, setSaved] = useState(false)
     /** 正在问要不要放弃 */
     const [asking, setAsking] = useState(false)
     const titleRef = useRef<HTMLInputElement>(null)
@@ -51,7 +56,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
             // isComposing：中文输入法正在选字。页面里有 dialog 就是开着窗口，这时按键是给窗口的
             if (event.isComposing || document.querySelector('dialog')) return
             event.preventDefault()
-            void save()
+            void save({ stay: true })
         }
         document.addEventListener('keydown', handleKeyDown)
         return () => document.removeEventListener('keydown', handleKeyDown)
@@ -63,8 +68,14 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
         setDraft(next)
     }
 
-    /** overwrite 表示文件在别处被改过也照样保存，用户点了 Save anyway */
-    async function save(overwrite = false) {
+    /** 用户接着写了 */
+    function edit(next: DocDraft) {
+        change(next)
+        setSaved(false)
+    }
+
+    /** overwrite 表示文件在别处被改过也照样保存，用户点了 Save anyway。stay 表示存好以后留在这里 */
+    async function save({ overwrite = false, stay = false } = {}) {
         const sent = draftRef.current
         // 没填标题时按钮点不了，但是按 ⌘S 会走到这里
         if (savingRef.current || !canSave(sent)) return
@@ -74,7 +85,9 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
         savingRef.current = false
         draftRef.current = next
         setDraft(next)
-        if (done) onSaved(draftKey(next))
+        if (done && !stay) return onSaved(draftKey(next))
+        // 没有改动时什么也没写，不能说存好了，除非刚才就写着
+        setSaved((before) => done && (before || hasChanges(sent)))
     }
 
     /** 正在保存时不能放弃：存好以后会自己离开，没存成的话内容还在 */
@@ -94,6 +107,9 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
     return (
         <main className="flex min-w-0 flex-1 flex-col">
             <DocHeader title={previous?.title ?? 'New doc'} onBack={onBack}>
+                <span role="status" className="text-xs text-ink-3">
+                    {saved && 'Saved'}
+                </span>
                 <button type="button" onClick={cancel} className="min-h-8 rounded-lg border border-line px-3.5 text-control transition-colors duration-150 hover:bg-hover">
                     Cancel
                 </button>
@@ -115,7 +131,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
                         value={title}
                         maxLength={MAX_TITLE_LENGTH}
                         placeholder="Coupon rules"
-                        onChange={(event) => change(changeTitle(draftRef.current, event.target.value))}
+                        onChange={(event) => edit(changeTitle(draftRef.current, event.target.value))}
                         className={`${INPUT} block px-3 py-1.5`}
                     />
                 </label>
@@ -124,7 +140,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
                         {problem.error}
                         {problem.changed && (
                             <div className="mt-0.5 -ml-2 flex gap-1">
-                                <button type="button" onClick={() => void save(true)} className={SMALL_BUTTON}>
+                                <button type="button" onClick={() => void save({ overwrite: true })} className={SMALL_BUTTON}>
                                     Save anyway
                                 </button>
                                 <button type="button" onClick={discard} className={SMALL_BUTTON}>
@@ -142,7 +158,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
                         ref={textRef}
                         value={text}
                         placeholder="Write in Markdown."
-                        onChange={(event) => change({ ...draftRef.current, text: event.target.value })}
+                        onChange={(event) => edit({ ...draftRef.current, text: event.target.value })}
                         className={`${INPUT} min-h-0 flex-1 resize-none px-3.5 py-2.5 leading-5.5`}
                     />
                 </label>

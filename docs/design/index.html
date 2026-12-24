@@ -755,14 +755,16 @@ const DOC_PROBLEM = {
     encoding: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
     changed: `This doc was changed outside Agent Home after you opened it. Saving now replaces that version.<span class="choices"><button class="text-btn" ${act('saveAnyway')}>Save anyway</button><button class="text-btn" ${act('dropMine')}>Discard my changes</button></span>`,
 }
+/** 刚按 ⌘S 存好。再打字就没有了 */
+const SAVED = '<span class="saved xs t3" role="status">Saved</span>'
 /** 写文档，新建和修改是同一个页面。name 是顶栏上显示的 */
-const docEditor = ({ title, text, problem }, name) => `<main class="main">${docTop(name, `<button class="btn s13" ${act('cancelDoc')}>Cancel</button><button class="btn primary s13" ${title.trim() ? '' : 'disabled'} ${act('saveDoc')}>Save</button>`)}
+const docEditor = ({ title, text, problem }, name, saved) => `<main class="main">${docTop(name, `${saved ? SAVED : ''}<button class="btn s13" ${act('cancelDoc')}>Cancel</button><button class="btn primary s13" ${title.trim() ? '' : 'disabled'} ${act('saveDoc')}>Save</button>`)}
     <div class="paper">${field('Title', textInput('docTitle', title, 'Coupon rules', 'maxlength="80"'))}${problem ? `<p class="problem" role="alert">${DOC_PROBLEM[problem]}</p>` : '<p class="tip">Bots see only the title until they open the doc.</p>'}
     ${field('Text', `<textarea class="input" data-field="docText" placeholder="Write in Markdown.">${esc(text)}</textarea>`)}</div></main>`
 
 function docsPage(s) {
     const project = s.projects[s.p], { name, docs, drafts } = project
-    if (s.docs === 'edit') return docEditor(drafts[s.doc] ?? docs.find((item) => item.title === s.doc), s.doc || 'New doc')
+    if (s.docs === 'edit') return docEditor(drafts[s.doc] ?? docs.find((item) => item.title === s.doc), s.doc || 'New doc', s.saved)
     if (s.docs === 'broken') return `<main class="main">${docTop(s.doc)}<div class="scroll"><div class="fill">${empty({ title: 'This doc could not be loaded', text: 'Its file may be missing or damaged, or not saved as UTF-8 text. Bots may not be able to read it either.', button: 'Try again', action: act('reloadDocs') })}</div></div></main>`
     if (s.docs === 'open') {
         const { title, text, when } = docs.find((item) => item.title === s.doc)
@@ -963,11 +965,11 @@ const samples = () => [
  * 这个页面上，edit 是正在写的那条（at 是第几条，等于总数就是新加的），deleted 是刚删掉的，dropProblem 是没删成的原因，
  * outside 是文件在别处被改成了什么，saveFails 表示下次保存会失败。
  * docs 是停在文档的哪个页面：list 列表、open 看一篇、edit 写一篇，failed 是列表读不出来，broken 是这一篇读不出来；doc 是哪一篇的标题，新建的是空字符串，
- * docOutside 是这一篇在别处被改成了什么。没保存的内容在项目的 drafts 里。
+ * docOutside 是这一篇在别处被改成了什么，saved 表示刚按 ⌘S 存好。没保存的内容在项目的 drafts 里。
  * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
 function state(more = {}, change) {
-    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['doc', 'memory'], memory: false, edit: null, deleted: null, dropProblem: '', outside: null, saveFails: false, docs: '', doc: '', docOutside: null, ...more }
+    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['doc', 'memory'], memory: false, edit: null, deleted: null, dropProblem: '', outside: null, saveFails: false, docs: '', doc: '', docOutside: null, saved: false, ...more }
     change?.(s)
     // 有些示例数据是几个画面共用的，复制一份，在一个画面里点了什么才不会影响别的
     return structuredClone(s)
@@ -1110,7 +1112,8 @@ const SCREENS = [
     { id: 'doc-empty', title: '还没有文档', code: ['DocList', 'EmptyState'], note: '写明文档放什么、Bot 什么时候会看。', make: () => docs('list', { p: 1, b: 0 }) },
     { id: 'doc-open', title: '看一篇', code: ['DocView', 'DocHeader', 'Markdown'], note: '按 Markdown 显示，和 agent 的回复一个样子。左上角的 Docs 回到列表，右边是最后一次修改的日期和 Edit。正文里不再重复标题，免得和文档自己写的大标题重复。', make: () => docs('open', { doc: 'Coupon rules' }) },
     { id: 'doc-new', title: '新建一篇', code: ['DocEditor', 'DocHeader'], note: '点 New doc。光标先停在标题上，标题没填不能保存。下面的小字提醒：Bot 打开之前只看得到标题。标题最多 80 个字，它就是文件名。', make: () => docs('edit', { doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Gift cards', text: '## How they work\n\nA gift card is paid for like any other product. The code is sent by email.' } }) },
-    { id: 'doc-edit', title: '修改一篇', code: ['DocEditor', 'DocHeader'], note: '点 Edit，同一个位置换成 Cancel 和 Save。正文写 Markdown 原文，框占满剩下的高度，太长就在框里滚动，所以 Save 一直看得到。点 Save 或者按 ⌘S 才保存，Bot 不会读到写了一半的内容。标题也能改，就是给文件改名。没有改动就点 Save，日期不变；文件已经在别处被删掉的话，会问要不要存回去。', make: () => editRules() },
+    { id: 'doc-edit', title: '修改一篇', code: ['DocEditor', 'DocHeader'], note: '点 Edit，同一个位置换成 Cancel 和 Save。正文写 Markdown 原文，框占满剩下的高度，太长就在框里滚动，所以 Save 一直看得到。点 Save 或者按 ⌘S 才保存，Bot 不会读到写了一半的内容。点 Save 存好以后回到看的页面，按 ⌘S 留在这里接着写。标题也能改，就是给文件改名。没有改动就点 Save，日期不变；文件已经在别处被删掉的话，会问要不要存回去。', make: () => editRules() },
+    { id: 'doc-saved', title: '按 ⌘S 存好以后', code: ['DocEditor', 'DocHeader'], note: '留在这里接着写，光标不动，顶栏写着 Saved，再打字就消失。换到看的页面的话，接着打的字就没有地方去了。没有改动时按 ⌘S 什么也不写，也就不显示。没存成时和点 Save 一样，在标题下面说明。', make: () => docs('edit', { doc: 'Coupon rules', saved: true }, (s) => { s.projects[0].drafts['Coupon rules'] = { title: 'Coupon rules', text: COUPON_RULES } }) },
     { id: 'doc-title', title: '标题不能用', code: ['DocEditor', 'DocHeader'], note: '点 Save 以后在标题下面说明，写好的内容都还在。另外两种情况是标题里有斜杠、冒号、问号这些不能当文件名的字符，以及 Windows 保留的名字，比如 con。标题不分大小写，因为 macOS 和 Windows 的文件名都不分。', make: () => docs('edit', { doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Release Checklist', text: 'Check the store listings after every release.', problem: 'taken' } }) },
     { id: 'doc-unsaved', title: '没保存就离开', code: ['DocList'], note: '去看别的文档、Bot 或者会话，写了一半的都还在，在列表里标出来，点开接着写。每篇各留一份，所以可以边看一篇边写另一篇。和没发出去的消息一样，关掉 App 就没了。', make: () => docs('list', {}, (s) => { s.projects[0].drafts = { '': { title: 'Gift cards', text: '## How they work' }, 'Coupon rules': { title: 'Coupon rules', text: NEW_RULES } } }) },
     { id: 'doc-discard', title: '放弃修改', code: ['DocEditor', 'Dialog'], note: '改了以后点 Cancel 才会问，没改就直接回去。文档可能写了很久，所以不像记忆那样直接丢掉。按 Esc 只关这个窗口，不会丢内容。', make: () => editRules({ dialog: { kind: 'discard' } }) },
@@ -1193,7 +1196,7 @@ function changeMemory(change) {
 function editDoc(title) {
     const { docs, drafts } = project()
     if (!hasDraft(project(), title)) drafts[title] = { title, text: docs.find((item) => item.title === title)?.text ?? '' }
-    Object.assign(s, { docs: 'edit', doc: title, focusEdit: title ? 'docText' : 'docTitle' })
+    Object.assign(s, { docs: 'edit', doc: title, saved: false, focusEdit: title ? 'docText' : 'docTitle' })
 }
 /** 不写了：改的回到那一篇，新建的回到列表 */
 function dropDraft() {
@@ -1260,7 +1263,8 @@ const DO = {
     editDoc: () => editDoc(s.doc),
     cancelDoc: () => { if (hasDraft(project(), s.doc)) s.dialog = { kind: 'discard' }; else dropDraft() },
     dropDraft,
-    saveDoc: (force) => {
+    /** stay 表示存好以后留在这里接着写，用户按了 ⌘S */
+    saveDoc: (force, stay = false) => {
         const { docs, drafts } = project(), draft = drafts[s.doc], title = draft.title.trim()
         if (!title) return
         const taken = docs.some((item) => item.title !== s.doc && item.title.toLowerCase() === title.toLowerCase())
@@ -1268,9 +1272,11 @@ const DO = {
         s.saveFails = false
         if (draft.problem) return
         // 没有改动就保存的话，日期不变
-        if (hasDraft(project(), s.doc)) changeDocs((list) => { if (s.doc) list.splice(docAt(s.doc), 1); list.unshift({ title, text: draft.text, when: 'Dec 24, 2026' }) })
+        const changed = hasDraft(project(), s.doc)
+        if (changed) changeDocs((list) => { if (s.doc) list.splice(docAt(s.doc), 1); list.unshift({ title, text: draft.text, when: 'Dec 24, 2026' }) })
         delete drafts[s.doc]
-        Object.assign(s, { docs: 'open', doc: title, docOutside: null })
+        if (stay) drafts[title] = { title, text: draft.text }
+        Object.assign(s, { docs: stay ? 'edit' : 'open', doc: title, docOutside: null, saved: stay && (changed || s.saved) })
     },
     saveAnyway: () => DO.saveDoc(true),
     dropMine: () => { changeDocs((list) => { list[docAt(s.doc)].text = s.docOutside }); s.docOutside = null; dropDraft() },
@@ -1445,7 +1451,7 @@ const PAGES = [
     { id: 'doc-parts', group: '组件', title: '文档', code: ['DocList', 'DocView', 'DocEditor', 'DocHeader', 'Sidebar', 'ChatView'], note: '列表和记忆的一个样子。一篇可能很长，所以单独一个页面看和写，不像记忆那样在列表里改。', body: () => [
         specs('侧栏底部的入口', '在 Memory 上面，同样高 34。看列表、看一篇和写一篇时都选中。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在文档的页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('doc', opts) + assetRow('memory')), 'side-wide'))),
         specs('列表里的一篇', '整行都能点，点了就打开。', [spec('默认、悬停、标题很长、有没保存的内容', `<div class="mem-list">${docRow(SHOP_DOCS[0])}${docRow(SHOP_DOCS[1], { cls: 'is-hover' })}${docRow({ ...SHOP_DOCS[2], title: `${SHOP_DOCS[2].title}, with examples for every version` })}${docRow(SHOP_DOCS[3], { unsaved: true })}</div>`, 'wide'), spec('还没保存过的，排在最前面。没写标题时显示 Untitled', `<div class="mem-list">${newDocRow({ title: 'Gift cards' })}${newDocRow({ title: '' })}</div>`, 'wide')]),
-        specs('顶栏', '左边的 Docs 回到列表。看的时候右边是 Edit，写的时候换成 Cancel 和 Save。', [spec('看一篇', docTop('Coupon rules', '<span class="xs t3">Dec 23, 2026</span><button class="btn s13">Edit</button>'), 'wide'), spec('写一篇', docTop('Coupon rules', '<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>'), 'wide'), spec('新建，还没写标题', docTop('New doc', '<button class="btn s13">Cancel</button><button class="btn primary s13" disabled>Save</button>'), 'wide')]),
+        specs('顶栏', '左边的 Docs 回到列表。看的时候右边是 Edit，写的时候换成 Cancel 和 Save。', [spec('看一篇', docTop('Coupon rules', '<span class="xs t3">Dec 23, 2026</span><button class="btn s13">Edit</button>'), 'wide'), spec('写一篇', docTop('Coupon rules', '<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>'), 'wide'), spec('按 ⌘S 存好以后，再打字就消失', docTop('Coupon rules', `${SAVED}<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>`), 'wide'), spec('新建，还没写标题', docTop('New doc', '<button class="btn s13">Cancel</button><button class="btn primary s13" disabled>Save</button>'), 'wide')]),
         specs('没保存成的原因', '写在标题下面，代替那行小字。', [['标题里有不能用的字符', 'name'], ['Windows 保留的名字，或者点开头的', 'reserved'], ['和别的重名', 'taken'], ['保存失败', 'failed'], ['文件在别处被存成了别的编码', 'encoding'], ['文件在别处被改过或者删了', 'changed']].map(([label, problem]) => spec(label, `<div class="paper" style="padding:0"><p class="problem" style="margin:0">${DOC_PROBLEM[problem]}</p></div>`, 'wide'))),
         specs('聊天记录里', '', [spec('这条消息带上了新的文档列表', DOCS_LINE), spec('agent 读了文档', stepGroup([step('Read', 'Project docs/Coupon rules.md'), step('Read', 'shop-web/docs/coupons.md'), step('Run', "sed -n '1,240p' 'Project docs/Coupon rules.md' && rg coupon src")], { active: true }), 'wide')]),
     ].join('') },
@@ -1598,6 +1604,8 @@ document.addEventListener('input', (event) => {
     if (name === 'docTitle' || name === 'docText') {
         const draft = project().drafts[s.doc]
         draft[name === 'docTitle' ? 'title' : 'text'] = target.value
+        s.saved = false
+        document.querySelector('#win .saved')?.remove()
         // 标题改了，原来的问题就不算了
         if (name === 'docTitle' && ['name', 'taken'].includes(draft.problem)) { draft.problem = ''; return draw() }
         document.querySelector('#win .top .primary').disabled = !draft.title.trim()
@@ -1614,7 +1622,7 @@ document.addEventListener('keydown', (event) => {
     const typing = event.target.matches('input, textarea, select')
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches('#win .composer textarea')) { event.preventDefault(); DO.send(); draw() }
     if (event.target.matches('#win [data-field="memory"]') && !event.isComposing && (event.key === 'Enter' || event.key === 'Escape')) { event.preventDefault(); DO[event.key === 'Enter' ? 'saveMemory' : 'cancelMemory'](); return draw() }
-    if ((event.metaKey || event.ctrlKey) && event.key === 's' && current?.make && s.docs === 'edit') { event.preventDefault(); if (!s.dialog) { DO.saveDoc(); draw() } }
+    if ((event.metaKey || event.ctrlKey) && event.key === 's' && current?.make && s.docs === 'edit') { event.preventDefault(); if (!s.dialog) { DO.saveDoc(false, true); draw() } }
     if (event.key === 'Escape') { nav.classList.remove('open'); if (current?.make && (s.menu || s.dialog)) { Object.assign(s, s.menu ? { menu: '' } : { dialog: null }); draw() } }
     if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) turn(event.key === 'ArrowLeft' ? -1 : 1)
 })
