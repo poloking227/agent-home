@@ -2,7 +2,7 @@ import type { Bot } from '@agent-home/core'
 import { useState, type ReactNode } from 'react'
 import { isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
-import { ChevronRightIcon, PlusIcon, TrashIcon } from './icons'
+import { ChevronRightIcon, MemoryIcon, PlusIcon, TrashIcon } from './icons'
 
 /** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
@@ -17,14 +17,17 @@ type SidebarProps = {
     botId: string
     /** 正在看哪个会话；null 表示停在 bot 自己的页面 */
     sessionId: string | null
+    /** 正在看 Memory 页面，这时 bot 和会话都不算选中 */
+    memoryOpen: boolean
     onNewBot: () => void
     onOpenBot: (botId: string) => void
     onOpenSession: (session: SessionView) => void
     onDeleteSession: (session: SessionView) => void
+    onOpenMemory: () => void
 }
 
-/** 左侧栏：第一层是 bot，展开后是和它的会话 */
-export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBot, onOpenBot, onOpenSession, onDeleteSession }: SidebarProps) {
+/** 左侧栏：第一层是 bot，展开后是和它的会话。整个项目共用的东西固定在底部 */
+export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, memoryOpen, onNewBot, onOpenBot, onOpenSession, onDeleteSession, onOpenMemory }: SidebarProps) {
     return (
         <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
             {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
@@ -48,7 +51,7 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBo
                                 bot={bot}
                                 // 最近聊过的在前；草稿还没说过话，不列出来
                                 sessions={sessions.filter((session) => session.botId === bot.id && !session.draft).sort((a, b) => b.updatedAt - a.updatedAt)}
-                                selected={bot.id === botId}
+                                selected={bot.id === botId && !memoryOpen}
                                 sessionId={sessionId}
                                 onOpenBot={onOpenBot}
                                 onOpenSession={onOpenSession}
@@ -56,6 +59,23 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, onNewBo
                             />
                         ))}
                     </nav>
+                    {/* 和上面的加号一样，项目没读出来时没有 */}
+                    {bots.length > 0 && (
+                        <div className="shrink-0 border-t border-line px-3 py-2">
+                            <button
+                                type="button"
+                                aria-current={memoryOpen}
+                                onClick={onOpenMemory}
+                                className={`flex h-8.5 w-full items-center gap-2 rounded-lg px-2.5 text-left transition-colors duration-150 ${memoryOpen ? 'bg-selected font-medium' : 'hover:bg-hover'}`}
+                            >
+                                {/* 和 bot 的图标一样占 20，文字才能对齐 */}
+                                <span className="flex size-5 shrink-0 items-center justify-center text-ink-2">
+                                    <MemoryIcon />
+                                </span>
+                                Memory
+                            </button>
+                        </div>
+                    )}
                 </>
             )}
         </aside>

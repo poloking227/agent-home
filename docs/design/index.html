@@ -155,9 +155,12 @@ table { border-collapse: collapse; }
 .chat-row:is(:hover, :focus-within, .is-hover) .status { display: none; }
 .chat-row.sel > button:first-child { background: var(--color-selected); font-weight: 500; color: var(--color-ink); }
 .status { flex: none; font-size: 12px; line-height: 16px; font-weight: 400; }
-.side-plan { padding: 8px 12px; border-top: 1px solid var(--color-line); }
-.side-plan button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; color: var(--color-ink-2); }
-.side-plan button:hover { background: var(--color-hover); }
+/* 整个项目共用的东西，固定在侧栏底部。图标占 20 宽，文字才能和 bot 的名字对齐 */
+.side-foot { flex: none; padding: 8px 12px; border-top: 1px solid var(--color-line); }
+.asset-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; transition: background-color .15s; }
+.asset-row svg { width: 20px; padding: 0 2px; color: var(--color-ink-2); }
+.asset-row:is(:hover, .is-hover) { background: var(--color-hover); }
+.asset-row.sel { background: var(--color-selected); font-weight: 500; }
 
 .avatar { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; background: var(--color-selected); color: var(--color-ink-2); font-size: 11px; font-weight: 500; }
 
@@ -259,6 +262,31 @@ textarea.input { min-height: 96px; resize: vertical; }
 .empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 40px 24px; text-align: center; }
 .empty h2 { font-size: 20px; line-height: 28px; font-weight: 500; }
 .empty .text { max-width: 400px; color: var(--color-ink-2); text-wrap: balance; }
+
+/* ---------- 记忆 ---------- */
+.mem-tip { padding: 10px 14px; border: 1px solid var(--color-line); border-radius: 12px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.mem-list { overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; }
+.mem-list > * + * { border-top: 1px solid var(--color-line); }
+.mem-row { position: relative; }
+.mem-row > button:first-child { display: flex; align-items: baseline; gap: 16px; width: 100%; padding: 10px 14px; text-align: left; overflow-wrap: anywhere; transition: background-color .15s; }
+.mem-row .when { flex: none; min-width: 76px; text-align: right; font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
+.mem-row:is(:hover, .is-hover) > button:first-child { background: var(--color-hover); }
+.mem-row > button:first-child:focus-visible { outline-offset: -2px; border-radius: 12px; }
+/* 平时显示时间，鼠标移上来或者用键盘切过来时，换成删除按钮，和侧栏里的会话一样。时间只是看不见，仍占着位置，文字才不会重新换行 */
+.mem-row:is(:hover, :focus-within, .is-hover) .when { visibility: hidden; }
+.mem-row .icon-btn { position: absolute; top: 8px; right: 10px; opacity: 0; pointer-events: none; }
+.mem-row:is(:hover, :focus-within, .is-hover) .icon-btn { opacity: 1; pointer-events: auto; }
+.mem-edit { padding: 8px; }
+.mem-edit .input { min-height: 34px; margin: 0; resize: none; field-sizing: content; }
+.mem-edit .problem, .mem-foot .problem { font-size: 13px; line-height: 20px; color: var(--color-bad); }
+.mem-edit .problem { margin: 8px 6px 0; }
+.mem-edit .foot { align-items: center; margin-top: 8px; }
+.mem-edit .foot .xs { margin: 0 auto 0 6px; }
+.mem-foot { margin-top: -12px; }
+.mem-foot .problem { margin: 0 14px 4px; }
+.mem-foot > div { display: flex; align-items: center; gap: 12px; }
+.mem-foot .add-btn { flex: none; margin: 0; }
+.mem-foot .said { display: flex; align-items: center; min-width: 0; margin-left: auto; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 
 /* agent 的回复，从 styles.css 的 .markdown 照抄 */
 .markdown { line-height: 1.5714; overflow-wrap: anywhere; user-select: text; }
@@ -405,6 +433,7 @@ const ICON = {
     right: '<path d="m6 3.5 4.5 4.5L6 12.5"/>',
     check: '<path d="m3 8.5 3.2 3.2L13 5"/>',
     folder: '<path d="M13.2 13.3a1.3 1.3 0 0 0 1.3-1.3V5.3A1.3 1.3 0 0 0 13.2 4H8L6.6 2.3H2.8A1.3 1.3 0 0 0 1.5 3.6V12a1.3 1.3 0 0 0 1.3 1.3z"/>',
+    memory: '<path d="m12.7 14-4.7-2.7L3.3 14V3.3A1.3 1.3 0 0 1 4.7 2h6.6a1.3 1.3 0 0 1 1.4 1.3z"/>',
     trash: '<path d="M2 4h12M5.3 4V2.7c0-.4.3-.7.7-.7h4c.4 0 .7.3.7.7V4M12.7 4 12 13.3c0 .4-.3.7-.7.7H4.7c-.4 0-.7-.3-.7-.7L3.3 4M6.7 7.3v3.4M9.3 7.3v3.4"/>',
     updown: '<path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6"/>',
     settings: '<path d="M13.3 4.7h-6M9.3 11.3h-6"/><circle cx="11.3" cy="11.3" r="2"/><circle cx="4.7" cy="4.7" r="2"/>',
@@ -412,7 +441,6 @@ const ICON = {
 /** 计划中的功能用的图标，代码里还没有 */
 const PLAN_ICON = {
     doc: '<path d="M10 1.3H4A1.3 1.3 0 0 0 2.7 2.7v10.6A1.3 1.3 0 0 0 4 14.7h8a1.3 1.3 0 0 0 1.3-1.4V4.7zM9.3 1.3v4h4M5.3 8.7h5.4M5.3 11.3h3.4"/>',
-    memory: '<path d="m12.7 14-4.7-2.7L3.3 14V3.3A1.3 1.3 0 0 1 4.7 2h6.6a1.3 1.3 0 0 1 1.4 1.3z"/>',
     skill: '<path d="M2.7 13A1.7 1.7 0 0 1 4.3 11.3h9M4.3 1.3h9v13.4h-9A1.7 1.7 0 0 1 2.7 13V3a1.7 1.7 0 0 1 1.6-1.7z"/>',
 }
 const icon = (name, cls = '') => `<svg viewBox="0 0 16 16" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] ?? PLAN_ICON[name]}</svg>`
@@ -520,7 +548,7 @@ const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
 /** 每个 bot 默认只列最近这么多个会话。正在运行、等用户处理和正打开着的不受限制 */
 const RECENT = 5
 function botGroup(bot, b, s) {
-    const here = b === s.b
+    const here = b === s.b && !s.memory
     const shown = bot.chats.map((chat, c) => ({ chat, c })).filter(({ chat, c }) => bot.all || c < RECENT || chat.running || (here && c === s.c))
     const more = bot.all ? bot.chats.length > RECENT : shown.length < bot.chats.length
     // 收起时看不到会话，把最要紧的状态提到 bot 这一行
@@ -529,6 +557,10 @@ function botGroup(bot, b, s) {
         ${bot.closed ? '' : shown.map(({ chat, c }) => chatRow(chat, { at: `${b},${c}`, selected: here && c === s.c, cls: s.hover === `${b},${c}` ? 'is-hover' : '' })).join('')}
         ${!bot.closed && more ? `<button class="more-row" ${act('all', b)}>${bot.all ? 'Show fewer' : `Show all ${bot.chats.length}`}</button>` : ''}</div>`
 }
+
+/** 项目共用的东西，在侧栏底部，每样一行 */
+const ASSETS = { doc: 'Docs', memory: 'Memory', skill: 'Skills' }
+const assetRow = (name, { selected = false, cls = '' } = {}) => `<button class="asset-row ${selected ? 'sel' : ''} ${cls}" ${name === 'memory' ? act('openMemory') : ''}>${icon(name)}${ASSETS[name]}</button>`
 
 function sidebar(s) {
     const project = s.projects[s.p]
@@ -539,7 +571,7 @@ function sidebar(s) {
         <div class="side-project">${projectButton(project.name, { dot: waiting.some((x, p) => x && p !== s.p), open: s.menu === 'project' })}${s.menu === 'project' ? projectMenu(s, waiting) : ''}</div>
         <div class="side-label">Bots${failed ? '' : `<button class="icon-btn" title="New bot" ${act('newBot')}>${icon('plus', 's14')}</button>`}</div>
         <nav class="side-list">${failed ? '' : project.bots.map((bot, b) => botGroup(bot, b, s)).join('')}</nav>
-        ${s.plan ? `<div class="side-plan">${[['doc', 'Docs'], ['memory', 'Memory'], ['skill', 'Skills']].map(([name, text]) => `<button>${icon(name)}${text}</button>`).join('')}</div>` : ''}</aside>`
+        ${s.assets.length && !failed ? `<div class="side-foot">${s.assets.map((name) => assetRow(name, { selected: name === 'memory' && Boolean(s.memory) })).join('')}</div>` : ''}</aside>`
 }
 
 /* ---------- 菜单 ---------- */
@@ -590,6 +622,9 @@ function permissionCard(item, { at, bot }) {
 const errorCard = (title, why, button, action) => `<div class="card" role="alert"><div class="bad">${title}</div><div class="why">${rich(why)}</div><button class="btn primary plain" ${action}>${button}</button></div>`
 const noticeLine = (reason) => `<div class="notice ${['cancelled', 'interrupted'].includes(reason) ? 't3' : 'bad'}">${NOTICE[reason]}</div>`
 
+/** 上面那条消息带上了新的记忆 */
+const MEMORY_LINE = '<div class="notice t3">Memory updated</div>'
+
 /** 一个会话的全部内容。相邻的步骤合成一组 */
 function chatItems(chat, bot) {
     const waiting = isWaiting(chat), lastUser = chat.items.findLastIndex((item) => item.kind === 'user')
@@ -601,6 +636,7 @@ function chatItems(chat, bot) {
         if (item.kind === 'thought') html += thoughtBlock(item, { at: i, thinking: live })
         if (item.kind === 'permission') html += permissionCard(item, { at: i, bot })
         if (item.kind === 'notice') html += noticeLine(item.reason)
+        if (item.kind === 'memory') html += MEMORY_LINE
         if (item.kind === 'tool') {
             const group = [item]
             while (chat.items[i + group.length]?.kind === 'tool') group.push(chat.items[i + group.length])
@@ -629,12 +665,46 @@ function composer({ bot, text = '', running = false, disabled = false, mode, mod
         ${running ? `<button class="send on" title="Stop" ${act('stop')}>${icon('stop')}</button>` : `<button class="send ${on ? 'on' : ''}" title="Send" ${act('send')}>${icon('up')}</button>`}</div></div></div></div>`
 }
 
+/* ---------- 记忆 ---------- */
+/** 全部加起来超过这么多个字符就提醒。只是提醒，照样能保存 */
+const MEMORY_LIMIT = 4000
+/** when 是最后一次修改的时间。手动写进文件、没带时间的没有 */
+const memoryRow = ({ text, when = '' }, i, cls = '') => `<div class="mem-row ${cls}"><button title="${when ? `Last changed ${when}` : 'Edit'}" ${act('editMemory', i)}><span class="grow">${esc(text)}</span><span class="when">${when}</span></button><button class="icon-btn" title="Delete memory" aria-label="Delete memory: ${esc(text)}" ${act('dropMemory', i)}>${icon('trash', 's14')}</button></div>`
+const RELOAD = `<button class="text-btn" ${act('reloadMemory')}>Reload</button>`
+/** what 是 saved 或 deleted，reason 是 failed 或 changed */
+const memoryProblem = (what, reason) => `<p class="problem" role="alert">${reason === 'failed' ? `This memory could not be ${what}. Try again.` : `The memory file was changed outside Agent Home, so this was not ${what}. ${RELOAD}`}</p>`
+/** 正在写的一条，新加的和修改的都用它 */
+const memoryEdit = ({ text, problem }) => `<div class="mem-edit"><textarea class="input is-focus" rows="1" data-field="memory" aria-label="Memory" placeholder="Amounts are stored in cents.">${esc(text)}</textarea>
+    ${problem ? memoryProblem('saved', problem) : ''}
+    <div class="foot"><span class="xs t3">Enter to save, Esc to cancel</span><button class="btn s13" ${act('cancelMemory')}>Cancel</button><button class="btn primary s13" ${text.trim() ? '' : 'disabled'} ${act('saveMemory')}>Save</button></div></div>`
+const memoryTip = (n) => `<div class="mem-tip" role="status">This memory is ${n.toLocaleString('en-US')} characters long. Every chat carries all of it, so shorter works better. Try to stay under ${MEMORY_LIMIT.toLocaleString('en-US')}.</div>`
+
+/** 列表下面：添加，刚删掉的可以撤销（到做下一件事或者离开为止），没删成时说明 */
+const memoryFoot = ({ adding = false, deleted, problem }) => `<div class="mem-foot">${problem ? memoryProblem('deleted', problem) : ''}<div>${adding ? '' : `<button class="add-btn" ${act('addMemory')}>${icon('plus')}Add memory</button>`}
+    ${deleted ? `<span class="said" role="status"><span class="cut">Deleted “${esc(deleted.text)}”</span><button class="text-btn keep" ${act('undoMemory')}>Undo</button></span>` : ''}</div></div>`
+
+function memoryPage(s) {
+    const { name, memory } = s.projects[s.p], { edit, deleted } = s, adding = edit?.at === memory.length
+    const length = memory.reduce((sum, { text }) => sum + text.length, 0)
+    let body
+    if (s.memory === 'failed') body = `<div class="fill">${empty({ title: 'Memory could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without it.', button: 'Try again', action: act('reloadMemory') })}</div>`
+    else if (!memory.length && !edit && !deleted) body = `<div class="fill">${empty({ title: 'No memory yet', text: 'Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat.', button: 'Add memory', action: act('addMemory') })}</div>`
+    else {
+        const rows = memory.map((item, i) => (edit?.at === i ? memoryEdit(edit) : memoryRow(item, i, s.hover === `memory,${i}` ? 'is-hover' : ''))).join('') + (adding ? memoryEdit(edit) : '')
+        body = `<div class="col"><p class="t2">Short facts and rules for every bot in this project. If two disagree, the newer one counts. A bot’s own instructions still come first. Existing chats get changes with your next message.</p>
+            ${length > MEMORY_LIMIT ? memoryTip(length) : ''}${rows ? `<div class="mem-list">${rows}</div>` : ''}
+            ${memoryFoot({ adding, deleted, problem: s.dropProblem })}</div>`
+    }
+    return `<main class="main"><header class="top"><span class="title">Memory</span><span class="where cut">${esc(name)}</span></header><div class="scroll">${body}</div></main>`
+}
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
     const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .agent-home folder in your home folder.`
     if (s.load) return blank(empty({ title: s.load === 'projects' ? 'Your projects could not be loaded' : 'This project could not be loaded', text: damaged, button: 'Try again', action: act('reload') }))
     if (!project) return blank(empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project', action: act('newProject') }))
+
+    if (s.memory) return memoryPage(s)
 
     const bot = project.bots[s.b], chat = currentChat(s), page = s.c < 0
     const head = page
@@ -749,7 +819,12 @@ const chat = (title, items, more = {}) => ({ title, items, status: 'idle', mode:
 
 const READ = [step('Read', 'shop-web/src/pages/checkout.tsx'), step('Read', 'shop-api/src/routes/coupons.ts')]
 const samples = () => [
-    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], bots: [
+    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], memory: [
+        { text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' },
+        { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' },
+        { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' },
+        { text: 'Text that customers see is in American English.', when: 'Dec 21, 2026' },
+    ], bots: [
         { ...GENERAL, closed: true, chats: [chat('Explain the tax module', [user('Explain the tax module'), reply('<p>It has two parts: rates by region, and rounding.</p>')])] },
         { name: 'Frontend', icon: 'browser', does: 'Builds pages in shop-web. Follows the design guide and reuses existing components.', model: '6.3 Astra', effort: 'High', mode: 'Ask me', chats: [
             chat('Add a coupon page to the shop', [
@@ -766,16 +841,19 @@ const samples = () => [
             chat('Review the tax change', [user('Review the tax change'), step('Read', 'shop-api/src/tax.ts'), reply('<p>No problems found.</p>')], { mode: 'Auto review', model: '6.2 Sol', effort: 'Medium' }),
         ] },
     ] },
-    { name: 'Blog', folders: ['~/Projects/blog'], bots: [{ ...GENERAL, chats: [chat('Make the headline larger', [user('Make the headline larger')]), chat('Upgrade the build script', [user('Upgrade the build script'), reply('<p>Done.</p>')])] }] },
-    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], bots: [{ ...GENERAL, chats: [] }] },
+    { name: 'Blog', folders: ['~/Projects/blog'], memory: [], bots: [{ ...GENERAL, chats: [chat('Make the headline larger', [user('Make the headline larger')]), chat('Upgrade the build script', [user('Upgrade the build script'), reply('<p>Done.</p>')])] }] },
+    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], memory: [], bots: [{ ...GENERAL, chats: [] }] },
 ]
 
 /**
  * 一个画面的全部状态。p、b、c 是第几个项目、bot、会话；c 为 -1 表示停在 bot 自己的页面。
+ * assets 是侧栏底部有哪些入口。memory 是 true 表示停在 Memory 页面，failed 表示读不出来；
+ * 这个页面上，edit 是正在写的那条（at 是第几条，等于总数就是新加的），deleted 是刚删掉的，dropProblem 是没删成的原因，
+ * outside 是文件在别处被改成了什么，saveFails 表示下次保存会失败。
  * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
 function state(more = {}, change) {
-    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', plan: false, ...more }
+    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['memory'], memory: false, edit: null, deleted: null, dropProblem: '', outside: null, saveFails: false, ...more }
     change?.(s)
     // 有些示例数据是几个画面共用的，复制一份，在一个画面里点了什么才不会影响别的
     return structuredClone(s)
@@ -790,6 +868,14 @@ const run = (item) => Object.assign(item, { status: 'ready', running: true })
 const shop = (s) => s.projects[0].bots
 /** 停在 Frontend 的第一个会话，内容换成 items */
 const talk = (items, more = {}, view = {}) => state(view, (s) => Object.assign(shop(s)[1].chats[0], { items: [user('Add a coupon page to the shop'), ...items], ...more }))
+/** 停在 Shop 的 Memory 页面 */
+const memory = (more = {}, change) => state({ c: -1, memory: true, ...more }, change)
+/** 凑够超过 4,000 个字符的记忆 */
+const LONG_MEMORY = ['cart', 'checkout', 'coupon', 'product', 'search', 'account', 'order', 'refund', 'shipping', 'tax', 'wishlist', 'review', 'gift card', 'store finder', 'help', 'sign-in'].flatMap((name) => [
+    `The ${name} page has to work on phones that are 360 pixels wide, with one hand, and without sideways scrolling.`,
+    `Errors on the ${name} page say what happened and what to do next. They never show a code or the name of a service.`,
+    `Tests for the ${name} page run against the sample shop, not the live one.`,
+])
 /** icon 是自动给的：示例项目里 browser 和 glasses 用过了，第一个没用过的是 server */
 const newBot = (more = {}) => ({ kind: 'bot', isNew: true, name: '', icon: 'server', does: '', agent: 'Codex', model: '', effort: '', mode: 'Ask me', ...more })
 const editBot = ({ name, does, model, effort, mode, icon }) => ({ kind: 'bot', isNew: false, name, does, agent: 'Codex', model, effort, mode, icon })
@@ -819,6 +905,7 @@ const GROUPS = [
     ['bot', 'Bot', 'Bot 自己的页面，以及新建、编辑和删除。'],
     ['session', '会话', '侧栏里的会话列表，会话的启动、恢复、删除，以及接不上时怎么办。'],
     ['chat', '对话', '一轮对话从开始到结束：思考、步骤、批准、回复，以及中途切换模型和权限。'],
+    ['memory', '记忆', '项目的记忆：在哪里写，怎么改，出错时怎么办，以及聊天时怎么看出它变了。'],
     ['plan', '计划中', '还没有做，用来确认以后布局放得下。做之前要先把设计稿补全，经人同意。'],
 ]
 /** done：和代码一致。review：新设计，等人确认，还不能照着写代码。plan：以后的想法 */
@@ -884,9 +971,23 @@ const SCREENS = [
     { id: 'chat-mode-running', title: '运行中切换', code: ['PermissionModeMenu', 'ModelMenu'], note: '菜单底部多一行说明：从下一轮开始生效。模型菜单也有这一行。', make: () => talk([...READ, step('Run', 'pnpm test', 'in_progress')], { status: 'ready', running: true }, { menu: 'mode' }) },
     { id: 'chat-switch-failed', title: '切换失败', code: ['Composer'], note: '在输入框上面写明现在实际用的是什么，按钮也仍然显示原来的。', make: () => talk([...READ, reply('<p>I read both files. Which rules should a code follow?</p>')], { status: 'ready', switchFailed: 'mode' }) },
 
+    /* ---------- 记忆 ---------- */
+    { id: 'memory-list', title: '记忆页面', code: ['MemoryPage', 'Sidebar'], note: '从侧栏底部的 Memory 进来，整个项目共用。一条占一行，太长就换行显示。右边是最后一次修改的日期，几条互相冲突时，以时间最新的为准。点一条就能改，鼠标移上去，日期换成删除按钮。可以真的试：改完以后打开一个以前的会话，发一条消息，就会看到 Memory updated。', make: () => memory({ hover: 'memory,1' }) },
+    { id: 'memory-empty', title: '还没有记忆', code: ['MemoryPage', 'EmptyState'], note: '写明记忆是什么、谁会用到，并举一个例子。', make: () => memory({ p: 1, b: 0 }) },
+    { id: 'memory-add', title: '添加一条', code: ['MemoryPage'], note: '点 Add memory，在列表最后写。回车保存，Esc 取消。粘贴进来的换行变成空格，因为一条就是一行。', make: () => memory({ edit: { at: 4, text: 'Prices already include tax.' } }) },
+    { id: 'memory-edit', title: '修改一条', code: ['MemoryPage'], note: '在原来的位置改，一次只改一条。改了还没保存时点别的，光标会回到这里，不会丢。离开页面再回来，没保存的文字也还在。清空以后不能保存，要去掉就用删除。保存后日期换成今天，位置不变。', make: () => memory({ edit: { at: 1, text: 'Use pnpm, not npm or yarn.' } }) },
+    { id: 'memory-deleted', title: '删除以后', code: ['MemoryPage'], note: '马上删掉，不弹窗确认，因为只有一句话。旁边可以撤销，到做下一件事或者离开这个页面为止。', make: () => memory({ deleted: { at: 1, item: samples()[0].memory[1], text: 'Use pnpm, not npm.' } }, (s) => s.projects[0].memory.splice(1, 1)) },
+    { id: 'memory-long', title: '太长了', code: ['MemoryPage'], note: '全部加起来超过 4,000 个字符时提醒，照样能保存。它不算出错，也不是在等用户处理，所以不用红色和橙色。', make: () => memory({}, (s) => { s.projects[0].memory = LONG_MEMORY.map((text, i) => ({ text, when: `Dec ${1 + Math.floor(i / 3)}, 2026` })) }) },
+    { id: 'memory-save-failed', title: '保存失败', code: ['MemoryPage'], note: '写好的文字还在，可以直接再点一次。', make: () => memory({ edit: { at: 4, text: 'Prices already include tax.', problem: 'failed' } }) },
+    { id: 'memory-delete-failed', title: '删除失败', code: ['MemoryPage'], note: '那一条还在，在列表下面说明，可以再删一次。', make: () => memory({ dropProblem: 'failed', hover: 'memory,1' }) },
+    { id: 'memory-changed', title: '文件在别处被改过', code: ['MemoryPage'], note: '页面开着时，用户或者别的程序直接改了 memory.md。这时不保存，免得盖掉那边的改动。点 Reload 换成最新的列表（手动写进文件的那条没有日期，算最早的），正在写的文字不动，再点一次 Save 就好。', make: () => memory({ outside: [...samples()[0].memory.slice(0, 2), { text: 'Do not edit files in shop-api/generated.' }], edit: { at: 4, text: 'Prices already include tax.', problem: 'changed' } }) },
+    { id: 'memory-not-loaded', title: '读不出来', code: ['MemoryPage', 'EmptyState'], note: '不能显示成“还没有记忆”，用户会以为全没了。这时也不能添加，否则会盖掉原来的文件。', make: () => memory({ memory: 'failed' }) },
+    { id: 'memory-updated', title: '旧会话收到新记忆', code: ['ChatView'], note: '改过记忆以后，在以前的会话里发消息，新的记忆跟着这条消息一起发给 agent，下面写一行 Memory updated。只在变了的时候出现；新会话一开始就带着，不写。', make: () => state({}, (s) => { shop(s)[1].chats[0].items.push(user('Subtract the coupon from the total.'), { kind: 'memory' }, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'), reply('<p>The coupon is now subtracted from the total. Both amounts are in cents, so nothing is rounded twice.</p>')) }) },
+    { id: 'memory-skipped', title: '新会话没带上记忆', code: ['Composer'], note: '记忆读不出来时，会话照样能开始，在输入框上面说明。和“设定的模型没有了”用的是同一个位置，发出消息后消失。', make: () => state({ c: -1 }, (s) => { const bot = shop(s)[1]; bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'Memory could not be loaded, so this chat started without it.' } }) },
+
     /* ---------- 计划中 ---------- */
     { id: 'plan-agents', status: 'plan', title: '多个 agent', code: [], note: '接入 Claude Code 和 Gemini CLI 以后，每个一行，点了切换。这两个还没有放 logo，先用首字母代替。', make: () => state({ c: -1, agent: 'many', dialog: newBot({ name: 'Frontend' }) }) },
-    { id: 'plan-assets', status: 'plan', title: '文档、记忆和 Skill', code: [], note: '固定在侧栏底部，整个项目共用。点进去以后的画面还没有设计。', make: () => state({ plan: true }) },
+    { id: 'plan-assets', status: 'plan', title: '文档和 Skill', code: [], note: '和 Memory 放在一起，固定在侧栏底部，整个项目共用。点进去以后的画面还没有设计。', make: () => state({ assets: ['doc', 'memory', 'skill'] }) },
 ]
 
 /* ---------- 画面里的操作。键就是按钮上的 data-do，参数是 data-a ---------- */
@@ -930,13 +1031,32 @@ function begin(item) {
     })
 }
 
+/** 离开 Memory 页面，没保存的文字留到下次 */
+function leaveMemory() {
+    if (s.memory) project().unsaved = s.edit
+    Object.assign(s, { memory: false, edit: null, deleted: null, dropProblem: '' })
+}
+/** 开始写一条。上一条改了还没保存的话，不换，光标回到那里 */
+function startEdit(at, text) {
+    const { edit } = s, before = edit && (project().memory[edit.at]?.text ?? '')
+    if (!edit || edit.text === before) Object.assign(s, { edit: { at, text }, deleted: null, dropProblem: '' })
+    s.focusEdit = true
+}
+const memoryText = () => project().memory.map(({ text }) => text).join('\n')
+/** 改记忆。先记下每个会话知道的是哪一份，以后在里面发消息时才看得出变没变 */
+function changeMemory(change) {
+    for (const bot of bots()) for (const item of bot.chats) item.knows ??= memoryText()
+    change(project().memory)
+    Object.assign(s, { deleted: null, dropProblem: '' })
+}
+
 const DO = {
     menu: (name) => { s.menu = s.menu === name ? '' : name },
-    project: (p) => Object.assign(s, { p: Number(p), b: 0, c: -1, menu: '', load: '' }),
-    bot: (b) => { Object.assign(s, { b: Number(b), c: -1 }); bots()[s.b].closed = false },
+    project: (p) => { leaveMemory(); Object.assign(s, { p: Number(p), b: 0, c: -1, menu: '', load: '' }) },
+    bot: (b) => { leaveMemory(); Object.assign(s, { b: Number(b), c: -1 }); bots()[s.b].closed = false },
     toggle: (b) => { bots()[b].closed = !bots()[b].closed },
     all: (b) => { bots()[b].all = !bots()[b].all },
-    chat: (at) => { [s.b, s.c] = pair(at) },
+    chat: (at) => { leaveMemory(); [s.b, s.c] = pair(at) },
     fold: (i) => {
         const item = currentChat(s), first = item.items[i], live = item.running && i > item.items.findLastIndex((x) => x.kind === 'user')
         const group = item.items.slice(i, item.items.findIndex((x, j) => j > i && x.kind !== 'tool') >>> 0)
@@ -963,6 +1083,9 @@ const DO = {
         chats.unshift(item)
         Object.assign(item, { text: '', notice: '' })
         item.items.push(user(text))
+        // 记忆在上次发给它以后变过
+        if (item.knows && item.knows !== memoryText()) item.items.push({ kind: 'memory' })
+        delete item.knows
         s.c = 0
         begin(item)
     },
@@ -971,6 +1094,39 @@ const DO = {
     startOver: () => { const text = currentChat(s).items.pop().text; s.c = -1; currentChat(s).text = text },
     reload: () => { if (s.load) Object.assign(s, s.load === 'projects' ? state({ c: -1 }) : { load: '' }); else currentChat(s).unread = false },
 
+    openMemory: () => Object.assign(s, { memory: true, c: -1, edit: project().unsaved ?? null }),
+    addMemory: () => startEdit(project().memory.length, ''),
+    editMemory: (i) => startEdit(Number(i), project().memory[i].text),
+    cancelMemory: () => { s.edit = null },
+    saveMemory: () => {
+        const text = s.edit.text.replace(/\s*\n\s*/g, ' ').trim()
+        if (!text) return
+        if (s.outside || s.saveFails) { s.edit.problem = s.outside ? 'changed' : 'failed'; s.saveFails = false; return }
+        // 改过就换成现在的时间；没改就保存的话，时间不变
+        if (text !== project().memory[s.edit.at]?.text) changeMemory((list) => { list[s.edit.at] = { text, when: 'Dec 24, 2026' } })
+        s.edit = null
+    },
+    dropMemory: (i) => {
+        const at = Number(i), item = project().memory[at]
+        if (s.outside || s.saveFails) return Object.assign(s, { deleted: null, dropProblem: s.outside ? 'changed' : 'failed', saveFails: false })
+        // 正在写的那条在后面的话，序号跟着变
+        if (s.edit && s.edit.at > at) s.edit.at -= 1
+        changeMemory((list) => list.splice(at, 1))
+        s.deleted = { at, item, text: item.text }
+    },
+    undoMemory: () => { const { at, item } = s.deleted; if (s.edit && s.edit.at >= at) s.edit.at += 1; changeMemory((list) => list.splice(at, 0, item)) },
+    reloadMemory: () => {
+        s.memory = true
+        if (!s.outside) return
+        // 正在改的那条已经不在了，就当作新加的一条
+        const { edit } = s, at = edit ? s.outside.findIndex(({ text }) => text === project().memory[edit.at]?.text) : -1
+        const list = s.outside
+        s.outside = null
+        changeMemory((old) => old.splice(0, old.length, ...list))
+        if (edit) s.edit = { at: at < 0 ? list.length : at, text: edit.text }
+        s.focusEdit = true
+    },
+
     newProject: () => Object.assign(s, { menu: '', dialog: newProject() }),
     settings: () => Object.assign(s, { menu: '', dialog: editProject(project()) }),
     addFolder: () => s.dialog.folders.push(PICKS.find((folder) => !s.dialog.folders.includes(folder)) ?? PICKS[0]),
@@ -978,7 +1134,7 @@ const DO = {
     mainFolder: (i) => s.dialog.folders.unshift(...s.dialog.folders.splice(i, 1)),
     saveProject: () => {
         const { isNew, name, folders } = s.dialog, saved = { name: name.trim() || base(folders[0]), folders }
-        if (isNew) { s.projects.push({ ...saved, bots: [{ ...GENERAL, chats: [] }] }); Object.assign(s, { p: s.projects.length - 1, b: 0, c: -1 }) } else Object.assign(project(), saved)
+        if (isNew) { s.projects.push({ ...saved, memory: [], bots: [{ ...GENERAL, chats: [] }] }); Object.assign(s, { p: s.projects.length - 1, b: 0, c: -1 }) } else Object.assign(project(), saved)
         s.dialog = null
     },
     newBot: () => { s.dialog = newBot({ icon: nextCharacter(bots()) }) },
@@ -1050,9 +1206,9 @@ const PAGES = [
     { id: 'shape', group: '基础', title: '形状和间距', note: '间距用 4 的倍数，同一类东西用同样的高度和间距。不用胶囊形按钮。靠细线和深浅区分层次，只有浮在内容上面的东西才有很淡的阴影。', body: () => `
         <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮、文字按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
         <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
-        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
+        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['Memory 入口', '高 34'], ['Memory 页面', '内容最宽 720，和聊天内容一样'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
     { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。Bot 用的小机器人见“Bot 的图标”。', body: () => `
-        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
+        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['memory', '记忆'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
         <section class="doc-group"><h2>动效</h2><p>只用来说明变化。系统开启“减弱动态效果”时，菜单直接出现，加载图标转得更慢。</p>${table(['什么时候', '怎么动'], [['悬停', '底色在 150ms 内变化'], ['菜单出现', '180ms，从下方 4px 处移上来并淡入'], ['正在进行', '加载图标一直转，这是唯一的循环动画']])}</section>` },
 
     { id: 'button', group: '组件', title: '按钮', code: ['Dialog', 'EmptyState', 'Composer'], note: '每个窗口里最多一个主按钮。按钮上写清楚做什么，比如 Create project、Delete bot。', body: () => [
@@ -1094,6 +1250,13 @@ const PAGES = [
         specs('步骤', '进行中展开，结束后收成一行，有失败的不收。', [spec('进行中', stepGroup([...READ, step('Run', 'pnpm test', 'in_progress'), step('Edit', 'shop-web/src/pages/coupon.tsx', 'pending')], { active: true }), 'wide'), spec('有失败的', stepGroup([step('', 'Search for "coupon" in shop-web'), step('Run', 'pnpm test', 'failed')], {}), 'wide'), spec('结束后', stepGroup(READ, {}))]),
         specs('批准请求', '', [spec('等你选', permissionCard(INSTALL, { bot: 'Frontend' }), 'wide'), spec('选过了', permissionCard({ ...INSTALL, chosen: 0 }, {}), 'wide'), spec('没选就结束了', permissionCard({ ...INSTALL, expired: true }, {}), 'wide')]),
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
+    ].join('') },
+    { id: 'memory-parts', group: '组件', title: '记忆', code: ['MemoryPage', 'Sidebar', 'ChatView'], note: '一条记忆就是一行字，所以不用对话框，在列表里直接改。', body: () => [
+        specs('侧栏底部的入口', '高 34，和 Bot 一样高，文字和 Bot 的名字对齐。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在 Memory 页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('memory', opts)), 'side-wide'))),
+        specs('一条记忆', '整行都能点，点了就改。右边是最后一次修改的日期；手动写进文件、没有时间的空着。', [spec('默认、悬停、很长、没有日期', `<div class="mem-list">${[{ text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' }, { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' }, { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' }, { text: 'Do not edit files in shop-api/generated.' }].map((item, i) => memoryRow(item, i, i === 1 ? 'is-hover' : '')).join('')}</div>`, 'wide')]),
+        specs('正在写', '添加和修改一样。没有内容时不能保存。', [['空的', { text: '' }], ['写好了', { text: 'Prices already include tax.' }], ['保存失败', { text: 'Prices already include tax.', problem: 'failed' }], ['文件在别处被改过', { text: 'Prices already include tax.', problem: 'changed' }]].map(([label, edit]) => spec(label, `<div class="mem-list">${memoryEdit(edit)}</div>`, 'wide'))),
+        specs('列表下面', '', [['平时', {}], ['删掉以后', { deleted: { text: 'Use pnpm, not npm.' } }], ['删除失败', { problem: 'failed' }], ['要删时，文件在别处被改过', { problem: 'changed' }]].map(([label, more]) => spec(label, `<div style="padding-top:12px">${memoryFoot(more)}</div>`, 'wide'))),
+        specs('提示', '', [spec('太长了', memoryTip(4750), 'wide'), spec('聊天记录里，这条消息带上了新的记忆', MEMORY_LINE)]),
     ].join('') },
     { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This chat uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
     { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: character('browser', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
@@ -1156,11 +1319,18 @@ function draw() {
     const same = held?.dataset.do ? `[data-do="${held.dataset.do}"]${held.dataset.a === undefined ? '' : `[data-a="${CSS.escape(held.dataset.a)}"]`}` : held?.dataset.field ? `[data-field="${held.dataset.field}"]` : held?.matches('textarea') ? '.composer textarea' : ''
     // 只有能打字的才有光标位置，按钮和下拉框没有
     const caret = held?.matches('input, textarea') ? [held.selectionStart, held.selectionEnd] : null
-    const wasOpen = Boolean(win.querySelector('.dialog'))
+    const wasOpen = Boolean(win.querySelector('.dialog')), before = win.querySelector('.mem-list')?.closest('.scroll').scrollTop ?? 0
     win.innerHTML = windowHtml(s)
     const scroll = win.querySelector('.scroll')
+    if (s.memory && scroll) scroll.scrollTop = before
     // 会话停在最新的内容；bot 的页面从头看起
     if (scroll && s.c >= 0) scroll.scrollTop = scroll.scrollHeight
+    if (s.focusEdit) {
+        s.focusEdit = false
+        const box = win.querySelector('[data-field="memory"]')
+        box?.focus()
+        return box?.setSelectionRange(box.value.length, box.value.length)
+    }
     if (!held) return
     // 窗口刚打开：有名字要填的停在名字上，否则停在第一个按钮
     if (!wasOpen && s.dialog) return (win.querySelector('.dialog input') ?? win.querySelector('.dialog button')).focus({ preventScroll: true })
@@ -1227,6 +1397,11 @@ document.addEventListener('input', (event) => {
         return document.querySelector('#win .send:not([data-do="stop"])')?.classList.toggle('on', target.value.trim() !== '')
     }
     const { field: name } = target.dataset
+    if (name === 'memory') {
+        s.edit.text = target.value
+        document.querySelector('#win .mem-edit .primary').disabled = !target.value.trim()
+        return
+    }
     s.dialog[name] = target.value
     // 换模型后，原来的强度不一定支持，回到默认
     if (name === 'model' && !effortsOf(target.value).includes(s.dialog.effort)) s.dialog.effort = ''
@@ -1237,6 +1412,7 @@ document.addEventListener('input', (event) => {
 document.addEventListener('keydown', (event) => {
     const typing = event.target.matches('input, textarea, select')
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches('#win .composer textarea')) { event.preventDefault(); DO.send(); draw() }
+    if (event.target.matches('#win [data-field="memory"]') && !event.isComposing && (event.key === 'Enter' || event.key === 'Escape')) { event.preventDefault(); DO[event.key === 'Enter' ? 'saveMemory' : 'cancelMemory'](); return draw() }
     if (event.key === 'Escape') { nav.classList.remove('open'); if (current?.make && (s.menu || s.dialog)) { Object.assign(s, s.menu ? { menu: '' } : { dialog: null }); draw() } }
     if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) turn(event.key === 'ArrowLeft' ? -1 : 1)
 })

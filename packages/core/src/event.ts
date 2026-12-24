@@ -88,11 +88,14 @@ export type AgentEvent =
      */
     | { type: 'turn_end'; reason: 'end_turn' | 'cancelled' | 'error' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
 
+/** 刚发出的那条消息带上了新的记忆，界面在它下面显示一行 Memory updated。由主进程发出，不是 agent 的事件 */
+export type MemoryUpdatedEvent = { type: 'memory_updated' }
+
 /**
- * core 发给界面的事件：在 AgentEvent 外面包一层，标明它属于哪个会话。
+ * 主进程发给界面的事件：在外面包一层，标明它属于哪个会话。
  * 同时开着多个会话时，界面按 sessionId 把事件分给对应的聊天窗口。
  */
 export type SessionEvent = {
     sessionId: string
-    event: AgentEvent
+    event: AgentEvent | MemoryUpdatedEvent
 }

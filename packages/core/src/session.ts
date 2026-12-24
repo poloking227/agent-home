@@ -9,6 +9,7 @@ import {
     PROTOCOL_VERSION,
     RequestError,
     type ClientConnection,
+    type ContentBlock,
     type NewSessionRequest,
     type RequestPermissionRequest,
     type RequestPermissionResponse,
@@ -16,7 +17,7 @@ import {
     type SessionUpdate,
     type SystemPrompt,
 } from '@agentclientprotocol/sdk'
-import { CODEX_MODE_IDS, codexAcpEntry, findCodex, globalAgentsMdNote } from './codex.ts'
+import { CODEX_MODE_IDS, codexAcpEntry, findCodex, globalAgentsMdNote, matchesCommand } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
@@ -35,7 +36,10 @@ export type SessionOptions = {
     /** 没有就用 agent 自己的默认模型 */
     modelId?: string
     effortId?: string
-    /** 恢复以前的会话：它的 AgentSession.id。文件夹和说明要和当时的一样。没有就是新建 */
+    /**
+     * 恢复以前的会话：它的 AgentSession.id。文件夹要和当时的一样。没有就是新建。
+     * 恢复时换了 instructions 也不会报错，但 Codex 仍然照以前的做，直到它压缩聊天内容，那时才换成新的
+     */
     resumeId?: string
 }
 
@@ -54,6 +58,9 @@ const STDERR_LIMIT = 8_000
  * ACP 的请求没有自带超时，不限时的话，对方卡住时会话会永远停在"启动中"。
  */
 const START_TIMEOUT_MS = 30_000
+
+/** 最多等这么久 agent 报来它的命令，见 AgentSession.isCommand。正常只要十几毫秒 */
+const COMMANDS_TIMEOUT_MS = 1_000
 
 /** 回答"取消"：用户停止了这一轮、关闭了会话，或者这一轮已经结束时，都这样回答还在等的权限请求 */
 const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } }
@@ -124,6 +131,12 @@ export class AgentSession {
     private readonly effortsByModel = new Map<string, ModelChoice[]>()
     /** 启动时有什么没能照设定来，可以直接给用户看；一切正常时没有 */
     notice?: string
+    /** agent 压缩完前面的聊天内容时调用，由使用会话的一方设置。压缩后，中途告诉过它的事可能已经丢了 */
+    onCompacted?: () => void
+    /** agent 有哪些命令，比如 compact。启动好以后还要几毫秒才报来，在那之前没有；以后变了会再报 */
+    private commands?: string[]
+    /** 命令报来时调用，让正在等的 isCommand 继续 */
+    private onCommands: () => void = () => {}
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
     private running = false
     /** close() 之后为 true，用来区分"被关掉"和"出错" */
@@ -213,7 +226,8 @@ export class AgentSession {
         const handshake = async (): Promise<AgentSession> => {
             const { agentCapabilities } = await connection.agent.request(methods.agent.initialize, {
                 protocolVersion: PROTOCOL_VERSION,
-                clientCapabilities: {},
+                // 压缩聊天内容时用专门的消息通知我们，见 onCompacted。不说明的话，它发来的是普通的步骤，只能靠标题去猜
+                clientCapabilities: { session: { compaction: {} } },
                 clientInfo: { name: 'agent-home', version: '0.1.0' },
             })
             // 不支持多个文件夹的 agent 可能直接忽略多出来的，用户会以为它看得到，所以宁可报错
@@ -287,8 +301,9 @@ export class AgentSession {
      * 不管怎么结束（正常、取消、出错），最后都会发出一个 turn_end，界面靠它恢复输入框。
      * agent 出错不会抛异常，而是变成 reason 为 'error' 的 turn_end；
      * 只有上一轮还没结束就又调用时才会抛异常，这是调用方的错误。
+     * @param note 和这条消息一起告诉 agent 的话，放在 text 前面，不是用户写的。text 是命令时不能有，见 isCommand
      */
-    async prompt(text: string): Promise<void> {
+    async prompt(text: string, note?: string): Promise<void> {
         if (this.running) {
             throw new Error('The previous turn is still running, cannot send a new message')
         }
@@ -296,7 +311,8 @@ export class AgentSession {
         try {
             // 整轮结束才会返回，中途的事件由 handleUpdate 交给 onEvent。
             // SDK 按收到的顺序逐条处理消息，所以返回时，这一轮的事件都已经处理完了
-            const { stopReason } = await this.connection.agent.request(methods.agent.session.prompt, { sessionId: this.id, prompt: [{ type: 'text', text }] })
+            const prompt: ContentBlock[] = [note, text].filter((part) => part !== undefined).map((part) => ({ type: 'text', text: part }))
+            const { stopReason } = await this.connection.agent.request(methods.agent.session.prompt, { sessionId: this.id, prompt })
             this.onEvent(toTurnEnd(stopReason))
         } catch (error) {
             // 走到这里有两种情况：close() 关掉了会话，或者 agent 出错（进程崩溃、请求失败等）
@@ -313,8 +329,27 @@ export class AgentSession {
         }
     }
 
+    /**
+     * 一条消息是不是 agent 自己的命令，比如 /compact。命令要放在最前面 agent 才认得，所以不能带 note。
+     * 恢复会话后马上发消息时，往往还没收到有哪些命令，所以要等一下；一直没收到就按样子判断。
+     */
+    async isCommand(text: string): Promise<boolean> {
+        if (!this.commands && matchesCommand(text)) {
+            await new Promise<void>((resolve) => {
+                this.onCommands = resolve
+                setTimeout(resolve, COMMANDS_TIMEOUT_MS)
+            })
+        }
+        return matchesCommand(text, this.commands)
+    }
+
     /** agent 报告进展时，由 start() 里登记的处理函数调用 */
     private handleUpdate(update: SessionUpdate): void {
+        if (update.sessionUpdate === 'available_commands_update') {
+            this.commands = update.availableCommands.map(({ name }) => name)
+            this.onCommands()
+        }
+        if (update.sessionUpdate === 'compaction_update' && update.status === 'completed') this.onCompacted?.()
         const event = toAgentEvent(update, this.folders)
         if (event && !this.closed) this.onEvent(event)
     }

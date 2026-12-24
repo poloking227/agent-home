@@ -24,6 +24,13 @@ test('text becomes deltas, everything the page cannot show is dropped', () => {
     assert.equal(toAgentEvent({ sessionUpdate: 'plan', entries: [] }, FOLDERS), null)
 })
 
+test('compacting the chat is shown as a step', () => {
+    const compact = (status: string) => toAgentEvent({ sessionUpdate: 'compaction_update', compactionId: 'c', status }, FOLDERS)
+    assert.deepEqual(compact('in_progress'), { type: 'tool_call', toolCallId: 'c', title: 'Compact conversation', status: 'in_progress' })
+    assert.deepEqual(compact('completed'), { type: 'tool_call_update', toolCallId: 'c', status: 'completed' })
+    assert.deepEqual(compact('cancelled'), { type: 'tool_call_update', toolCallId: 'c', status: 'failed' })
+})
+
 test('paths are shortened, but stay full outside the project', () => {
     const outside = path.resolve('/work/app-old/a.ts')
     const locations = [path.join(APP, 'src', 'a.ts'), path.join(API, 'b.ts'), outside].map((file) => ({ path: file }))

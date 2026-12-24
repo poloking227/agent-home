@@ -47,6 +47,19 @@ test('changing a session keeps the rest of it', async (t) => {
     assert.deepEqual(await store.get(projectId, ID), { ...session, permissionMode: 'auto', updatedAt: 2, modelSettings: undefined })
 })
 
+test('what the agent knows of the memory is saved, but not listed', async (t) => {
+    const { store, projectId, session } = await createSession(t)
+    await store.update(projectId, ID, { memory: '- Use pnpm.' })
+    assert.equal((await store.get(projectId, ID))?.memory, '- Use pnpm.')
+    assert.ok(!('memory' in (await store.list(projectId))[0]!))
+    // 存过以后，别的改动不能把它弄丢
+    await store.update(projectId, ID, { updatedAt: 2 })
+    assert.deepEqual(await store.get(projectId, ID), { ...session, memory: '- Use pnpm.', updatedAt: 2, modelSettings: undefined })
+    // null 是说不准它知道哪份，会话照样要能打开
+    await store.update(projectId, ID, { memory: null })
+    assert.equal((await store.get(projectId, ID))?.memory, null)
+})
+
 test('changing a deleted session does not bring it back', async (t) => {
     const { store, projectId } = await createSession(t)
     await Promise.all([store.delete(projectId, ID), store.update(projectId, ID, { updatedAt: 2 })])
@@ -111,6 +124,9 @@ test('pieces of one reply are saved as one entry, in order', async (t) => {
         { type: 'tool_call', toolCallId: 't', kind: 'read', title: 'src/app.ts', status: 'pending' },
         { type: 'message_delta', messageId: 'b', text: 'Done.' },
         { type: 'turn_end', reason: 'end_turn' },
+        { type: 'user', text: 'Go on' },
+        { type: 'memory_updated' },
+        { type: 'turn_end', reason: 'end_turn' },
     ]
     for (const entry of entries) recorder.add(entry)
     assert.deepEqual(await store.readHistory(projectId, ID), [
@@ -120,6 +136,9 @@ test('pieces of one reply are saved as one entry, in order', async (t) => {
         { type: 'message_delta', messageId: 'b', text: 'Second.' },
         { type: 'tool_call', toolCallId: 't', kind: 'read', title: 'src/app.ts', status: 'pending' },
         { type: 'message_delta', messageId: 'b', text: 'Done.' },
+        { type: 'turn_end', reason: 'end_turn' },
+        { type: 'user', text: 'Go on' },
+        { type: 'memory_updated' },
         { type: 'turn_end', reason: 'end_turn' },
     ])
 })

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { globalAgentsMdNote } from '../src/codex.ts'
+import { globalAgentsMdNote, matchesCommand } from '../src/codex.ts'
 import { createWorkspace } from './helpers.ts'
 
 test('without a global AGENTS.md there is no note, or Codex would ignore the one in the project', async (t) => {
@@ -52,4 +52,15 @@ test('a named pipe is skipped instead of waiting for it forever', { skip: proces
     const { root, app } = await createWorkspace(t)
     await promisify(execFile)('mkfifo', [path.join(root, 'AGENTS.md')])
     assert.equal(await globalAgentsMdNote(app, root), undefined)
+})
+
+test('only the commands the agent reported count, whatever their case', () => {
+    const names = ['compact', 'review', 'review-branch']
+    for (const text of ['/compact', ' /review the last commit', '/review-branch\ndev', '/Compact', '/ compact']) assert.equal(matchesCommand(text, names), true, text)
+    for (const text of ['/login 页面打不开', '/tmp is full', '/Users/me/app/index.ts is broken', 'Run /compact', '/', 'hi']) assert.equal(matchesCommand(text, names), false, text)
+})
+
+test('while the commands are unknown, one word after the slash may be any of them', () => {
+    for (const text of ['/compact', '/login 页面打不开']) assert.equal(matchesCommand(text), true, text)
+    for (const text of ['/Users/me/app/index.ts is broken', '/login，页面打不开', 'Run /compact', '/', 'hi']) assert.equal(matchesCommand(text), false, text)
 })
