@@ -66,7 +66,7 @@ export class DocStore {
         const problem = isNewTitle ? findTitleProblem(title) : undefined
         if (problem) return { ok: false, error: problem }
 
-        const saved = await this.projects.withProject(projectId, async (projectFolder): Promise<SaveDocResult> => {
+        const save = async (projectFolder: string): Promise<SaveDocResult> => {
             const folder = path.join(projectFolder, FOLDER)
             if (isNewTitle && (await isTaken(folder, title, previous?.title))) return { ok: false, error: 'Another doc already has this title.' }
 
@@ -75,9 +75,10 @@ export class DocStore {
             if (source === undefined) {
                 return { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
             }
+            let current: NewVersion | undefined
             let history: StoredHistory | undefined
             if (previous) {
-                const current = await readCurrent(source, previous.title)
+                current = await readCurrent(source, previous.title)
                 const text = toText(current.data)
                 // previous 也照读文件的方式处理一遍：网页传来的要是带着 \r，写进去再读出来就不一样了，每次保存都会说在别处改过
                 const isChanged = text !== toText(Buffer.from(previous.text))
@@ -109,10 +110,14 @@ export class DocStore {
             }
 
             const data = Buffer.from(doc.text)
-            const updatedAt = await replaceFile(source, target, data)
+            const updatedAt = await replaceFile(source, target, data, async () => {
+                if (current && (await isChangedSince(source, current))) return false
+                return !isNewTitle || !(await isTaken(folder, title, previous?.title))
+            })
             await record(projectFolder, history, { title, data, savedAt: updatedAt, by: 'user' })
             return { ok: true, doc: { title, updatedAt } }
-        })
+        }
+        const saved = await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => save(projectFolder)))
         return saved ?? { ok: false, error: 'This project no longer exists.' }
     }
 
@@ -120,17 +125,20 @@ export class DocStore {
     async delete(projectId: string, title: string): Promise<void> {
         const projectFolder = this.projects.folderOf(projectId)
         if (!projectFolder) return
-        await this.projects.exclusive(projectId, async () => {
+        const remove = async (): Promise<void> => {
             const file = await findFile(path.join(projectFolder, FOLDER), title)
             if (file === undefined) return
             const histories = await listHistories(projectFolder)
-            const history = await keep(projectFolder, histories, findHistory(histories, title), await readCurrent(file, title))
+            const current = await readCurrent(file, title)
+            const history = await keep(projectFolder, histories, findHistory(histories, title), current)
+            if (await isChangedSince(file, current)) throw new FileChangedError()
             await rm(file, { force: true })
             // 文件已经删了，没记下时间也算删掉：和在 App 外面删的一样，仍然能找回
             await writeHistory(projectFolder, { ...history, deletedAt: Date.now() }).catch((error: unknown) =>
                 console.warn('[doc-store] could not note when a doc was deleted:', error),
             )
-        })
+        }
+        await this.projects.exclusive(projectId, () => retryIfChanged(remove))
     }
 
     /** 一篇文档的历史。文件不在了，但是历史还在的也能读。没有这一篇，或者读不出来时抛出错误 */
@@ -167,7 +175,7 @@ export class DocStore {
 
     /** 把正文换成第 number 版的，标题不变。文档已经删掉的话就是找回，这时标题要没有被占用。写不进去时抛出错误，原来的样子不变 */
     async restore(projectId: string, historyId: string, number: number): Promise<SaveDocResult> {
-        const restored = await this.projects.withProject(projectId, async (projectFolder): Promise<SaveDocResult> => {
+        const restore = async (projectFolder: string): Promise<SaveDocResult> => {
             const histories = await listHistories(projectFolder)
             const history = histories.find(({ id }) => id === historyId)
             if (!history) return { ok: false, error: 'The history of this doc no longer exists.' }
@@ -178,6 +186,7 @@ export class DocStore {
             const title = titleOf(history)
             const target = path.join(folder, nameOf(title))
             let updated: StoredHistory
+            let isReady: () => Promise<boolean>
             if (history.deletedAt === undefined && (await findFile(folder, title)) !== undefined) {
                 const current = await readCurrent(target, title)
                 try {
@@ -190,6 +199,7 @@ export class DocStore {
                     }
                 }
                 if (isSameContent(current.data, data)) return { ok: true, doc: { title, updatedAt: current.savedAt } }
+                isReady = async () => !(await isChangedSince(target, current))
             } else {
                 // 不检查标题合不合规矩：原来就叫这个名字的，要能放回去
                 if (await isTaken(folder, title, undefined)) return { ok: false, error: `Another doc is called “${title}” now. Rename that one first, then restore this one.` }
@@ -197,9 +207,10 @@ export class DocStore {
                 // 先改成没有删掉，再写文件。反过来的话，文件写好了、这一步却失败，它就和以前的历史断开了，下次读到时会另外新建一份
                 updated = { ...history, deletedAt: undefined }
                 if (history.deletedAt !== undefined) await writeHistory(projectFolder, updated)
+                isReady = async () => !(await isTaken(folder, title, undefined))
             }
             try {
-                const updatedAt = await replaceFile(target, target, data)
+                const updatedAt = await replaceFile(target, target, data, isReady)
                 await record(projectFolder, updated, { title, data, savedAt: updatedAt, by: 'user', restored: number })
                 return { ok: true, doc: { title, updatedAt } }
             } catch (error) {
@@ -207,7 +218,8 @@ export class DocStore {
                 if (history.deletedAt !== undefined) await writeHistory(projectFolder, history).catch(() => {})
                 throw error
             }
-        })
+        }
+        const restored = await this.projects.withProject(projectId, (projectFolder) => retryIfChanged(() => restore(projectFolder)))
         return restored ?? { ok: false, error: 'This project no longer exists.' }
     }
 
@@ -332,6 +344,37 @@ async function readCurrent(file: string, title: string): Promise<NewVersion> {
     return { title, data: await readFile(file), savedAt: await readTime(file), by: 'outside' }
 }
 
+/** 正要动一个文件，发现它又变了，见 retryIfChanged */
+class FileChangedError extends Error {
+    override message = 'This doc is being changed by another program.'
+}
+
+/** 从头再来几次还在变，就不动它了 */
+const MAX_ATTEMPTS = 3
+
+/**
+ * 从读到文件现在的样子，到真正盖掉或者删掉它，中间要读写历史，有好几毫秒。别的程序正好在这时候写了它的话，写的还没有存进历史。
+ * 所以动文件之前要再看一次，变了就抛出 FileChangedError，在这里从头再来：保存会发现在别处改过，删除和恢复会先把新的内容存进历史。
+ */
+async function retryIfChanged<T>(work: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await work()
+        } catch (error) {
+            if (!(error instanceof FileChangedError) || attempt === MAX_ATTEMPTS) throw error
+        }
+    }
+}
+
+/** 文件是不是和刚才读到的不一样了，包括已经没有了 */
+async function isChangedSince(file: string, { data }: NewVersion): Promise<boolean> {
+    const latest = await readFile(file).catch((error: unknown) => {
+        if (isNotFound(error)) return undefined
+        throw error
+    })
+    return latest === undefined || Buffer.compare(latest, data) !== 0
+}
+
 /** 没有标成删掉、标题完全相同的历史。它的文档可能还在，也可能在 App 外面删掉了，我们不知道 */
 function findNamed(histories: StoredHistory[], title: string): StoredHistory[] {
     return histories.filter((history) => history.deletedAt === undefined && titleOf(history) === title)
@@ -386,8 +429,9 @@ function toDocHistory({ id, versions }: StoredHistory): DocHistory {
  * 写一篇文档，返回写完以后文件的修改时间。source 是它现在的文件，新建时和 target 一样。和 writeText 一样先写完临时文件再盖上去，不同的是：
  * - 临时文件的名字不带标题：80 个汉字再加上后缀，会超过 Linux 上文件名 255 字节的限制
  * - 标题变了时先给旧文件改名。不能写好新的再删旧的：只改大小写时，在 macOS 上它们是同一个文件，会把刚写好的删掉
+ * @param isReady 都准备好了、动文件之前再看一次，返回 false 就不动，抛出 FileChangedError。越晚看，别的程序能插进来的时间越短
  */
-async function replaceFile(source: string, target: string, data: Uint8Array): Promise<number> {
+async function replaceFile(source: string, target: string, data: Uint8Array, isReady: () => Promise<boolean>): Promise<number> {
     const folder = path.dirname(target)
     const temporary = path.join(folder, `.${randomUUID()}.tmp`)
     let renamed = false
@@ -396,6 +440,7 @@ async function replaceFile(source: string, target: string, data: Uint8Array): Pr
         await writeFile(temporary, data, { mode: 0o600 })
         // 改名不会改变修改时间，所以先读好。换上去以后再读的话，读不出来就会说没存成，其实已经存好了
         const updatedAt = await readTime(temporary)
+        if (!(await isReady())) throw new FileChangedError()
         if (source !== target) {
             await rename(source, target)
             renamed = true

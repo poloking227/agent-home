@@ -441,6 +441,97 @@ test('a deleted doc can still be found when the time could not be noted', async 
     assert.equal(await store.read(projectId, 'Notes'), 'one')
 })
 
+/* ---------- 别的程序正好同时在写 ---------- */
+
+/** 每次读完 target（一个文件，或者一个文件夹里有什么）以后马上做一件事，就像别的程序正好在这时候写了东西。一共做 times 次 */
+function rightAfterReading(t: TestContext, name: 'readFile' | 'readdir', target: string, act: (time: number) => Promise<void>, times = 1): void {
+    const original = fs[name] as (...args: unknown[]) => Promise<unknown>
+    let count = 0
+    const followed = async (...args: unknown[]): Promise<unknown> => {
+        const result = await original(...args)
+        if (args[0] === target && count < times) await act(++count)
+        return result
+    }
+    t.mock.method(fs, name, followed as never)
+    applyFsMocks(t)
+}
+
+test('what another program writes at the same moment is not lost by saving, deleting or restoring', async (t) => {
+    const theirs = 'written by another program'
+    const versions = [`3 outside Notes: ${theirs}`, '2 user Notes: two', '1 user Notes: one']
+    const prepare = async (t: TestContext): Promise<DocWorkspace & { id: string; file: string }> => {
+        const opened = await openProject(t)
+        for (const text of ['one', 'two']) await save(opened, 'Notes', text)
+        const file = path.join(opened.folder, 'Notes.md')
+        const id = await onlyId(opened)
+        rightAfterReading(t, 'readFile', file, () => writeFile(file, theirs))
+        return { ...opened, id, file }
+    }
+    await t.test('saving asks which one to keep', async (t) => {
+        const opened = await prepare(t)
+        const saved = await opened.store.save(opened.projectId, { title: 'Notes', text: 'mine' }, { title: 'Notes', text: 'two' })
+        assert.ok(!saved.ok && saved.changed)
+        assert.equal(await readFile(opened.file, 'utf8'), theirs)
+        assert.deepEqual(await showDoc(opened, 'Notes'), versions)
+    })
+    await t.test('so does saving with a new title', async (t) => {
+        const opened = await prepare(t)
+        const saved = await opened.store.save(opened.projectId, { title: 'Moved', text: 'mine' }, { title: 'Notes', text: 'two' })
+        assert.ok(!saved.ok && saved.changed)
+        assert.deepEqual(await readDocs(opened.folder), { Notes: theirs })
+    })
+    await t.test('deleting keeps it in the history', async (t) => {
+        const opened = await prepare(t)
+        await opened.store.delete(opened.projectId, 'Notes')
+        assert.deepEqual(await readdir(opened.folder), [])
+        assert.deepEqual(await showDeleted(opened), [versions])
+    })
+    await t.test('restoring keeps it in the history', async (t) => {
+        const opened = await prepare(t)
+        assert.ok((await opened.store.restore(opened.projectId, opened.id, 1)).ok)
+        assert.equal(await readFile(opened.file, 'utf8'), 'one')
+        assert.deepEqual(await showDoc(opened, 'Notes'), ['4 user Notes: one (version 1)', ...versions])
+    })
+})
+
+test('a doc that appears at the same moment is not replaced by creating or restoring one with its title', async (t) => {
+    const opened = await openProject(t)
+    const { store, projectId, folder } = opened
+    await save(opened, 'Old', 'old')
+    const id = await onlyId(opened)
+    await store.delete(projectId, 'Old')
+    const before = await showDeleted(opened)
+    let title = 'New'
+    rightAfterReading(t, 'readdir', folder, async () => writeFile(path.join(folder, `${title}.md`), 'theirs'), 1)
+    assert.deepEqual(await store.save(projectId, { title: 'New', text: 'mine' }), { ok: false, error: 'Another doc already has this title.' })
+
+    t.mock.restoreAll()
+    title = 'Old'
+    rightAfterReading(t, 'readdir', folder, async () => writeFile(path.join(folder, `${title}.md`), 'theirs'), 1)
+    assert.deepEqual(await store.restore(projectId, id, 1), { ok: false, error: 'Another doc is called “Old” now. Rename that one first, then restore this one.' })
+    assert.deepEqual(await readDocs(folder), { New: 'theirs', Old: 'theirs' })
+    // 没有找回来，还在 Deleted docs 里，时间也没变
+    assert.deepEqual(await showDeleted(opened), before)
+    assert.equal(typeof (await store.listDeleted(projectId))[0]?.deletedAt, 'number')
+})
+
+test('a doc that another program keeps writing is left alone after a few tries', async (t) => {
+    const opened = await openProject(t)
+    const { store, projectId, folder } = opened
+    await save(opened, 'Notes', 'one')
+    await save(opened, 'Notes', 'two')
+    const id = await onlyId(opened)
+    const file = path.join(folder, 'Notes.md')
+    rightAfterReading(t, 'readFile', file, (time) => writeFile(file, `theirs ${time}`), 100)
+    await assert.rejects(store.restore(projectId, id, 1), /another program/)
+    await assert.rejects(store.delete(projectId, 'Notes'), /another program/)
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+    // 最后写的还在，也没有留下临时文件
+    assert.match(await readFile(file, 'utf8'), /^theirs \d+$/)
+    assert.deepEqual(await readdir(folder), ['Notes.md'])
+})
+
 /* ---------- 恢复 ---------- */
 
 test('an earlier version can be restored, and so can the one it replaced', async (t) => {
