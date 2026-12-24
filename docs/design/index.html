@@ -812,6 +812,7 @@ function docsPage(s) {
     if (s.docs === 'edit') return docEditor(drafts[s.doc] ?? docs.find((item) => item.title === s.doc), s.doc || 'New doc', s.saved)
     if (s.docs === 'history' || s.docs === 'gone') return historyPage(s)
     if (s.docs === 'gone-list') return goneList(project)
+    if (s.docs === 'gone-failed') return `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="fill">${empty({ title: 'Deleted docs could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('openGoneList') })}</div></div></main>`
     if (s.docs === 'no-history') return `<main class="main">${historyTop(s.doc)}<div class="scroll"><div class="fill">${empty({ title: 'The history could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('openHistory') })}</div></div></main>`
     if (s.docs === 'broken') return `<main class="main">${docTop(s.doc, HISTORY_BUTTON)}<div class="scroll"><div class="fill">${empty({ title: 'This doc could not be loaded', text: 'Its file may be missing or damaged, or not saved as UTF\u20118 text. Bots may not be able to read it either. The history may still have an earlier version.', button: 'Try again', action: act('reloadDocs') })}</div></div></main>`
     if (s.docs === 'open') {
@@ -1152,7 +1153,7 @@ const samples = () => [
  * 这个页面上，edit 是正在写的那条（at 是第几条，等于总数就是新加的），deleted 是刚删掉的，dropProblem 是没删成的原因，
  * outside 是文件在别处被改成了什么，saveFails 表示下次保存会失败。
  * docs 是停在文档的哪个页面：list 列表、open 看一篇、edit 写一篇，failed 是列表读不出来，broken 是这一篇读不出来；doc 是哪一篇的标题，新建的是空字符串，
- * history 是这一篇的历史，no-history 是历史读不出来，gone-list 是删掉的文档，gone 是其中第 s.gone 篇；opened 是点开了哪几版，键是第几版，见 changeRow；problem 是没找回来的原因，
+ * history 是这一篇的历史，no-history 是历史读不出来，gone-list 是删掉的文档，gone-failed 是它们读不出来，gone 是其中第 s.gone 篇；opened 是点开了哪几版，键是第几版，见 changeRow；problem 是没找回来的原因，
  * docOutside 是这一篇在别处被改成了什么，saved 表示刚按 ⌘S 存好。没保存的内容在项目的 drafts 里。
  * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
@@ -1320,6 +1321,7 @@ const SCREENS = [
     { id: 'doc-history-restored', title: '恢复以后的历史', code: ['DocHistory'], note: '恢复算一次新的修改，排在最上面，写明恢复的是哪一版。中间的版本都还在，恢复错了可以再恢复回来。', make: () => docs('history', { doc: 'Coupon rules' }, (s) => { const doc = s.projects[0].docs[0], old = doc.history[1]; s.projects[0].docs = [{ ...doc, text: old.text, when: 'Dec 24, 2026', history: [{ title: doc.title, text: old.text, when: 'Dec 24, 2026, 4:02 PM', restored: old.when }, ...doc.history] }, ...s.projects[0].docs.slice(1)] }) },
     { id: 'doc-history-not-loaded', title: '历史读不出来', code: ['DocHistory', 'EmptyState'], note: '比如没有权限打开 doc-history 文件夹。这时照样能看文档，但保存和删除会失败，因为要先把现在的样子存进历史，见组件页里“没保存成的原因”。在 App 外面改过、却记不进历史时也显示这个：只给以前的版本，会让人把最上面一版当成现在的样子。', make: () => docs('no-history', { doc: 'Coupon rules' }) },
     { id: 'doc-deleted', title: '删掉的文档', code: ['DeletedDocs'], note: '在文档列表的右下角点 Deleted docs，有删掉的才有这个入口。最近删的在前。在 App 外面删的，只要 App 以前读到过，也能在这里找回，只是不知道是什么时候删的，排在最后。', make: () => docs('gone-list') },
+    { id: 'doc-deleted-not-loaded', title: '删掉的文档读不出来', code: ['DeletedDocs', 'EmptyState'], note: '文档列表右下角的 Deleted docs 照样显示，不能当成没有，否则用户会以为找不回来了。点进来说明原因，可以重试。', make: () => docs('gone-failed') },
     { id: 'doc-deleted-open', title: '看一篇删掉的', code: ['DocHistory', 'DocHeader'], note: '和历史是同一个页面，先看清楚内容再决定。右上角的 Restore 找回最后一版，展开别的版本也能从那里恢复。找回以后到看的页面，以前的历史接着用。Delete forever 是不能撤销的，用红字。', make: () => docs('gone', { opened: { 2: { shown: [] } } }) },
     { id: 'doc-deleted-taken', title: '找回时标题被占用', code: ['DocHistory'], note: '删掉以后又新建了同名的，算两篇，各有各的历史。这时不能直接找回，要先给现在那一篇改名。没找回成功的原因，点的是右上角的 Restore 就写在这里，点的是某一版里的就写在那一版的按钮下面。', make: () => docs('gone', { problem: 'taken' }, (s) => { const { docs } = s.projects[0]; s.projects[0].docs = [{ title: 'Holiday sale plan', text: 'Draft for next year.', when: 'Dec 23, 2026', history: [{ title: 'Holiday sale plan', text: 'Draft for next year.', when: 'Dec 23, 2026, 9:05 AM' }] }, ...docs] }) },
     { id: 'doc-deleted-forever', title: '彻底删除', code: ['DocHistory', 'DeleteDialog'], note: '不能撤销，所以要确认。这一篇和它的全部版本都从磁盘上删掉。如果不小心把密钥写进了文档，要这样才能删干净。', make: () => docs('gone', { dialog: { kind: 'delete', what: 'forever', title: 'Holiday sale plan' } }) },

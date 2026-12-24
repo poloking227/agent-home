@@ -16,14 +16,14 @@ type DocsPageProps = {
 
 /**
  * 停在哪一页。returned 表示在别的页面做完一件事才来的（存好了、放弃了、恢复了、彻底删除了），不是点进来的。
- * 后面两页是删掉的文档，docs 是全部，doc 是正在看的一篇。都是文档列表那里读到的，不再读
+ * 后面两页是删掉的文档，docs 是全部，doc 是正在看的一篇。都是文档列表那里读到的，不再读；那里没有读出来时 docs 是 null
  */
 type Place =
     | { page: 'list'; returned?: boolean }
     | { page: 'open'; title: string; returned?: boolean }
     | { page: 'edit'; draft: DocDraft }
     | { page: 'history'; title: string }
-    | { page: 'deleted'; docs: DeletedDoc[] }
+    | { page: 'deleted'; docs: DeletedDoc[] | null }
     | { page: 'deleted-history'; doc: DeletedDoc; docs: DeletedDoc[] }
 
 /** 项目的文档。总是从列表开始，点进去看一篇，再点 Edit 才能改，点 History 看以前的版本 */
@@ -86,7 +86,7 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
                 />
             )
         case 'deleted':
-            return <DeletedDocs docs={place.docs} onBack={backToList} onOpen={(doc) => setPlace({ page: 'deleted-history', doc, docs: place.docs })} />
+            return <DeletedDocs projectId={projectId} initialDocs={place.docs} onBack={backToList} onOpen={(doc, docs) => setPlace({ page: 'deleted-history', doc, docs })} />
         case 'deleted-history':
             return (
                 <DocHistory

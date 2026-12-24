@@ -17,8 +17,8 @@ type DocListProps = {
     onOpen: (title: string) => void
     /** 开始写新的一篇，或者接着写没保存的 */
     onEdit: (draft: DocDraft) => void
-    /** 点了右下角的 Deleted docs。docs 是这里已经读到的，至少有一篇 */
-    onOpenDeleted: (docs: DeletedDoc[]) => void
+    /** 点了右下角的 Deleted docs。docs 是这里已经读到的，null 是没有读出来 */
+    onOpenDeleted: (docs: DeletedDoc[] | null) => void
 }
 
 /** 列表下面的按钮 */
@@ -28,8 +28,9 @@ const FOOT_BUTTON = 'flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text
 export function DocList({ projectId, projectName, drafts, returned, onOpen, onEdit, onOpenDeleted }: DocListProps) {
     /** null 表示还没读完，通常只有几毫秒，这时什么都不显示 */
     const [docs, setDocs] = useState<DocInfo[] | null>(null)
-    /** 删掉的文档。有才显示右下角的 Deleted docs */
-    const [deletedDocs, setDeletedDocs] = useState<DeletedDoc[]>([])
+    /** 删掉的文档，null 表示读不出来。读不出来时不能当成没有，右下角的 Deleted docs 照样要显示，否则用户会以为找不回来了 */
+    const [deletedDocs, setDeletedDocs] = useState<DeletedDoc[] | null>([])
+    const hasDeleted = deletedDocs === null || deletedDocs.length > 0
     const [loadFailed, setLoadFailed] = useState(false)
     /** 每加一就重新读一次 */
     const [attempt, setAttempt] = useState(0)
@@ -66,13 +67,13 @@ export function DocList({ projectId, projectName, drafts, returned, onOpen, onEd
         }
     }
 
-    /** 读不出来时当作没有：少一个入口，列表照样能用 */
-    async function loadDeleted(): Promise<DeletedDoc[]> {
+    /** 读不出来时返回 null，不影响文档的列表 */
+    async function loadDeleted(): Promise<DeletedDoc[] | null> {
         try {
             return await listDeletedDocs(projectId)
         } catch (error) {
             console.error('[docs] loading the deleted docs failed:', error)
-            return []
+            return null
         }
     }
 
@@ -112,7 +113,7 @@ export function DocList({ projectId, projectName, drafts, returned, onOpen, onEd
                             They are still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without them.
                         </EmptyState>
                     </div>
-                ) : docs?.length === 0 && unlisted.length === 0 && deletedDocs.length === 0 ? (
+                ) : docs?.length === 0 && unlisted.length === 0 && !hasDeleted ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="No docs yet" action="New doc" onAction={addNew} actionRef={newRef}>
                             Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it.
@@ -151,7 +152,7 @@ export function DocList({ projectId, projectName, drafts, returned, onOpen, onEd
                                     <PlusIcon />
                                     New doc
                                 </button>
-                                {deletedDocs.length > 0 && (
+                                {hasDeleted && (
                                     <button type="button" onClick={() => onOpenDeleted(deletedDocs)} className={`ml-auto ${FOOT_BUTTON}`}>
                                         Deleted docs
                                     </button>
