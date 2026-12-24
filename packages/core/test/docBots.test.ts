@@ -71,6 +71,28 @@ test('a bot is told why a place cannot be changed', async (t) => {
     assert.deepEqual(await showDoc(opened, 'Rules'), ['1 user Rules: aaa and b'])
 })
 
+test('a file name copied from the list means that file, even if another doc is called like it', async (t) => {
+    const opened = await openProject(t)
+    const { store, projectId } = opened
+    // 列表里写成 Plan.md 和 Plan.md.md
+    await save(opened, 'Plan', 'same')
+    await save(opened, 'Plan.md', 'same')
+    done(await store.edit(projectId, 'Plan.md', 'same', 'first', BOT))
+    done(await store.edit(projectId, 'Plan.md.md', 'same', 'second', BOT))
+    assert.deepEqual([await store.read(projectId, 'Plan'), await store.read(projectId, 'Plan.md')], ['first', 'second'])
+    // 只有它的话，当成标题也找得到
+    await store.delete(projectId, 'Plan')
+    done(await store.edit(projectId, 'Plan.md', 'second', 'third', BOT))
+})
+
+test('a change says when the text it replaced was written', async (t) => {
+    const { store, projectId } = await openWith(t, 'a')
+    const [before] = await store.list(projectId)
+    const edited = done(await store.edit(projectId, 'Rules', 'a', 'b', BOT))
+    assert.equal(edited.replacedAt, before?.updatedAt)
+    assert.equal(done(await store.create(projectId, { title: 'New', text: 'a' }, BOT)).replacedAt, undefined)
+})
+
 test('an empty doc can be filled', async (t) => {
     const { store, projectId } = await openWith(t, '')
     done(await store.edit(projectId, 'Rules', '', 'new', BOT))

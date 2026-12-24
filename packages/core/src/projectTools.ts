@@ -32,6 +32,8 @@ export class ProjectTools {
     private readonly options: ProjectToolsOptions
     /** 这一轮里改过的文档，键是标题。再改同一篇时并进同一版 */
     private changedDocs = new Map<string, { historyId: string; number: number; created: boolean }>()
+    /** 排队中的最后一次修改，见 inTurn */
+    private last: Promise<unknown> = Promise.resolve()
 
     constructor(options: ProjectToolsOptions) {
         this.options = options
@@ -88,12 +90,28 @@ export class ProjectTools {
         this.changedDocs = new Map()
     }
 
-    private async changeMemory(change: (name: string) => Promise<ChangeMemoryResult>): Promise<ToolResult> {
-        return withoutErrors(async () => {
+    /** 一次做一个。agent 可能同时发来几个：同一篇文档的两次修改要知道对方写成了哪一版，才能并成一版 */
+    private inTurn(work: () => Promise<ToolResult>): Promise<ToolResult> {
+        const result = this.last.then(() => withoutErrors(work))
+        this.last = result
+        return result
+    }
+
+    /** 已经存好了，才通知别处。通知时出错（比如窗口刚关掉）不能说成没存成，否则 agent 会再存一遍 */
+    private saved(event: MemorySavedEvent | DocSavedEvent, written?: Written): void {
+        try {
+            this.options.onSaved(event, written)
+        } catch (error) {
+            console.error('[project-tools] could not show a saved change:', error)
+        }
+    }
+
+    private changeMemory(change: (name: string) => Promise<ChangeMemoryResult>): Promise<ToolResult> {
+        return this.inTurn(async () => {
             const result = await change(await this.options.botName())
             if (!result.ok) return { ok: false, text: result.error }
             const { before, items } = result
-            this.options.onSaved({ type: 'memory_saved', changeId: randomUUID(), change: result.change }, { what: 'memory', before: formatMemory(before), after: formatMemory(items) })
+            this.saved({ type: 'memory_saved', changeId: randomUUID(), change: result.change }, { what: 'memory', before: formatMemory(before), after: formatMemory(items) })
 
             const { after } = result.change
             const length = items.reduce((sum, { text }) => sum + text.length, 0)
@@ -102,8 +120,8 @@ export class ProjectTools {
         })
     }
 
-    private async createDoc(title: string, text: string, note: string): Promise<ToolResult> {
-        return withoutErrors(async () => {
+    private createDoc(title: string, text: string, note: string): Promise<ToolResult> {
+        return this.inTurn(async () => {
             const { docs, projectId, botName } = this.options
             const before = await this.listDocs()
             const result = await docs.create(projectId, { title: withoutExtension(title), text }, { bot: await botName(), note: toNote(note) })
@@ -112,15 +130,17 @@ export class ProjectTools {
         })
     }
 
-    private async editDoc(title: string, oldText: string, newText: string, note: string): Promise<ToolResult> {
-        return withoutErrors(async () => {
+    private editDoc(title: string, oldText: string, newText: string, note: string): Promise<ToolResult> {
+        return this.inTurn(async () => {
             const { docs, projectId, botName } = this.options
-            const earlier = this.changedDocs.get(title) ?? this.changedDocs.get(withoutExtension(title))
+            const earlier = this.changedDocs.get(withoutExtension(title)) ?? this.changedDocs.get(title)
             const before = await this.listDocs()
             const result = await docs.edit(projectId, title, oldText, newText, { bot: await botName(), note: toNote(note), merge: earlier })
             if (!result.ok) return { ok: false, text: result.error }
+            // 列出来以后、改之前，用户刚好又存了这一篇：agent 不知道，不能当成它知道的就是改完的样子
+            const isKnown = before?.find((doc) => doc.title === result.doc.title)?.updatedAt === result.replacedAt
             // 中间有别人改过的话，没有并进去，就不再是新建的那一版了
-            return this.docSaved(result, before, earlier !== undefined && earlier.created && result.historyId === earlier.historyId && result.version?.number === earlier.number)
+            return this.docSaved(result, isKnown ? before : undefined, earlier !== undefined && earlier.created && result.historyId === earlier.historyId && result.version?.number === earlier.number)
         })
     }
 
@@ -128,7 +148,7 @@ export class ProjectTools {
         if (historyId !== undefined && version) this.changedDocs.set(doc.title, { historyId, number: version.number, created })
         // 只换掉这一篇，不重新读：读到的可能还有别人刚改的，那些 agent 还不知道，不能当成它已经知道了
         const written = before && ({ what: 'docs', before: formatDocs(before), after: formatDocs([...before.filter(({ title }) => title !== doc.title), doc]) } as const)
-        this.options.onSaved({ type: 'doc_saved', title: doc.title, created, note: version?.note, lines: version?.lines, historyId, version: version?.number }, written)
+        this.saved({ type: 'doc_saved', title: doc.title, created, note: version?.note, lines: version?.lines, historyId, version: version?.number }, written)
         return { ok: true, text: `Saved. In the list of project docs it is now:\n${formatDocs([doc])}` }
     }
 

@@ -157,6 +157,58 @@ test('a change someone else made to another doc is not counted as known', async 
     assert.match(formatDocs(await store.list(projectId)), /Theirs/)
 })
 
+test('the agent is told again when the user saved the same doc right before its change', async (t) => {
+    const opened = await openTools(t)
+    const { call, store, projectId, written } = opened
+    await save(opened, 'Rules', 'one two')
+    const { list } = store
+    t.mock.method(store, 'list', async (id: string) => {
+        const docs = await list.call(store, id)
+        t.mock.restoreAll()
+        // 保存得太快的话，修改时间可能还在同一毫秒里
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        await save(opened, 'Rules', 'one two, by the user')
+        return docs
+    })
+    assert.match(await call('edit_doc', { title: 'Rules', old_text: 'one', new_text: '1', note: 'c' }), /^Saved/)
+    assert.equal(await store.read(projectId, 'Rules'), '1 two, by the user')
+    // 说不准它知道的是哪一份，不能当成它已经知道了
+    assert.deepEqual(written, [undefined])
+})
+
+test('two changes at the same moment are still one version', async (t) => {
+    const opened = await openTools(t)
+    const { call, store, projectId, events } = opened
+    await save(opened, 'Rules', 'one two')
+    const edit = (from: string, to: string): Promise<string> => call('edit_doc', { title: 'Rules.md', old_text: from, new_text: to, note: to })
+    await Promise.all([edit('one', '1'), edit('two', '2')])
+    assert.deepEqual(events.map((event) => event.type === 'doc_saved' && event.version), [2, 2])
+    assert.equal(await store.read(projectId, 'Rules'), '1 2')
+    // 前一个没做成，后一个照样要做
+    const answers = await Promise.all([edit('nothing', 'x'), edit('1', 'one')])
+    assert.deepEqual(answers.map((answer) => answer.startsWith('Saved')), [false, true])
+})
+
+test('a problem with showing it does not turn a saved change into a failed one', async (t) => {
+    const opened = await openTools(t)
+    const { memory, projectId, store } = opened
+    const logged = muteConsole(t, 'error')
+    const { tools } = new ProjectTools({
+        projectId,
+        memory,
+        docs: store,
+        botName: async () => 'Frontend',
+        onSaved: () => {
+            throw new Error('The window is gone.')
+        },
+    })
+    const run = (name: string, args: Record<string, string>) => tools.find((tool) => tool.name === name)?.run(args)
+    assert.equal((await run('add_memory', { text: 'Use pnpm.' }))?.ok, true)
+    assert.equal((await run('create_doc', { title: 'Plan', text: 'a', note: 'b' }))?.ok, true)
+    assert.equal((await memory.read(projectId)).length, 1)
+    assert.equal(logged(), 2)
+})
+
 test('a problem with the disk is an error for the agent, not a crash', async (t) => {
     const { call, folder, dataDir, projectId, events } = await openTools(t)
     const logged = muteConsole(t, 'error')

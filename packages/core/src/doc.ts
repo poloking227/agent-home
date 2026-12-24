@@ -26,8 +26,11 @@ export type SaveDocResult =
 
 /** bot 新建或修改一篇文档的结果 */
 export type BotDocResult =
-    /** version 是它在历史里的那一版。已经写好了，但是没记进历史时没有，下次读到时才补记 */
-    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion }
+    /**
+     * version 是它在历史里的那一版。已经写好了，但是没记进历史时没有，下次读到时才补记。
+     * replacedAt 是被换掉的那份的修改时间，新建的没有。和 bot 以为的不一样，就是别人刚改过
+     */
+    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion; replacedAt?: number }
     /** error 是告诉 agent 的话 */
     | { ok: false; error: string }
 

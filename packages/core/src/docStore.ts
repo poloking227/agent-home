@@ -20,8 +20,8 @@ export type BotAuthor = {
 /** 谁在写，记进历史里 */
 type Author = Pick<NewVersion, 'by' | 'bot' | 'note'> & Pick<BotAuthor, 'merge'>
 
-/** 写好了的话，history 是记好以后的历史，没记进去时没有 */
-type WriteResult = Exclude<SaveDocResult, { ok: true }> | { ok: true; doc: DocInfo; history?: StoredHistory }
+/** 写好了的话，history 是记好以后的历史，没记进去时没有；replacedAt 见 BotDocResult */
+type WriteResult = Exclude<SaveDocResult, { ok: true }> | { ok: true; doc: DocInfo; history?: StoredHistory; replacedAt?: number }
 
 /**
  * 文档的保存和读取。每篇一个文件：<项目的文件夹>/docs/<标题>.md。
@@ -87,12 +87,13 @@ export class DocStore {
 
     /**
      * bot 改一篇：把其中的 oldText 换成 newText，别的都不动，所以不会盖掉刚被别人改过的地方。
-     * oldText 要刚好出现一次，否则不知道改哪里；原来是空的文档才能是空字符串。标题带不带 .md 都可以。写不进去时抛出错误，原来的那篇不变
+     * oldText 要刚好出现一次，否则不知道改哪里；原来是空的文档才能是空字符串。写不进去时抛出错误，原来的那篇不变。
+     * @param title bot 看到的列表里写的是文件名，所以先去掉 .md 来找；没有这一篇，才当成标题本身就带着 .md
      */
     async edit(projectId: string, title: string, oldText: string, newText: string, author: BotAuthor): Promise<BotDocResult> {
         const edit = async (projectFolder: string): Promise<WriteResult> => {
             const folder = path.join(projectFolder, FOLDER)
-            const file = (await findFile(folder, title)) ?? (await findFile(folder, title.replace(/\.md$/i, '')))
+            const file = (await findFile(folder, title.replace(/\.md$/i, ''))) ?? (await findFile(folder, title))
             if (file === undefined) return { ok: false, error: 'There is no project doc with this title.' }
             const text = toText(await readFile(file))
             if (text === undefined) return { ok: false, error: 'This doc is not UTF-8 text, so it cannot be changed.' }
@@ -160,7 +161,7 @@ export class DocStore {
             return !isNewTitle || !(await isTaken(folder, title, previous?.title))
         })
         const recorded = await record(projectFolder, history, { title, data, savedAt: updatedAt, ...author }, merge)
-        return { ok: true, doc: { title, updatedAt }, history: recorded }
+        return { ok: true, doc: { title, updatedAt }, history: recorded, replacedAt: current?.savedAt }
     }
 
     /** 删除一篇，以后可以找回。要先存进历史，存不进去时抛出错误，不删。不存在时忽略。不用 withProject，原因见 BotStore.delete */
@@ -484,7 +485,7 @@ function toBotResult(result: WriteResult | undefined): BotDocResult {
     if (!result) return { ok: false, error: 'This project no longer exists.' }
     // changed 的说明是写给用户看的。刚读完就变了，再读一次就好
     if (!result.ok) return { ok: false, error: result.changed ? 'This doc is being changed right now. Read the file again, then try again.' : result.error }
-    return { ok: true, doc: result.doc, historyId: result.history?.id, version: result.history?.versions.at(-1) }
+    return { ok: true, doc: result.doc, historyId: result.history?.id, version: result.history?.versions.at(-1), replacedAt: result.replacedAt }
 }
 
 /** 这份历史的文档是不是已经删掉了，包括在 App 外面删的。titles 是还在的文档 */
