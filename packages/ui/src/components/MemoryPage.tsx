@@ -176,6 +176,17 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
     const adding = edit !== undefined && edit.original === undefined
     const add = () => startEdit({ at: items?.length ?? 0, text: '' })
     const length = memoryLength(items ?? [])
+    // 正在写的那一行 key 是固定的，不管在第几条：bot 删掉了上面的一条，它的序号会变，跟着换 key 的话输入框会重建，光标就跳走了
+    const editing = <div key="edit">{editor}</div>
+    const rows = (items ?? []).map((item, index) =>
+        edit && !adding && edit.at === index ? (
+            editing
+        ) : (
+            // 用序号当 key：文字可能重复，而且每一行都没有自己的状态
+            <MemoryRow key={index} item={item} onEdit={() => startEdit({ at: index, original: item.text, text: item.text })} onDelete={() => void remove(index)} />
+        ),
+    )
+    if (adding) rows.push(editing)
 
     return (
         <main className="flex min-w-0 flex-1 flex-col">
@@ -208,19 +219,7 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
                                     This memory is {length.toLocaleString('en-US')} characters long. Every chat carries all of it, so shorter works better. Try to stay under {MEMORY_LIMIT.toLocaleString('en-US')}.
                                 </div>
                             )}
-                            {(items.length > 0 || adding) && (
-                                <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">
-                                    {items.map((item, index) =>
-                                        edit && !adding && edit.at === index ? (
-                                            <div key={index}>{editor}</div>
-                                        ) : (
-                                            // 用序号当 key：文字可能重复，而且每一行都没有自己的状态
-                                            <MemoryRow key={index} item={item} onEdit={() => startEdit({ at: index, original: item.text, text: item.text })} onDelete={() => void remove(index)} />
-                                        ),
-                                    )}
-                                    {adding && <div>{editor}</div>}
-                                </div>
-                            )}
+                            {rows.length > 0 && <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">{rows}</div>}
                             <div className="-mt-3">
                                 {problem?.place === 'list' && (
                                     <p className="mx-3.5 mb-1">

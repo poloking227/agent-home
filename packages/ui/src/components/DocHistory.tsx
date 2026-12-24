@@ -234,6 +234,9 @@ function VersionDetails({ projectId, history, version, latestName, onRestore }: 
     const [problem, setProblem] = useState<string>()
     const selectId = useId()
 
+    /** 两版各是什么时候存的。开着的时候，bot 在同一轮里又改了其中一版的话，时间会变，要重新比 */
+    const savedAt = `${history.versions.find(({ number }) => number === base)?.savedAt} ${version.savedAt}`
+
     // 等的时候可能又换了一版来比，或者收起来了，ignore 让晚到的旧结果作废
     useEffect(() => {
         let ignore = false
@@ -248,8 +251,7 @@ function VersionDetails({ projectId, history, version, latestName, onRestore }: 
         return () => {
             ignore = true
         }
-        // 开着的时候，bot 在同一轮里又改了这一版，时间会变
-    }, [base, attempt, version.savedAt])
+    }, [base, attempt, savedAt])
 
     async function restore() {
         setProblem(undefined)
