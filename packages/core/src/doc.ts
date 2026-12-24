@@ -25,8 +25,8 @@ export type SaveDocResult =
     | { ok: false; error: string; changed?: true }
 
 /**
- * 把文档的列表写成文字给 agent 看，一行一篇，比如 "- 2026-12-24 15:30:07 Coupon rules.md"。
- * 时间精确到秒：内容变没变只能从它看出来，而一分钟里可能改好几次。
+ * 把文档的列表写成文字给 agent 看，一行一篇，比如 "- 2026-12-24 15:30:07.042 Coupon rules.md"。
+ * 时间精确到毫秒：内容变没变只能从它看出来，少写一点的话，紧接着又改一次就看不出来了。
  * 按标题排，不按时间：同样的一批文档，写出来的文字要一样，否则会以为变了。
  */
 export function formatDocs(docs: DocInfo[]): string {

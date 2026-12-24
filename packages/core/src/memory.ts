@@ -52,10 +52,10 @@ export function parseMemory(text: string): Memory[] {
 
 const pad = (value: number, length = 2): string => String(value).padStart(length, '0')
 
-/** 本地时间，精确到分钟，比如 "2026-12-24 15:30" */
-export function formatTime(ms: number, withSeconds = false): string {
+/** 本地时间，精确到分钟，比如 "2026-12-24 15:30"。exact 时精确到毫秒，后面多出 ":07.042" */
+export function formatTime(ms: number, exact = false): string {
     const date = new Date(ms)
-    return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}${withSeconds ? `:${pad(date.getSeconds())}` : ''}`
+    return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}${exact ? `:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}` : ''}`
 }
 
 /** 不存在的时间（比如 2 月 30 日）返回 undefined，否则 Date 会把它换算成另一天 */
