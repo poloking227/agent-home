@@ -1,8 +1,8 @@
 import type { DeletedDoc, DiffLine, DocHistory as History, DocVersion, SaveDocResult } from '@agent-home/core'
 import { useEffect, useId, useRef, useState } from 'react'
-import { deleteDocForever, diffDoc, listDocs, readDocHistory, restoreDoc } from '../bridge'
+import { deleteDocForever, diffDoc, listDocs, onBotSaved, readDocHistory, restoreDoc } from '../bridge'
 import type { DocDrafts } from '../docs/docDraft'
-import { compareOptions, describeDeleted, describeSame, describeVersion, formatVersionTime } from '../docs/docVersion'
+import { compareOptions, describeAuthor, describeDeleted, describeSame, describeVersion, formatVersionTime } from '../docs/docVersion'
 import { DeleteDialog } from './DeleteDialog'
 import { DiffView } from './DiffView'
 import { DocHeader } from './DocHeader'
@@ -15,6 +15,8 @@ type DocHistoryProps = {
     title: string
     /** 删掉的那一篇，Deleted docs 里已经读到了。没有就是还在的，打开时再读 */
     deleted?: DeletedDoc
+    /** 一打开就展开第几版，从聊天里点过来时有 */
+    openVersion?: number
     /** 项目里没保存的文档，用来等刚点的 Save 存好 */
     drafts: DocDrafts
     /** 点了左上角的 Docs */
@@ -32,7 +34,7 @@ const BUTTON = 'min-h-8 rounded-lg border border-line px-3.5 text-control transi
 const NOTE = 'pr-3.5 pb-3 pl-9 text-control'
 
 /** 一篇文档的历史，每次修改一行，最新的在前。删掉的文档也是这个页面，多了找回和彻底删除 */
-export function DocHistory({ projectId, title, deleted, drafts, onBack, onUp, onRestored, onDeletedForever }: DocHistoryProps) {
+export function DocHistory({ projectId, title, deleted, openVersion, drafts, onBack, onUp, onRestored, onDeletedForever }: DocHistoryProps) {
     /** null 表示还没读完，通常只有几毫秒，这时只有顶栏 */
     const [history, setHistory] = useState<History | null>(deleted ?? null)
     /** 从看的页面点进来，但是文件刚在 App 外面被删了。也算删掉的，否则最后一版没有办法找回 */
@@ -56,6 +58,9 @@ export function DocHistory({ projectId, title, deleted, drafts, onBack, onUp, on
             ignore = true
         }
     }, [attempt])
+
+    // 开着的时候 bot 又改了
+    useEffect(() => onBotSaved('doc_saved', () => setAttempt((count) => count + 1)), [])
 
     /** 每次打开都重新读：文件可能在别处被改过，那也算一个版本 */
     async function load(isCurrent: () => boolean) {
@@ -135,7 +140,7 @@ export function DocHistory({ projectId, title, deleted, drafts, onBack, onUp, on
                                 <p className="text-ink-2">
                                     {gone
                                         ? `${describeDeleted(gone)}. Bots can no longer read it.`
-                                        : 'Every save is kept here, and so are changes made outside Agent Home. Open one to see what changed.'}
+                                        : 'Every save by you or a bot is kept here, and so are changes made outside Agent Home. Open one to see what changed.'}
                                 </p>
                                 {problem && (
                                     <p role="alert" className="mt-2 text-control text-bad">
@@ -150,6 +155,7 @@ export function DocHistory({ projectId, title, deleted, drafts, onBack, onUp, on
                                         projectId={projectId}
                                         history={history}
                                         version={version}
+                                        initiallyOpen={version.number === openVersion}
                                         latestName={gone ? 'Last version' : 'Current version'}
                                         onRestore={restore}
                                     />
@@ -187,9 +193,9 @@ type VersionProps = {
 }
 
 /** 历史里的一次修改：谁改的、改了什么、加减几行、什么时候。点一行就在下面展开，可以同时展开几行 */
-function VersionRow(props: VersionProps) {
+function VersionRow({ initiallyOpen, ...props }: VersionProps & { initiallyOpen: boolean }) {
     const { version, history } = props
-    const [open, setOpen] = useState(false)
+    const [open, setOpen] = useState(initiallyOpen)
     const what = describeVersion(version, history.versions)
     return (
         <div>
@@ -200,7 +206,7 @@ function VersionRow(props: VersionProps) {
                 className="flex w-full items-center gap-2 px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-hover focus-visible:rounded-xl focus-visible:-outline-offset-2"
             >
                 <ChevronRightIcon className={`size-3.5 shrink-0 text-ink-3 ${open ? 'rotate-90' : ''}`} />
-                <span className="shrink-0">{version.by === 'user' ? 'You' : 'Outside Agent Home'}</span>
+                <span className="max-w-1/3 shrink-0 truncate">{describeAuthor(version)}</span>
                 <span title={what || undefined} className="min-w-0 truncate text-ink-3">
                     {what}
                 </span>
@@ -242,7 +248,8 @@ function VersionDetails({ projectId, history, version, latestName, onRestore }: 
         return () => {
             ignore = true
         }
-    }, [base, attempt])
+        // 开着的时候，bot 在同一轮里又改了这一版，时间会变
+    }, [base, attempt, version.savedAt])
 
     async function restore() {
         setProblem(undefined)

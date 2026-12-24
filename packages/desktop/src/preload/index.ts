@@ -32,6 +32,7 @@ const api: AgentHomeApi = {
     /** 项目的记忆，主进程那边在 main/memory.ts 里登记 */
     readMemory: (projectId) => ipcRenderer.invoke('agent-home:read-memory', projectId),
     saveMemory: (projectId, items, previous) => ipcRenderer.invoke('agent-home:save-memory', projectId, items, previous),
+    undoMemory: (projectId, sessionId, saved) => ipcRenderer.invoke('agent-home:undo-memory', projectId, sessionId, saved),
 
     /** 项目的文档，主进程那边在 main/docs.ts 里登记 */
     listDocs: (projectId) => ipcRenderer.invoke('agent-home:list-docs', projectId),
@@ -41,6 +42,7 @@ const api: AgentHomeApi = {
     readDocHistory: (projectId, title) => ipcRenderer.invoke('agent-home:read-doc-history', projectId, title),
     diffDoc: (projectId, historyId, from, to) => ipcRenderer.invoke('agent-home:diff-doc', projectId, historyId, from, to),
     restoreDoc: (projectId, historyId, number) => ipcRenderer.invoke('agent-home:restore-doc', projectId, historyId, number),
+    findDoc: (projectId, historyId) => ipcRenderer.invoke('agent-home:find-doc', projectId, historyId),
     listDeletedDocs: (projectId) => ipcRenderer.invoke('agent-home:list-deleted-docs', projectId),
     deleteDocForever: (projectId, historyId) => ipcRenderer.invoke('agent-home:delete-doc-forever', projectId, historyId),
 

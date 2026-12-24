@@ -1,12 +1,12 @@
 import type { Bot, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { listBots, listSessions } from './bridge'
+import { findDoc, listBots, listDeletedDocs, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
-import { ChatView } from './components/ChatView'
+import { ChatView, type SavedDoc } from './components/ChatView'
 import { DeleteDialog } from './components/DeleteDialog'
-import { DocsPage } from './components/DocsPage'
+import { DocsPage, type DocsStart } from './components/DocsPage'
 import { EmptyState } from './components/EmptyState'
 import { MemoryPage } from './components/MemoryPage'
 import { ProjectDialog } from './components/ProjectDialog'
@@ -37,8 +37,8 @@ export function App() {
     const [openSessionId, setOpenSessionId] = useState<string | null>(null)
     /** 正在看项目的 Docs 或 Memory 页面；null 表示都不是，在看 bot 或会话 */
     const [asset, setAsset] = useState<Asset | null>(null)
-    /** 第几次点侧栏的 Docs，用作页面的 key：每点一次都从列表重新开始，就算正在看某一篇 */
-    const [docsVisit, setDocsVisit] = useState(0)
+    /** 第几次点侧栏的 Docs（或者聊天里的文档），用作页面的 key：每点一次都重新开始，就算正在看某一篇。start 是从哪一页开始，没有就是列表 */
+    const [docsVisit, setDocsVisit] = useState<{ count: number; start?: DocsStart }>({ count: 0 })
     /** 每个项目没保存的文档，键是项目的 id。和 unsentRef 一样，关掉 App 就没了 */
     const docDraftsRef = useRef(new Map<string, DocDrafts>())
     /** 每个项目在 Memory 页面上没保存的那条，键是项目的 id。和 unsentRef 一样，关掉 App 就没了 */
@@ -128,12 +128,37 @@ export function App() {
     }
 
     /** 打开项目的 Docs 或 Memory 页面。草稿不留着：回到 bot 的页面时会重新启动，那时带上的就是新的记忆和文档列表 */
-    function openAsset(next: Asset) {
+    function openAsset(next: Asset, start?: DocsStart) {
         cancelOpening()
         chat.remove((item) => item.draft)
         setOpenSessionId(null)
         setAsset(next)
-        if (next === 'docs') setDocsVisit((count) => count + 1)
+        if (next === 'docs') setDocsVisit(({ count }) => ({ count: count + 1, start }))
+    }
+
+    /**
+     * 去看 bot 改过的一篇文档：改过的去历史里，展开那一版；新建的打开来看。它后来可能改了名，或者删掉了，所以要先找到。
+     * 打不开时留在聊天里，返回原因
+     */
+    async function openSavedDoc(owner: Project, { title, created, historyId, version }: SavedDoc): Promise<string | undefined> {
+        cancelOpening()
+        const opening = openingRef.current
+        try {
+            // 没记进历史的，只能按标题打开
+            const found = historyId === undefined ? { title, deleted: false } : await findDoc(owner.id, historyId)
+            const docs = found?.deleted ? await listDeletedDocs(owner.id) : []
+            // 等的时候去了别的地方
+            if (openingRef.current !== opening) return undefined
+            const deleted = docs.find((doc) => doc.id === historyId)
+            const openVersion = created ? undefined : version
+            if (deleted) openAsset('docs', { deleted, docs, version: openVersion })
+            else if (found && !found.deleted) openAsset('docs', { title: found.title, version: openVersion })
+            else return 'This doc has been deleted forever.'
+        } catch (error) {
+            console.error('[docs] finding a doc failed:', error)
+            return 'This doc could not be opened. Try again.'
+        }
+        return undefined
     }
 
     /** 某个项目没保存的文档。页面直接改它，不用再交回来 */
@@ -250,7 +275,7 @@ export function App() {
             />
 
             {asset === 'docs' && project ? (
-                <DocsPage key={`${project.id}:${docsVisit}`} projectId={project.id} projectName={project.name} drafts={docDraftsOf(project.id)} />
+                <DocsPage key={`${project.id}:${docsVisit.count}`} projectId={project.id} projectName={project.name} drafts={docDraftsOf(project.id)} start={docsVisit.start} />
             ) : asset === 'memory' && project ? (
                 <MemoryPage
                     key={project.id}
@@ -280,6 +305,8 @@ export function App() {
                     onStartOver={() => startOver(project, session)}
                     onReload={() => void chat.loadHistory(session.id)}
                     onChoosePermission={(requestId, option) => chat.answerPermission(session, requestId, option)}
+                    onUndoMemory={(changeId, change) => chat.undo(session, changeId, change)}
+                    onOpenDoc={(doc) => openSavedDoc(project, doc)}
                     onChangePermissionMode={(mode) => void chat.changeMode(session, mode)}
                     onChangeModel={(modelId) => void chat.changeModel(session, modelId)}
                     onChangeEffort={(effortId) => void chat.changeEffort(session, effortId)}

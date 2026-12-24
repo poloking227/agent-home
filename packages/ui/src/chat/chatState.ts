@@ -1,4 +1,19 @@
-import type { AgentEvent, CreateSessionResult, DocsUpdatedEvent, HistoryEntry, MemoryUpdatedEvent, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, SessionEvent, ToolCallKind } from '@agent-home/core'
+import type {
+    AgentEvent,
+    CreateSessionResult,
+    DocSavedEvent,
+    HistoryEntry,
+    MemoryChange,
+    MemoryUndoneEvent,
+    ModelSettings,
+    PermissionMode,
+    PermissionOption,
+    Project,
+    SavedSession,
+    SessionEvent,
+    ToolCallKind,
+    UndoMemoryResult,
+} from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -27,6 +42,13 @@ export type ChatItem =
     | { kind: 'memory'; id: string }
     /** 上面那条用户消息带上了新的文档列表 */
     | { kind: 'docs'; id: string }
+    /**
+     * bot 改了一条记忆，id 就是 changeId。undone 表示用户已经撤销了；
+     * problem 是刚才没撤销成的原因：changed 是它后来又变过，failed 是写不进去
+     */
+    | { kind: 'saved-memory'; id: string; change: MemoryChange; undone?: true; problem?: 'changed' | 'failed' }
+    /** bot 新建或修改了一篇文档，一轮里同一篇只有一项 */
+    | { kind: 'saved-doc'; id: string; doc: Omit<DocSavedEvent, 'type'> }
 
 /** 和某个 bot 的一次会话，以及它的全部聊天记录 */
 export type SessionView = {
@@ -98,7 +120,7 @@ export function applyEvent(sessions: SessionView[], { sessionId, event }: Sessio
     return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
-function applyToSession(session: SessionView, event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent): SessionView {
+function applyToSession(session: SessionView, event: SessionEvent['event'] | MemoryUndoneEvent): SessionView {
     switch (event.type) {
         case 'message_delta':
             return appendText(session, 'agent', event.messageId, event.text)
@@ -140,11 +162,29 @@ function applyToSession(session: SessionView, event: AgentEvent | MemoryUpdatedE
             return { ...session, items: [...session.items, { kind: 'memory', id: makeId('memory') }] }
         case 'docs_updated':
             return { ...session, items: [...session.items, { kind: 'docs', id: makeId('docs') }] }
+        case 'memory_saved':
+            return { ...session, items: [...session.items, { kind: 'saved-memory', id: event.changeId, change: event.change }] }
+        case 'memory_undone':
+            return changeSavedMemory(session, event.changeId, { undone: true, problem: undefined })
+        case 'doc_saved':
+            return saveDocItem(session, event)
         default: {
             const unreachable: never = event
             return unreachable
         }
     }
+}
+
+function changeSavedMemory(session: SessionView, changeId: string, change: Pick<Extract<ChatItem, { kind: 'saved-memory' }>, 'undone' | 'problem'>): SessionView {
+    return { ...session, items: session.items.map((item) => (item.kind === 'saved-memory' && item.id === changeId ? { ...item, ...change } : item)) }
+}
+
+/** 一轮里对同一篇改几次，历史里是同一版，所以换掉前面那一项，不多加一行 */
+function saveDocItem(session: SessionView, { type: _, ...doc }: DocSavedEvent): SessionView {
+    const turnStart = session.items.map((item) => item.kind).lastIndexOf('user')
+    const at = session.items.findIndex((item, index) => index > turnStart && item.kind === 'saved-doc' && doc.historyId !== undefined && item.doc.historyId === doc.historyId && item.doc.version === doc.version)
+    if (at < 0) return { ...session, items: [...session.items, { kind: 'saved-doc', id: makeId('doc'), doc }] }
+    return { ...session, items: session.items.map((item, index) => (index === at ? { ...item, doc } : item)) }
 }
 
 /**
@@ -287,6 +327,12 @@ export function addUserMessage(sessions: SessionView[], id: string, text: string
         const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
         return { ...session, title, draft: false, updatedAt: Date.now(), notice: undefined, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
     })
+}
+
+/** 撤销一条记忆有结果了。id 是界面自己的 id */
+export function finishUndo(sessions: SessionView[], id: string, changeId: string, result: UndoMemoryResult): SessionView[] {
+    const change = result.ok ? { undone: true as const, problem: undefined } : { problem: result.changed ? ('changed' as const) : ('failed' as const) }
+    return sessions.map((session) => (session.id === id ? changeSavedMemory(session, changeId, change) : session))
 }
 
 /** 记下用户在某张权限卡片上选了哪个选项，卡片据此显示结果、不再可点。id 是界面自己的 id */

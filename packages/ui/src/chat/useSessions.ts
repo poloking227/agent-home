@@ -1,6 +1,6 @@
-import type { AgentModel, CreateSessionResult, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession } from '@agent-home/core'
+import type { AgentModel, CreateSessionResult, MemoryChange, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, UndoMemoryResult } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { createSession, readSession, resumeSession } from '../bridge'
+import { createSession, readSession, resumeSession, undoMemory } from '../bridge'
 import {
     addUserMessage,
     applyEvent,
@@ -11,6 +11,7 @@ import {
     endTurnLocally,
     failSwitch,
     finishStarting,
+    finishUndo,
     hasUnsentMessage,
     markSent,
     restoreHistory,
@@ -177,6 +178,14 @@ export function useSessions(viewedId: string | null) {
         void window.agentHome?.respondPermission(session.sessionId, requestId, option.id)
     }
 
+    /** 撤销 bot 对记忆的一次修改。agent 没有启动也可以 */
+    async function undo({ id, sessionId, projectId }: SessionView, changeId: string, change: MemoryChange) {
+        if (!sessionId) return
+        const result = await undoMemory(projectId, sessionId, { type: 'memory_saved', changeId, change }).catch((error: unknown): UndoMemoryResult => ({ ok: false, error: String(error) }))
+        if (!result.ok) console.error('[sessions] undoing a memory change failed:', result.error)
+        update((prev) => finishUndo(prev, id, changeId, result))
+    }
+
     /** 接不上的会话里那条没发出去的消息，拿出来放到新会话里发 */
     function takeUnsent(id: string): string {
         const session = find(id)
@@ -235,5 +244,5 @@ export function useSessions(viewedId: string | null) {
         }
     }
 
-    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, changeMode, changeModel, changeEffort }
+    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, changeMode, changeModel, changeEffort }
 }

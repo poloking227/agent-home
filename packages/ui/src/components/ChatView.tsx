@@ -1,4 +1,4 @@
-import type { Bot, PermissionMode, PermissionOption } from '@agent-home/core'
+import type { Bot, MemoryChange, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
@@ -8,6 +8,7 @@ import { EmptyState } from './EmptyState'
 import { SpinnerIcon } from './icons'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
+import { SavedRows } from './SavedRows'
 import { ThoughtBlock } from './ThoughtBlock'
 import { ToolCallGroup } from './ToolCallRow'
 
@@ -29,6 +30,10 @@ type ChatViewProps = {
     /** 聊天记录没读出来，再读一次 */
     onReload: () => void
     onChoosePermission: (requestId: string, option: PermissionOption) => void
+    /** 撤销 bot 对记忆的一次修改 */
+    onUndoMemory: (changeId: string, change: MemoryChange) => Promise<void>
+    /** 去看 bot 改过的文档，打不开时返回原因 */
+    onOpenDoc: (doc: SavedDoc) => Promise<string | undefined>
     onChangePermissionMode: (mode: PermissionMode) => void
     onChangeModel: (modelId: string) => void
     onChangeEffort: (effortId: string) => void
@@ -38,7 +43,7 @@ type ChatViewProps = {
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onOpenDoc, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     // bot 的页面要从头看起，职责可能很长，所以一开始不跟；发出消息后下面会改成 true
@@ -109,6 +114,8 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         {groupItems(session).map((group) =>
                             group.kind === 'tools' ? (
                                 <ToolCallGroup key={group.items[0]?.id} items={group.items} active={group.active} paused={waitingForUser} />
+                            ) : group.kind === 'saved' ? (
+                                <SavedRows key={group.items[0]?.id} items={group.items} onUndo={({ id, change }) => onUndoMemory(id, change)} onOpenDoc={({ doc }) => onOpenDoc(doc)} />
                             ) : (
                                 <ChatItemView
                                     key={group.item.id}
@@ -168,20 +175,28 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
 }
 
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
+type SavedItem = Extract<ChatItem, { kind: 'saved-memory' | 'saved-doc' }>
+/** bot 改过的一篇文档 */
+export type SavedDoc = Extract<ChatItem, { kind: 'saved-doc' }>['doc']
 
-/** 界面上的一块：连在一起的几个步骤，或者单独一项其他内容 */
-type ItemGroup = { kind: 'tools'; items: ToolItem[]; active: boolean } | { kind: 'single'; item: Exclude<ChatItem, ToolItem> }
+/** 界面上的一块：连在一起的几个步骤，连着存的几样东西，或者单独一项其他内容 */
+type ItemGroup = { kind: 'tools'; items: ToolItem[]; active: boolean } | { kind: 'saved'; items: SavedItem[] } | { kind: 'single'; item: Exclude<ChatItem, ToolItem | SavedItem> }
 
-/** 把相邻的工具调用合成一组。active 表示这组属于正在进行的那一轮，也就是在最后一条用户消息之后 */
+/** 把相邻的工具调用合成一组，连着存的几样东西也是。active 表示这组属于正在进行的那一轮，也就是在最后一条用户消息之后 */
 function groupItems(session: SessionView): ItemGroup[] {
     const lastUserIndex = session.items.map((item) => item.kind).lastIndexOf('user')
     const groups: ItemGroup[] = []
     session.items.forEach((item, index) => {
+        const previous = groups.at(-1)
+        if (item.kind === 'saved-memory' || item.kind === 'saved-doc') {
+            if (previous?.kind === 'saved') previous.items.push(item)
+            else groups.push({ kind: 'saved', items: [item] })
+            return
+        }
         if (item.kind !== 'tool') {
             groups.push({ kind: 'single', item })
             return
         }
-        const previous = groups.at(-1)
         if (previous?.kind === 'tools') previous.items.push(item)
         else groups.push({ kind: 'tools', items: [item], active: session.running && index > lastUserIndex })
     })
@@ -228,7 +243,7 @@ function ErrorText({ text }: { text: string }) {
 }
 
 type ChatItemViewProps = {
-    item: Exclude<ChatItem, ToolItem>
+    item: Exclude<ChatItem, ToolItem | SavedItem>
     botName: string
     /** 这一项的文字是否还在增加：是聊天记录的最后一项，并且这一轮没结束 */
     streaming: boolean

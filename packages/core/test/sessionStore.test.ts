@@ -49,10 +49,10 @@ test('changing a session keeps the rest of it', async (t) => {
 
 test('what the agent knows of the memory and the docs is saved, but not listed', async (t) => {
     const { store, projectId, session } = await createSession(t)
-    const known = { memory: '- Use pnpm.', docs: '- 2026-12-24 15:30:07 Coupon rules.md' }
+    const known = { memory: '- Use pnpm.', docs: '- 2026-12-24 15:30:07 Coupon rules.md', saving: '1' }
     await store.update(projectId, ID, known)
     const [listed] = await store.list(projectId)
-    assert.ok(listed && !('memory' in listed) && !('docs' in listed))
+    assert.ok(listed && !('memory' in listed) && !('docs' in listed) && !('saving' in listed))
     // 存过以后，别的改动不能把它弄丢
     await store.update(projectId, ID, { updatedAt: 2 })
     assert.deepEqual(await store.get(projectId, ID), { ...session, ...known, updatedAt: 2, modelSettings: undefined })
@@ -60,17 +60,17 @@ test('what the agent knows of the memory and the docs is saved, but not listed',
     await store.update(projectId, ID, { docs: null })
     assert.deepEqual(await store.get(projectId, ID), { ...session, ...known, docs: null, updatedAt: 2, modelSettings: undefined })
     await store.update(projectId, ID, { memory: null })
-    assert.deepEqual(await store.get(projectId, ID), { ...session, memory: null, docs: null, updatedAt: 2, modelSettings: undefined })
+    assert.deepEqual(await store.get(projectId, ID), { ...session, ...known, memory: null, docs: null, updatedAt: 2, modelSettings: undefined })
 })
 
 test('a chat whose notes are not text is skipped', async (t) => {
     const { store, projectId, session, folder } = await createSession(t)
     const warnings = muteConsole(t, 'warn')
-    for (const wrong of [{ memory: 1 }, { docs: ['Coupon rules.md'] }]) {
+    for (const wrong of [{ memory: 1 }, { docs: ['Coupon rules.md'] }, { saving: 1 }]) {
         await writeFile(path.join(folder, 'meta.json'), JSON.stringify({ ...session, ...wrong }))
         assert.equal(await store.get(projectId, ID), undefined)
     }
-    assert.equal(warnings(), 2)
+    assert.equal(warnings(), 3)
 })
 
 test('changing a deleted session does not bring it back', async (t) => {
@@ -204,4 +204,23 @@ test('writing to a chat that was just deleted is ignored', async (t) => {
     recorder.add({ type: 'turn_end', reason: 'cancelled' })
     assert.equal(errors(), 0)
     assert.deepEqual(await store.list(projectId), [])
+})
+
+test('what a bot saved, and that it was undone, comes back with the chat', async (t) => {
+    const { store, projectId, folder } = await createSession(t)
+    const recorder = store.recorder(projectId, ID)
+    const entries: HistoryEntry[] = [
+        { type: 'memory_saved', changeId: 'a', change: { after: { text: 'Use pnpm.', updatedAt: 60_000, by: 'Frontend' }, at: 0 } },
+        { type: 'doc_saved', title: 'Coupon rules', created: false, note: 'Raised the minimum', lines: { added: 1, removed: 1 }, historyId: ID, version: 7 },
+        // 没能记进历史的
+        { type: 'doc_saved', title: 'Plan', created: true },
+        { type: 'turn_end', reason: 'end_turn' },
+        { type: 'memory_undone', changeId: 'a' },
+    ]
+    for (const entry of entries) recorder.add(entry)
+    // 被手动改坏的，跳过
+    for (const bad of [{ type: 'memory_saved', changeId: 'b', change: {} }, { type: 'memory_undone' }, { type: 'doc_saved', title: 'x' }, { type: 'doc_saved', title: 'x', created: true, lines: 3 }]) {
+        await appendFile(path.join(folder, 'events.jsonl'), `\n${JSON.stringify(bad)}`)
+    }
+    assert.deepEqual(await store.readHistory(projectId, ID), [{ type: 'user', text: 'hi' }, ...entries])
 })

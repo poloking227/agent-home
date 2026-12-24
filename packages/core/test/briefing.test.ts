@@ -8,24 +8,26 @@ const RELEASE = '- 2026-12-20 09:12:00 Release checklist.md'
 
 /** 没写的就是空的 */
 const notes = ({ memory = '', docs = '' }: Partial<ProjectNotes>): ProjectNotes => ({ memory, docs })
-const brief = (atStart: Partial<ProjectNotes>, known?: Partial<KnownNotes>): Briefing => new Briefing(FOLDER, notes(atStart), known && { memory: '', docs: '', ...known })
+/** canSave 是 false 的是没有工具的，比如 Codex 太旧 */
+const brief = (atStart: Partial<ProjectNotes>, known?: Partial<KnownNotes>, canSave = false): Briefing =>
+    new Briefing(FOLDER, notes(atStart), canSave, known && { memory: '', docs: '', saving: canSave ? '1' : '', ...known })
 const note = (briefing: Briefing, latest: Partial<ProjectNotes>): string => briefing.update(latest)?.note ?? ''
 
 test('a chat starts with the memory, the role and which of them wins', () => {
-    assert.match(chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER) ?? '', /^Project memory\.[^]*later time[^]*<project_memory>\n- Use pnpm\.\n<\/project_memory>\n\nReview code\.\n\n[^]*use this order/)
-    assert.match(chatInstructions(undefined, notes({ memory: '- Use pnpm.' }), FOLDER) ?? '', /^Project memory\.[^]*use this order/)
+    assert.match(chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER, false) ?? '', /^Project memory\.[^]*later time[^]*<project_memory>\n- Use pnpm\.\n<\/project_memory>\n\nReview code\.\n\n[^]*use this order/)
+    assert.match(chatInstructions(undefined, notes({ memory: '- Use pnpm.' }), FOLDER, false) ?? '', /^Project memory\.[^]*use this order/)
 })
 
 test('the docs come first, because an agent tends to follow what comes last', () => {
-    const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: `${COUPON}\n${RELEASE}` }, FOLDER) ?? ''
+    const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: `${COUPON}\n${RELEASE}` }, FOLDER, false) ?? ''
     assert.match(text, /^Project docs\.[^]*in the folder \/data\/docs\.[^]*<project_docs>\n- [^\n]*Coupon rules\.md\n- [^\n]*Release checklist\.md\n<\/project_docs>[^]*\n\nProject memory\.[^]*\n\nReview code\.\n\n[^]*use this order/)
     assert.match(text, /2\. the project memory, 3\. the project docs, 4\. AGENTS\.md files/)
     // 只有文档也要说
-    assert.match(chatInstructions(undefined, notes({ docs: COUPON }), FOLDER) ?? '', /^Project docs\.[^]*use this order/)
+    assert.match(chatInstructions(undefined, notes({ docs: COUPON }), FOLDER, false) ?? '', /^Project docs\.[^]*use this order/)
 })
 
 test('a project without docs is told nothing about them', () => {
-    const text = chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER) ?? ''
+    const text = chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER, false) ?? ''
     assert.doesNotMatch(text, /docs/)
     // 这段话用真实的 agent 试过，改一个字都要重新试
     assert.ok(
@@ -38,12 +40,13 @@ test('a project without docs is told nothing about them', () => {
     )
 })
 
-test('a memory update in a project without docs says word for word what was tried with a real agent', () => {
+/** 开头两句和怎么看待记忆的那句，在 bot 能自己记以后改过，改完还没有用真实的 agent 试；其余的试过 */
+test('a memory update in a project without docs says word for word what it should', () => {
     const update = (memory: string): string => note(brief({ memory: '- Old.' }), notes({ memory }))
     assert.equal(
         update('- New.'),
-        '[Sent by the Agent Home app, not typed by the user] The user changed the project memory. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
-            'These are short facts and rules the user wrote for every chat in this project. ' +
+        '[Sent by the Agent Home app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
+            'These are short facts and rules for every chat in this project. The user wrote them, except the lines with a name in brackets after the time: a bot with that name wrote those. ' +
             'Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.\n\n' +
             '<project_memory>\n- New.\n</project_memory>\n\n' +
             'When instructions in this chat conflict, use this order: 1. your role, if the user gave you one, 2. the project memory, 3. AGENTS.md files, 4. anything you remember on your own. ' +
@@ -54,13 +57,13 @@ test('a memory update in a project without docs says word for word what was trie
     )
     assert.equal(
         update(''),
-        '[Sent by the Agent Home app, not typed by the user] The user changed the project memory. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started. ' +
+        '[Sent by the Agent Home app, not typed by the user] The project memory has changed. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started. ' +
             'Do not reply to this note. The message from the user follows.',
     )
 })
 
 test('the agent is told not to change the docs, and to drop what conflicts with the role or the memory', () => {
-    const start = chatInstructions('Review code.', notes({ docs: COUPON }), FOLDER) ?? ''
+    const start = chatInstructions('Review code.', notes({ docs: COUPON }), FOLDER, false) ?? ''
     for (const text of [start, note(brief({}), notes({ docs: COUPON }))]) {
         assert.match(text, /you must not change them/)
         assert.match(text, /Drop a rule in the project docs that conflicts with your role or the project memory/)
@@ -68,10 +71,10 @@ test('the agent is told not to change the docs, and to drop what conflicts with 
 })
 
 test('without memory only the role and the order are left, without a role nothing is', () => {
-    const roleOnly = chatInstructions('Review code.', notes({}), FOLDER) ?? ''
+    const roleOnly = chatInstructions('Review code.', notes({}), FOLDER, false) ?? ''
     assert.match(roleOnly, /^Review code\.\n\n[^]*use this order/)
     assert.doesNotMatch(roleOnly, /<project_memory>/)
-    assert.equal(chatInstructions(undefined, notes({}), FOLDER), undefined)
+    assert.equal(chatInstructions(undefined, notes({}), FOLDER, false), undefined)
 })
 
 test('a chat is told about a change once', () => {
@@ -88,7 +91,7 @@ test('a chat is told about a change once', () => {
 test('a changed list of docs says where they are and to read changed ones again', () => {
     const briefing = brief({ memory: '- Use pnpm.', docs: RELEASE })
     const update = briefing.update({ memory: '- Use pnpm.', docs: `${COUPON}\n${RELEASE}` })
-    assert.match(update?.note ?? '', /changed the project docs\.[^]*in the folder \/data\/docs\.[^]*Coupon rules\.md[^]*its time is different now, it has changed: read it again[^]*3\. the project docs/)
+    assert.match(update?.note ?? '', /project docs have changed\.[^]*in the folder \/data\/docs\.[^]*Coupon rules\.md[^]*its time is different now, it has changed: read it again[^]*3\. the project docs/)
     // 记忆没变，不用重复
     assert.doesNotMatch(update?.note ?? '', /<project_memory>/)
     assert.deepEqual(update?.events, [{ type: 'docs_updated' }])
@@ -115,7 +118,7 @@ test('what could not be read is left as the agent knows it', () => {
     const briefing = brief({ memory: '- Old.', docs: COUPON })
     assert.equal(briefing.update({}), undefined)
     assert.deepEqual(briefing.update({ docs: RELEASE })?.events, [{ type: 'docs_updated' }])
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, saving: '' })
 })
 
 test('a change is sent again when it may not have arrived', () => {
@@ -123,12 +126,12 @@ test('a change is sent again when it may not have arrived', () => {
     for (const reason of ['error', 'cancelled'] as const) {
         assert.equal(briefing.update({ memory: '- New.', docs: COUPON })?.events.length, 2)
         briefing.turnEnded(reason)
-        assert.deepEqual(briefing.current, { memory: null, docs: null })
+        assert.deepEqual(briefing.current, { memory: null, docs: null, saving: '' })
     }
     // 回复被截断，消息本身是收到了的
     assert.ok(briefing.update({ memory: '- New.', docs: COUPON }))
     briefing.turnEnded('max_tokens')
-    assert.deepEqual(briefing.current, { memory: '- New.', docs: COUPON })
+    assert.deepEqual(briefing.current, { memory: '- New.', docs: COUPON, saving: '' })
 })
 
 test('a change that may have arrived is taken back when the memory is changed back', () => {
@@ -156,7 +159,7 @@ test('removing every memory or every doc is a change too', () => {
 
 test('a resumed chat compares with what it knew, not with what it is started with now', () => {
     const briefing = brief({ memory: '- New.', docs: COUPON }, { memory: '- Old.', docs: COUPON })
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: COUPON })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: COUPON, saving: '' })
     assert.deepEqual(briefing.update({ memory: '- New.', docs: COUPON })?.events, [{ type: 'memory_updated' }])
 })
 
@@ -169,7 +172,7 @@ test('compaction may lose a change or keep it, so the chat is told again', () =>
     briefing.turnEnded('end_turn')
     briefing.compacted()
     // 文档的列表还是启动时的那份，丢不了
-    assert.deepEqual(briefing.current, { memory: null, docs: RELEASE })
+    assert.deepEqual(briefing.current, { memory: null, docs: RELEASE, saving: '' })
     // 改回原来的也要说：刚才那次更新可能还在，写着取代启动时的那份
     assert.ok(briefing.update({ memory: '- Old.', docs: RELEASE }))
 
@@ -184,7 +187,7 @@ test('a list of docs sent on the way may be lost in a compaction, too', () => {
     briefing.update({ memory: '- Old.', docs: COUPON })
     briefing.turnEnded('end_turn')
     briefing.compacted()
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, saving: '' })
     assert.deepEqual(briefing.update({ memory: '- Old.', docs: COUPON })?.events, [{ type: 'docs_updated' }])
 })
 
@@ -195,4 +198,86 @@ test('compaction loses nothing when the chat was started with the latest', () =>
     briefing.turnEnded('end_turn')
     briefing.compacted()
     assert.equal(briefing.update({ memory: '- New.', docs: COUPON }), undefined)
+})
+
+test('an agent with the tools is told when to save, even in an empty project', () => {
+    const empty = chatInstructions(undefined, notes({}), FOLDER, true) ?? ''
+    assert.match(empty, /^Keeping the project memory and docs up to date\.[^]*add_memory[^]*edit_doc[^]*create_doc[^]*Never save passwords/)
+    // 没有东西会冲突，不用说听谁的
+    assert.doesNotMatch(empty, /use this order/)
+
+    const full = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON }, FOLDER, true) ?? ''
+    assert.match(full, /^Project docs\.[^]*\n\nProject memory\.[^]*\n\nKeeping the project memory[^]*\n\nReview code\.\n\n[^]*use this order/)
+    assert.match(full, /change them only with the edit_doc tool/)
+    assert.doesNotMatch(full, /must not change them/)
+})
+
+test('an agent without the tools hears nothing about them', () => {
+    const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON }, FOLDER, false) ?? ''
+    assert.doesNotMatch(text, /add_memory|edit_doc|agent_home/)
+})
+
+test('a chat from before the tools is told about them once, without a line in the chat', () => {
+    const briefing = brief({ memory: '- Use pnpm.' }, { memory: '- Use pnpm.', saving: '' }, true)
+    const update = briefing.update(notes({ memory: '- Use pnpm.' }))
+    assert.match(update?.note ?? '', /You can now change the project memory and docs\. This replaces anything you were told earlier[^]*add_memory/)
+    // 用户的记忆没有变，不能写 Memory updated
+    assert.deepEqual(update?.events, [])
+    assert.doesNotMatch(update?.note ?? '', /<project_memory>/)
+
+    // 没收到就再说一次
+    briefing.turnEnded('error')
+    assert.ok(briefing.update(notes({ memory: '- Use pnpm.' })))
+    briefing.turnEnded('end_turn')
+    assert.equal(briefing.update(notes({ memory: '- Use pnpm.' })), undefined)
+    assert.equal(briefing.current.saving, '1')
+})
+
+test('a chat that loses the tools is told so', () => {
+    const briefing = brief({}, { saving: '1' })
+    assert.match(note(briefing, notes({})), /You can no longer change the project memory or docs/)
+    briefing.turnEnded('end_turn')
+    assert.equal(briefing.update(notes({})), undefined)
+})
+
+test('an agent is not told about its own change', () => {
+    const briefing = brief({ memory: '- Old.', docs: RELEASE }, undefined, true)
+    briefing.wrote({ what: 'memory', before: '- Old.', after: '- Old.\n- New.' })
+    briefing.wrote({ what: 'memory', before: '- Old.\n- New.', after: '- New.' })
+    briefing.wrote({ what: 'docs', before: RELEASE, after: `${COUPON}\n${RELEASE}` })
+    // 这一轮还没结束，App 要是这时被强制退出，就说不准它记不记得
+    assert.deepEqual(briefing.current, { memory: null, docs: null, saving: '1' })
+    briefing.turnEnded('end_turn')
+    assert.equal(briefing.update({ memory: '- New.', docs: `${COUPON}\n${RELEASE}` }), undefined)
+})
+
+test('an agent whose turn was stopped is told about its own change', () => {
+    const briefing = brief({ memory: '- Old.' })
+    briefing.wrote({ what: 'memory', before: '- Old.', after: '- New.' })
+    briefing.turnEnded('cancelled')
+    assert.ok(briefing.update(notes({ memory: '- New.' })))
+})
+
+test('a change by someone else in the same turn is not mistaken for its own', () => {
+    const briefing = brief({ memory: '- Old.' })
+    // 它写之前，记忆已经被别人改成了 - Theirs.，它还不知道
+    briefing.wrote({ what: 'memory', before: '- Theirs.', after: '- Theirs.\n- Mine.' })
+    briefing.turnEnded('end_turn')
+    assert.match(note(briefing, notes({ memory: '- Theirs.\n- Mine.' })), /- Theirs\.\n- Mine\./)
+})
+
+test('its own change on top of an update from this message counts as known', () => {
+    const briefing = brief({ memory: '- Old.' })
+    briefing.update(notes({ memory: '- Theirs.' }))
+    briefing.wrote({ what: 'memory', before: '- Theirs.', after: '- Theirs.\n- Mine.' })
+    briefing.turnEnded('end_turn')
+    assert.equal(briefing.current.memory, '- Theirs.\n- Mine.')
+})
+
+test('its own change may be lost in a compaction, too', () => {
+    const briefing = brief({ memory: '- Old.' })
+    briefing.wrote({ what: 'memory', before: '- Old.', after: '- New.' })
+    briefing.compacted()
+    briefing.turnEnded('end_turn')
+    assert.ok(briefing.update(notes({ memory: '- New.' })))
 })

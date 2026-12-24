@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { serveTools } from '../src/agentTools.ts'
+import type { Written } from '../src/briefing.ts'
+import { toOwnToolCall } from '../src/codex.ts'
+import { formatDocs } from '../src/doc.ts'
+import type { DocSavedEvent, MemorySavedEvent } from '../src/event.ts'
+import { formatMemory } from '../src/memory.ts'
+import { MemoryStore } from '../src/memoryStore.ts'
+import { ProjectTools } from '../src/projectTools.ts'
+import { save } from './docHelpers.ts'
+import { muteConsole, openProject, type DocWorkspace } from './helpers.ts'
+
+type Opened = DocWorkspace & {
+    memory: MemoryStore
+    tools: ProjectTools
+    events: (MemorySavedEvent | DocSavedEvent)[]
+    written: (Written | undefined)[]
+    /** 像 agent 那样调用一个工具，返回它看到的文字；没做成的前面有 "failed: " */
+    call: (name: string, args: unknown) => Promise<string>
+    ask: (method: string, params?: Record<string, unknown>) => Promise<unknown>
+    /** 这一轮还在不在进行 */
+    turn: { running: boolean }
+}
+
+async function openTools(t: TestContext, botName = 'Frontend'): Promise<Opened> {
+    const opened = await openProject(t)
+    const memory = new MemoryStore(opened.projects)
+    const events: Opened['events'] = []
+    const written: Opened['written'] = []
+    const tools = new ProjectTools({
+        projectId: opened.projectId,
+        memory,
+        docs: opened.store,
+        botName: async () => botName,
+        onSaved: (event, change) => {
+            events.push(event)
+            written.push(change)
+        },
+    })
+    const turn = { running: true }
+    const handler = serveTools(tools.tools, () => turn.running)
+    const ask = (method: string, params?: Record<string, unknown>): Promise<unknown> => Promise.resolve(handler({ method, params, protocolVersion: '2026-07-28' } as Parameters<typeof handler>[0]))
+    const call = async (name: string, args: unknown): Promise<string> => {
+        const { result } = (await ask('tools/call', { name, arguments: args })) as { result: { content: { text: string }[]; isError: boolean } }
+        return `${result.isError ? 'failed: ' : ''}${result.content[0]?.text}`
+    }
+    return { ...opened, memory, tools, events, written, call, ask, turn }
+}
+
+test('the agent sees five tools that ask for text only and need no approval', async (t) => {
+    const { ask } = await openTools(t)
+    const { result } = (await ask('tools/list')) as { result: { tools: { name: string; inputSchema: { properties: object; required: string[] }; annotations: object }[] } }
+    assert.deepEqual(result.tools.map(({ name }) => name), ['add_memory', 'edit_memory', 'delete_memory', 'create_doc', 'edit_doc'])
+    for (const { inputSchema, annotations } of result.tools) {
+        assert.deepEqual(Object.keys(inputSchema.properties), inputSchema.required)
+        // 少写后两项，Ask me 下 Codex 就会来问，而且看不出要存什么
+        assert.deepEqual(annotations, { readOnlyHint: false, destructiveHint: false, openWorldHint: false })
+    }
+    assert.match(JSON.stringify(await ask('server/discover')), /"supportedVersions":\["2026-07-28"\]/)
+    assert.match(JSON.stringify(await ask('resources/list')), /-32601/)
+    assert.match(JSON.stringify(await ask('tools/call', { name: 'delete_doc' })), /-32602/)
+})
+
+test('a memory the agent adds is saved, shown and known to it', async (t) => {
+    const { call, memory, projectId, events, written } = await openTools(t)
+    await memory.save(projectId, [{ text: 'Use pnpm.' }], [])
+    assert.match(await call('add_memory', { text: 'Prices include tax.' }), /^Saved\.[^]*\[Frontend\] Prices include tax\.$/)
+    const items = await memory.read(projectId)
+    assert.deepEqual(events.map((event) => event.type === 'memory_saved' && event.change), [{ after: items[1], at: 1 }])
+    assert.deepEqual(written, [{ what: 'memory', before: '- Use pnpm.', after: formatMemory(items) }])
+
+    await call('edit_memory', { old_text: 'Prices include tax.', text: 'Prices are net.' })
+    assert.equal(await call('delete_memory', { text: 'Prices are net.' }), 'Deleted from the project memory.')
+    assert.equal(written.at(-1)?.after, '- Use pnpm.')
+    assert.equal(new Set(events.map((event) => event.type === 'memory_saved' && event.changeId)).size, 3)
+})
+
+test('the agent hears when the memory has grown too long', async (t) => {
+    const { call, memory, projectId } = await openTools(t)
+    await memory.save(projectId, [{ text: 'x'.repeat(3_990) }], [])
+    assert.doesNotMatch(await call('add_memory', { text: '0123456789' }), /characters long/)
+    assert.match(await call('add_memory', { text: 'One more.' }), /is 4009 characters long now/)
+})
+
+test('what cannot be done is an error for the agent, and nothing is shown', async (t) => {
+    const { call, events } = await openTools(t)
+    assert.match(await call('edit_memory', { old_text: 'a', text: 'b' }), /^failed: There is no memory/)
+    assert.match(await call('edit_doc', { title: 'Plan', old_text: 'a', new_text: 'b', note: 'c' }), /^failed: There is no project doc/)
+    assert.equal(await call('add_memory', {}), 'failed: Give text as text.')
+    assert.equal(await call('add_memory', { text: 5 }), 'failed: Give text as text.')
+    assert.equal(await call('add_memory', undefined), 'failed: Give text as text.')
+    assert.deepEqual(events, [])
+})
+
+test('a call that arrives after the turn has ended changes nothing', async (t) => {
+    const { call, memory, projectId, turn } = await openTools(t)
+    turn.running = false
+    assert.match(await call('add_memory', { text: 'Use pnpm.' }), /^failed: This turn has already ended/)
+    assert.deepEqual(await memory.read(projectId), [])
+})
+
+test('a doc the agent writes is saved, shown and known to it', async (t) => {
+    const opened = await openTools(t)
+    const { call, store, projectId, events, written } = opened
+    await save(opened, 'Rules', '$10 or more')
+    const before = formatDocs(await store.list(projectId))
+    assert.match(await call('create_doc', { title: 'Gift cards.md', text: 'one', note: ' How they\nwork ' }), /^Saved\.[^]*Gift cards\.md$/)
+    const { id: historyId } = await store.readHistory(projectId, 'Gift cards')
+    assert.deepEqual(events, [{ type: 'doc_saved', title: 'Gift cards', created: true, note: 'How they work', lines: { added: 1, removed: 0 }, historyId, version: 1 }])
+    assert.deepEqual(written, [{ what: 'docs', before, after: formatDocs(await store.list(projectId)) }])
+
+    await call('edit_doc', { title: 'Rules.md', old_text: '$10', new_text: '$15', note: 'Raised' })
+    assert.equal(written.at(-1)?.after, formatDocs(await store.list(projectId)))
+})
+
+test('changes to one doc in a turn are one version, in the next turn another', async (t) => {
+    const opened = await openTools(t)
+    const { call, tools, events } = opened
+    await save(opened, 'Rules', 'a\nb')
+    const summary = (): unknown => {
+        const event = events.at(-1)
+        return event?.type === 'doc_saved' && [event.version, event.created, event.note]
+    }
+    await call('edit_doc', { title: 'Rules.md', old_text: 'a', new_text: 'A', note: 'First' })
+    await call('edit_doc', { title: 'Rules.md', old_text: 'b', new_text: 'B', note: 'Second' })
+    assert.deepEqual(summary(), [2, false, 'First; Second'])
+    tools.startTurn()
+    await call('edit_doc', { title: 'Rules', old_text: 'B', new_text: 'C', note: 'Third' })
+    assert.deepEqual(summary(), [3, false, 'Third'])
+
+    // 新建以后接着改，还是新建的那一版；用户插进来改过以后就不是了
+    await call('create_doc', { title: 'Plan', text: 'a', note: 'New' })
+    await call('edit_doc', { title: 'Plan', old_text: 'a', new_text: 'b', note: 'New' })
+    assert.deepEqual(summary(), [1, true, 'New'])
+    await save(opened, 'Plan', 'b user')
+    await call('edit_doc', { title: 'Plan', old_text: 'user', new_text: 'c', note: 'Later' })
+    assert.deepEqual(summary(), [3, false, 'Later'])
+})
+
+test('a change someone else made to another doc is not counted as known', async (t) => {
+    const opened = await openTools(t)
+    const { call, store, projectId, written } = opened
+    await save(opened, 'Rules', 'a')
+    // 列出文档以后、写之前，用户存了另一篇
+    const { list } = store
+    t.mock.method(store, 'list', async (id: string) => {
+        const docs = await list.call(store, id)
+        t.mock.restoreAll()
+        await save(opened, 'Theirs', 'x')
+        return docs
+    })
+    await call('edit_doc', { title: 'Rules', old_text: 'a', new_text: 'b', note: 'c' })
+    assert.doesNotMatch(written.at(-1)?.after ?? '', /Theirs/)
+    assert.match(formatDocs(await store.list(projectId)), /Theirs/)
+})
+
+test('a problem with the disk is an error for the agent, not a crash', async (t) => {
+    const { call, folder, dataDir, projectId, events } = await openTools(t)
+    const logged = muteConsole(t, 'error')
+    muteConsole(t, 'warn')
+    // 文件的位置上是个文件夹，读和写都会失败
+    await mkdir(path.join(dataDir, 'projects', projectId, 'memory.md'))
+    assert.match(await call('add_memory', { text: 'Use pnpm.' }), /^failed: This could not be saved because of a problem on this computer/)
+    await writeFile(folder, 'not a folder')
+    assert.match(await call('create_doc', { title: 'Plan', text: 'a', note: 'b' }), /^failed: This could not be saved/)
+    assert.equal(logged(), 2)
+    assert.deepEqual(events, [])
+})
+
+test('a doc that was saved but not recorded is still shown', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+    const { call, dataDir, projectId, events } = await openTools(t)
+    muteConsole(t, 'warn')
+    const histories = path.join(dataDir, 'projects', projectId, 'doc-history')
+    await mkdir(histories)
+    await chmod(histories, 0o500)
+    const answer = await call('create_doc', { title: 'Plan', text: 'a', note: 'b' })
+    // 改回来，否则测试结束时删不掉
+    await chmod(histories, 0o700)
+    assert.match(answer, /^Saved\./)
+    assert.deepEqual(events, [{ type: 'doc_saved', title: 'Plan', created: true, note: undefined, lines: undefined, historyId: undefined, version: undefined }])
+})
+
+test('only calls to the app’s own tools are recognised', () => {
+    assert.deepEqual(toOwnToolCall({ server: 'agent_home', tool: 'edit_doc', arguments: { title: 'Plan' } }), { tool: 'edit_doc', input: { title: 'Plan' } })
+    for (const other of [undefined, null, 'agent_home', { server: 'github', tool: 'edit_doc' }, { server: 'agent_home' }, { command: 'ls' }]) assert.equal(toOwnToolCall(other), undefined)
+})
+
+test('a failed step says what it was about', async (t) => {
+    const { tools } = await openTools(t)
+    const describe = (name: string, args: Record<string, string>): string | undefined => tools.tools.find((tool) => tool.name === name)?.describe(args)
+    assert.equal(describe('edit_doc', { title: 'Coupon rules.md' }), 'Edit project doc “Coupon rules”')
+    assert.equal(describe('create_doc', {}), 'Create project doc “”')
+    assert.equal(describe('add_memory', { text: 'x' }), 'Add to the project memory')
+})

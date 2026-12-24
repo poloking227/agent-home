@@ -1,6 +1,6 @@
 import type { Doc } from '@agent-home/core'
 import { useEffect, useState } from 'react'
-import { listDocs, readDoc } from '../bridge'
+import { listDocs, onBotSaved, readDoc } from '../bridge'
 import { formatDate, formatDateTime } from '../memory/memoryEdit'
 import { DocHeader } from './DocHeader'
 import { EmptyState } from './EmptyState'
@@ -36,6 +36,9 @@ export function DocView({ projectId, title, returned, onBack, onHistory, onEdit,
             ignore = true
         }
     }, [attempt])
+
+    // 开着的时候 bot 改了它
+    useEffect(() => onBotSaved('doc_saved', () => setAttempt((count) => count + 1)), [])
 
     async function load(isCurrent: () => boolean) {
         try {

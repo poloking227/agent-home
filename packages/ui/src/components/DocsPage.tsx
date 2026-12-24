@@ -12,7 +12,12 @@ type DocsPageProps = {
     projectName: string
     /** 项目里没保存的文档。App 替它留着，离开这个页面再回来还在。写的页面直接改它 */
     drafts: DocDrafts
+    /** 从哪一页开始，从聊天里点了 bot 改过的文档时有。没有就是列表 */
+    start?: DocsStart
 }
+
+/** 从聊天里点过来，直接打开的那一页。deleted 是这一篇已经删掉了，docs 是删掉的全部 */
+export type DocsStart = { title: string; version?: number } | { deleted: DeletedDoc; docs: DeletedDoc[]; version?: number }
 
 /**
  * 停在哪一页。returned 表示在别的页面做完一件事才来的（存好了、放弃了、恢复了、彻底删除了），不是点进来的。
@@ -22,13 +27,20 @@ type Place =
     | { page: 'list'; returned?: boolean }
     | { page: 'open'; title: string; returned?: boolean }
     | { page: 'edit'; draft: DocDraft }
-    | { page: 'history'; title: string }
+    | { page: 'history'; title: string; openVersion?: number }
     | { page: 'deleted'; docs: DeletedDoc[] | null; returned?: boolean }
-    | { page: 'deleted-history'; doc: DeletedDoc; docs: DeletedDoc[] }
+    | { page: 'deleted-history'; doc: DeletedDoc; docs: DeletedDoc[]; openVersion?: number }
 
-/** 项目的文档。总是从列表开始，点进去看一篇，再点 Edit 才能改，点 History 看以前的版本 */
-export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
-    const [place, setPlace] = useState<Place>({ page: 'list' })
+/** 有 version 的去历史里，并且展开那一版；没有的打开来看 */
+function firstPlace(start: DocsStart | undefined): Place {
+    if (!start) return { page: 'list' }
+    if ('deleted' in start) return { page: 'deleted-history', doc: start.deleted, docs: start.docs, openVersion: start.version }
+    return start.version === undefined ? { page: 'open', title: start.title } : { page: 'history', title: start.title, openVersion: start.version }
+}
+
+/** 项目的文档。平时从列表开始，点进去看一篇，再点 Edit 才能改，点 History 看以前的版本 */
+export function DocsPage({ projectId, projectName, drafts, start }: DocsPageProps) {
+    const [place, setPlace] = useState<Place>(() => firstPlace(start))
     const backToList = () => setPlace({ page: 'list' })
     const edit = (draft: DocDraft) => setPlace({ page: 'edit', draft })
     /** 做完一件事，从这一页去 next。保存、恢复这些要等一会儿，这期间已经去了别的页面的话，留在那里 */
@@ -79,6 +91,7 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
                 <DocHistory
                     projectId={projectId}
                     title={place.title}
+                    openVersion={place.openVersion}
                     drafts={drafts}
                     onBack={backToList}
                     onUp={() => setPlace({ page: 'open', title: place.title })}
@@ -101,6 +114,7 @@ export function DocsPage({ projectId, projectName, drafts }: DocsPageProps) {
                     projectId={projectId}
                     title={place.doc.versions[0]?.title ?? ''}
                     deleted={place.doc}
+                    openVersion={place.openVersion}
                     drafts={drafts}
                     onBack={backToList}
                     onUp={() => setPlace({ page: 'deleted', docs: place.docs })}

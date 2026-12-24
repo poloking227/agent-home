@@ -10,7 +10,7 @@ export type MemoryEdit = {
     text: string
 }
 
-/** 全部加起来超过这么多个字符时提醒：每次对话都带着，太长会占掉 agent 的上下文。只是提醒，照样能保存 */
+/** 全部加起来超过这么多个字符时提醒：每次对话都带着，太长会占掉 agent 的上下文。只是提醒，照样能保存。core 的 memory.ts 里有同样的数字，用来提醒 bot */
 export const MEMORY_LIMIT = 4_000
 
 export function memoryLength(items: Memory[]): number {
@@ -31,7 +31,7 @@ export function canSave(edit: MemoryEdit): boolean {
     return toOneLine(edit.text) !== ''
 }
 
-/** 把写好的一条放进列表，时间换成 now。没有改动时原样返回传入的列表，这样时间不变，也不用保存 */
+/** 把写好的一条放进列表，时间换成 now，bot 写的也变成用户写的。没有改动时原样返回传入的列表，这样时间不变，也不用保存 */
 export function applyEdit(items: Memory[], edit: MemoryEdit, now: number): Memory[] {
     const text = toOneLine(edit.text)
     if (edit.original === undefined) return [...items, { text, updatedAt: now }]

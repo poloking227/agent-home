@@ -1,0 +1,157 @@
+import { randomUUID } from 'node:crypto'
+import type { AgentTool } from './agentTools.ts'
+import type { Written } from './briefing.ts'
+import { formatDocs, type BotDocResult, type DocInfo } from './doc.ts'
+import type { DocStore } from './docStore.ts'
+import type { DocSavedEvent, MemorySavedEvent } from './event.ts'
+import { formatMemory, MEMORY_LIMIT, toOneLine } from './memory.ts'
+import type { ChangeMemoryResult, MemoryStore } from './memoryStore.ts'
+
+/**
+ * bot 自己维护项目的记忆和文档用的工具。每个会话一个。
+ * 由 App 来写文件，不让 agent 直接写：这样文档的每次修改都进历史，记忆只能动 bot 写的，用户也看得到改了什么。
+ * 什么时候该用写在 briefing.ts 的 SAVING_RULES 里，这里的说明只讲怎么用。规则见 docs/PRODUCT.md。
+ */
+export type ProjectToolsOptions = {
+    projectId: string
+    memory: MemoryStore
+    docs: DocStore
+    /** bot 现在的名字，写进记忆和历史里。每次都重新问，用户可能刚改过 */
+    botName: () => Promise<string>
+    /** 存好了一样东西。event 给界面；written 用来记下 agent 已经知道了，见 Briefing.wrote，说不准时没有 */
+    onSaved: (event: MemorySavedEvent | DocSavedEvent, written?: Written) => void
+}
+
+/** 说明最多留这么长，历史里只显示一行 */
+const MAX_NOTE_LENGTH = 200
+
+type ToolResult = Awaited<ReturnType<AgentTool['run']>>
+
+export class ProjectTools {
+    readonly tools: AgentTool[]
+    private readonly options: ProjectToolsOptions
+    /** 这一轮里改过的文档，键是标题。再改同一篇时并进同一版 */
+    private changedDocs = new Map<string, { historyId: string; number: number; created: boolean }>()
+
+    constructor(options: ProjectToolsOptions) {
+        this.options = options
+        this.tools = [
+            {
+                name: 'add_memory',
+                description: 'Add one line to the project memory, which every bot gets in every chat.',
+                parameters: { text: 'The fact or rule, as one short sentence. Do not include a time or a name.' },
+                describe: () => 'Add to the project memory',
+                run: ({ text = '' }) => this.changeMemory((name) => options.memory.add(options.projectId, text, name)),
+            },
+            {
+                name: 'edit_memory',
+                description: 'Replace one line of the project memory. Only lines written by a bot can be changed: they have a name in brackets after the time.',
+                parameters: { old_text: 'The line to replace, copied from the project memory.', text: 'What the line should say instead. Do not include a time or a name.' },
+                describe: () => 'Change the project memory',
+                run: ({ old_text = '', text = '' }) => this.changeMemory((name) => options.memory.edit(options.projectId, old_text, text, name)),
+            },
+            {
+                name: 'delete_memory',
+                description: 'Delete one line of the project memory. Only lines written by a bot can be deleted: they have a name in brackets after the time.',
+                parameters: { text: 'The line to delete, copied from the project memory.' },
+                describe: () => 'Delete from the project memory',
+                run: ({ text = '' }) => this.changeMemory(() => options.memory.remove(options.projectId, text)),
+            },
+            {
+                name: 'create_doc',
+                description: 'Create a new project doc. It is kept in the app, not in the user’s folders.',
+                parameters: {
+                    title: 'What the doc covers. Other bots see only the title until they open the doc. At most 80 characters.',
+                    text: 'The whole doc, in Markdown. Do not repeat the title at the top.',
+                    note: 'One short sentence for the history that says what the doc is for.',
+                },
+                describe: ({ title = '' }) => `Create project doc “${title}”`,
+                run: ({ title = '', text = '', note = '' }) => this.createDoc(title, text, note),
+            },
+            {
+                name: 'edit_doc',
+                description: 'Change part of a project doc: old_text is replaced with new_text and the rest stays as it is. Read the doc first. Call it once for each place to change.',
+                parameters: {
+                    title: 'The title of the doc.',
+                    old_text: 'The text to replace, copied exactly from the doc. It has to be there only once, so include enough of the text around it.',
+                    new_text: 'The text that takes its place.',
+                    note: 'One short sentence for the history that says what changed and why.',
+                },
+                describe: ({ title = '' }) => `Edit project doc “${withoutExtension(title)}”`,
+                run: ({ title = '', old_text = '', new_text = '', note = '' }) => this.editDoc(title, old_text, new_text, note),
+            },
+        ]
+    }
+
+    /** 新的一轮开始时调用。以后再改同一篇文档，历史里另外算一版 */
+    startTurn(): void {
+        this.changedDocs = new Map()
+    }
+
+    private async changeMemory(change: (name: string) => Promise<ChangeMemoryResult>): Promise<ToolResult> {
+        return withoutErrors(async () => {
+            const result = await change(await this.options.botName())
+            if (!result.ok) return { ok: false, text: result.error }
+            const { before, items } = result
+            this.options.onSaved({ type: 'memory_saved', changeId: randomUUID(), change: result.change }, { what: 'memory', before: formatMemory(before), after: formatMemory(items) })
+
+            const { after } = result.change
+            const length = items.reduce((sum, { text }) => sum + text.length, 0)
+            const tip = length > MEMORY_LIMIT ? `\nThe project memory is ${length} characters long now. Every chat carries all of it: suggest to the user what could be removed or moved into a doc.` : ''
+            return { ok: true, text: (after ? `Saved. The project memory now has this line:\n${formatMemory([after])}` : 'Deleted from the project memory.') + tip }
+        })
+    }
+
+    private async createDoc(title: string, text: string, note: string): Promise<ToolResult> {
+        return withoutErrors(async () => {
+            const { docs, projectId, botName } = this.options
+            const before = await this.listDocs()
+            const result = await docs.create(projectId, { title: withoutExtension(title), text }, { bot: await botName(), note: toNote(note) })
+            if (!result.ok) return { ok: false, text: result.error }
+            return this.docSaved(result, before, true)
+        })
+    }
+
+    private async editDoc(title: string, oldText: string, newText: string, note: string): Promise<ToolResult> {
+        return withoutErrors(async () => {
+            const { docs, projectId, botName } = this.options
+            const earlier = this.changedDocs.get(title) ?? this.changedDocs.get(withoutExtension(title))
+            const before = await this.listDocs()
+            const result = await docs.edit(projectId, title, oldText, newText, { bot: await botName(), note: toNote(note), merge: earlier })
+            if (!result.ok) return { ok: false, text: result.error }
+            // 中间有别人改过的话，没有并进去，就不再是新建的那一版了
+            return this.docSaved(result, before, earlier !== undefined && earlier.created && result.historyId === earlier.historyId && result.version?.number === earlier.number)
+        })
+    }
+
+    private docSaved({ doc, historyId, version }: Extract<BotDocResult, { ok: true }>, before: DocInfo[] | undefined, created: boolean): ToolResult {
+        if (historyId !== undefined && version) this.changedDocs.set(doc.title, { historyId, number: version.number, created })
+        // 只换掉这一篇，不重新读：读到的可能还有别人刚改的，那些 agent 还不知道，不能当成它已经知道了
+        const written = before && ({ what: 'docs', before: formatDocs(before), after: formatDocs([...before.filter(({ title }) => title !== doc.title), doc]) } as const)
+        this.options.onSaved({ type: 'doc_saved', title: doc.title, created, note: version?.note, lines: version?.lines, historyId, version: version?.number }, written)
+        return { ok: true, text: `Saved. In the list of project docs it is now:\n${formatDocs([doc])}` }
+    }
+
+    /** 改之前有哪些文档。读不出来不影响存，只是说不准 agent 知道的是哪一份，下一条消息会再告诉它 */
+    private async listDocs(): Promise<DocInfo[] | undefined> {
+        return this.options.docs.list(this.options.projectId).catch((error: unknown) => {
+            console.warn('[project-tools] could not list the docs:', error)
+            return undefined
+        })
+    }
+}
+
+/** 列表里的标题带着 .md，agent 常常照抄。不去掉的话，新建的会叫 Plan.md.md */
+const withoutExtension = (title: string): string => title.trim().replace(/\.md$/i, '')
+
+const toNote = (note: string): string => toOneLine(note).slice(0, MAX_NOTE_LENGTH)
+
+/** 比如磁盘满了、没有写入权限。告诉 agent 没存成，它会转告用户 */
+async function withoutErrors(work: () => Promise<ToolResult>): Promise<ToolResult> {
+    try {
+        return await work()
+    } catch (error) {
+        console.error('[project-tools] saving failed:', error)
+        return { ok: false, text: 'This could not be saved because of a problem on this computer. Tell the user.' }
+    }
+}

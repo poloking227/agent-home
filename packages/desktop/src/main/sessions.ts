@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { Bot, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent } from '@agent-home/core'
+import type { Bot, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoMemoryResult } from '@agent-home/core'
 import {
     AgentSession,
     Briefing,
     chatInstructions,
+    isMemoryChange,
     isPermissionMode,
+    ProjectTools,
     SessionGoneError,
     type KnownNotes,
     type ProjectNotes,
@@ -15,7 +17,7 @@ import {
 } from '@agent-home/core/node'
 import { botStore } from './bots'
 import { docsForAgent, docStore } from './docs'
-import { memoryForAgent } from './memory'
+import { memoryForAgent, memoryStore } from './memory'
 import { projectStore } from './projects'
 import { sessionStore } from './sessionStore'
 
@@ -41,8 +43,10 @@ type SessionInfo = {
 /** 一个开着的会话 */
 type OpenSession = SessionInfo & {
     session: AgentSession
-    /** 启动时用的设定，第一次保存时要写下来。说明里只有 bot 的职责，没有记忆和文档 */
-    options: SessionOptions
+    /** bot 的职责，第一次保存时要写下来。没写职责的没有 */
+    role?: string
+    /** agent 改记忆和文档用的工具，每一轮开始时要告诉它 */
+    tools: ProjectTools
     /** agent 知道的是哪一份记忆和文档列表 */
     briefing: Briefing
     permissionMode: PermissionMode
@@ -58,8 +62,10 @@ type OpenSession = SessionInfo & {
 
 /** 启动一个会话要用的设定 */
 type SessionPlan = {
-    /** 说明里只有 bot 的职责，记忆和文档由 startSession 加上 */
-    options: SessionOptions
+    /** 给 agent 的说明和工具由 startSession 加上 */
+    options: Omit<SessionOptions, 'instructions' | 'tools' | 'docsFolder'>
+    /** bot 的职责 */
+    role?: string
     /** 恢复会话时，agent 上次知道的记忆和文档列表，null 是说不准。新会话没有 */
     known?: KnownNotes
 }
@@ -102,7 +108,7 @@ export function registerSessionHandlers(): void {
             // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
             const problem = await findFolderProblem(project.folders)
             if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
-            return { options: { folders: project.folders, permissionMode: bot.permissionMode, instructions: toInstructions(bot), modelId: bot.modelId, effortId: bot.effortId } }
+            return { options: { folders: project.folders, permissionMode: bot.permissionMode, modelId: bot.modelId, effortId: bot.effortId }, role: toInstructions(bot) }
         })
     })
 
@@ -122,10 +128,10 @@ export function registerSessionHandlers(): void {
             info.botId = saved.botId
             const problem = await findFolderProblem(saved.folders)
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
-            const options: SessionOptions = { ...choice, folders: saved.folders, instructions: saved.instructions, resumeId: saved.agentSessionId }
+            const options = { ...choice, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
-            const { memory = '', docs = '' } = saved
-            return { options, known: { memory, docs } }
+            const { memory = '', docs = '', saving = '' } = saved
+            return { options, role: saved.instructions, known: { memory, docs, saving } }
         })
     })
 
@@ -170,11 +176,27 @@ export function registerSessionHandlers(): void {
         // 命令不能带，留到下一条消息。读不出来时照常发，agent 仍然用它知道的那份
         const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update({ memory, docs }))
         for (const event of update?.events ?? []) open.send(event)
+        open.tools.startTurn()
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
         open.session.prompt(text, update?.note).catch((error: unknown) => {
             console.error('[sessions] sendPrompt failed:', error)
         })
+    })
+
+    ipcMain.handle('agent-home:undo-memory', async (_event, projectId: unknown, sessionId: unknown, saved: unknown): Promise<UndoMemoryResult> => {
+        const { changeId, change } = (saved ?? {}) as Record<string, unknown>
+        if (typeof projectId !== 'string' || typeof sessionId !== 'string' || typeof changeId !== 'string' || !isMemoryChange(change)) return { ok: false, error: 'Invalid memory change' }
+        try {
+            // 会话没有开着也要记下来，下次打开才知道已经撤销了。没保存过的会话没有聊天记录，写不进去，忽略就好
+            const recorder = sessions.get(sessionId)?.recorder ?? sessionStore.recorder(projectId, sessionId)
+            const result = await memoryStore.undo(projectId, change)
+            if (result.ok) recorder.add({ type: 'memory_undone', changeId })
+            return result
+        } catch (error) {
+            console.error('[sessions] undoing a memory change failed:', error)
+            return { ok: false, error: 'The memory could not be changed.' }
+        }
     })
 
     ipcMain.handle('agent-home:respond-permission', (event, sessionId: unknown, requestId: unknown, optionId: unknown) => {
@@ -261,18 +283,29 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     const starting = new AbortController()
     startingSessions.set(starting, info)
     try {
-        const { options, known } = await prepare()
+        const { options, role, known } = await prepare()
         const [memory, docs, docsFolder] = await Promise.all([memoryForAgent(info.projectId), docsForAgent(info.projectId), docStore.folderForAgent(info.projectId)])
         starting.signal.throwIfAborted()
         // 恢复的会话也用现在的：agent 暂时还是照以前的做，但压缩聊天内容以后，会用这里的重新开头
         const atStart: ProjectNotes = { memory: memory ?? known?.memory ?? '', docs: docs ?? known?.docs ?? '' }
-        const instructions = chatInstructions(options.instructions, atStart, docsFolder)
-        const session = await AgentSession.start({ ...options, instructions, docsFolder }, send, starting.signal)
+        const tools = new ProjectTools({
+            projectId: info.projectId,
+            memory: memoryStore,
+            docs: docStore,
+            botName: async () => (await botStore.get(info.projectId, info.botId))?.name ?? '',
+            onSaved: (event, written) => {
+                const open = sessions.get(id)
+                if (open && written) changeBriefing(open, () => open.briefing.wrote(written))
+                send(event)
+            },
+        })
+        const instructions = (hasTools: boolean): string | undefined => chatInstructions(role, atStart, docsFolder, hasTools)
+        const session = await AgentSession.start({ ...options, instructions, tools: tools.tools, docsFolder }, send, starting.signal)
         const { permissionMode } = options
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
         const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
-        const open: OpenSession = { ...info, session, options, briefing: new Briefing(docsFolder, atStart, known), permissionMode, send, recorder }
+        const open: OpenSession = { ...info, session, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known), permissionMode, send, recorder }
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
@@ -307,7 +340,7 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
         saveSettings(open, Date.now())
         return
     }
-    const { id, projectId, botId, session, options, permissionMode } = open
+    const { id, projectId, botId, session, role, permissionMode } = open
     const stored: StoredSession = {
         id,
         botId,
@@ -317,7 +350,7 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
         modelSettings: session.modelSettings,
         updatedAt: Date.now(),
         agentSessionId: session.id,
-        instructions: options.instructions,
+        instructions: role,
         ...open.briefing.current,
     }
     try {
@@ -337,11 +370,11 @@ function changeBriefing<T>(open: OpenSession, change: () => T): T {
     const before = open.briefing.current
     const result = change()
     // current 每次都是新的对象，要比较里面的值
-    const { memory, docs } = open.briefing.current
-    if (memory !== before.memory || docs !== before.docs) {
+    const now = open.briefing.current
+    if (now.memory !== before.memory || now.docs !== before.docs || now.saving !== before.saving) {
         saveSettings(open)
         const stored = unsaved.get(open.id)
-        if (stored) unsaved.set(open.id, { ...stored, memory, docs })
+        if (stored) unsaved.set(open.id, { ...stored, ...now })
     }
     return result
 }

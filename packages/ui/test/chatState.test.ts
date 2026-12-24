@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentEvent, HistoryEntry, ModelSettings } from '@agent-home/core'
+import type { AgentEvent, DocSavedEvent, HistoryEntry, MemorySavedEvent, ModelSettings, SessionEvent } from '@agent-home/core'
 import {
     addUserMessage,
     applyEvent,
@@ -10,6 +10,7 @@ import {
     endTurnLocally,
     failSwitch,
     finishStarting,
+    finishUndo,
     hasUnsentMessage,
     isWaitingForUser,
     restoreHistory,
@@ -44,7 +45,7 @@ function only(sessions: SessionView[]): SessionView {
 }
 
 const say = (session: SessionView, text: string): SessionView => only(addUserMessage([session], session.id, text))
-const receive = (session: SessionView, ...events: AgentEvent[]): SessionView =>
+const receive = (session: SessionView, ...events: SessionEvent['event'][]): SessionView =>
     events.reduce((current, event) => only(applyEvent([current], { sessionId: SESSION_ID, event })), session)
 
 /** 去掉界面自己生成的 id，它们每次都不一样 */
@@ -198,4 +199,42 @@ test('a message sent while the agent fails to start is sent again on retry', () 
     const stopped = only(endTurnLocally([say(draft, 'hi')], draft.id, 'cancelled'))
     assert.equal(hasUnsentMessage(stopped), false)
     assert.equal(only(retryStarting([stopped], draft.id, undefined)).running, false)
+})
+
+const REMEMBERED: MemorySavedEvent = { type: 'memory_saved', changeId: 'm', change: { after: { text: 'Use pnpm.', by: 'Frontend' }, at: 0 } }
+const docSaved = (more: Partial<DocSavedEvent> = {}): DocSavedEvent => ({ type: 'doc_saved', title: 'Coupon rules', created: false, note: 'First', historyId: 'h', version: 2, ...more })
+
+test('a memory a bot saved can be undone, or says why not', () => {
+    const session = receive(say(ready(), 'hi'), REMEMBERED, { ...REMEMBERED, changeId: 'other' })
+    const undo = (result: Parameters<typeof finishUndo>[3], from = session): SessionView => only(finishUndo([from], from.id, 'm', result))
+    const state = ({ items }: SessionView) => items.map((item) => item.kind === 'saved-memory' && [item.undone, item.problem])
+
+    const failed = undo({ ok: false, error: 'x' })
+    assert.deepEqual(state(failed), [false, [undefined, 'failed'], [undefined, undefined]])
+    assert.deepEqual(state(undo({ ok: false, error: 'x', changed: true }))[1], [undefined, 'changed'])
+    // 再试一次成功了，原来的说明要去掉
+    assert.deepEqual(state(undo({ ok: true }, failed)), [false, [true, undefined], [undefined, undefined]])
+})
+
+test('several changes to a doc in one turn are one row, in the next turn another', () => {
+    const later = docSaved({ note: 'First; Second', lines: { added: 2, removed: 1 } })
+    let session = receive(say(ready(), 'hi'), docSaved(), TOOL, later, docSaved({ historyId: 'another', title: 'Plan' }))
+    const docs = ({ items }: SessionView) => items.flatMap((item) => (item.kind === 'saved-doc' ? [[item.doc.title, item.doc.note, item.doc.version]] : []))
+    assert.deepEqual(docs(session), [['Coupon rules', 'First; Second', 2], ['Plan', 'First', 2]])
+    // 位置不变，还在那个步骤前面
+    assert.deepEqual(session.items.map((item) => item.kind), ['user', 'saved-doc', 'tool', 'saved-doc'])
+
+    // 用户插进来改过以后，它再改就是另一版
+    session = receive(session, docSaved({ version: 4 }))
+    assert.equal(docs(session).length, 3)
+    session = receive(say(receive(session, { type: 'turn_end', reason: 'end_turn' }), 'again'), docSaved())
+    assert.equal(docs(session).length, 4)
+})
+
+test('what a bot saved comes back with the history, also what was undone later', () => {
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
+    const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, REMEMBERED, docSaved(), docSaved({ note: 'Last' }), { type: 'turn_end', reason: 'end_turn' }, { type: 'memory_undone', changeId: 'm' }]
+    const restored = only(restoreHistory([saved], saved.id, entries))
+    const { type: _, ...doc } = docSaved({ note: 'Last' })
+    assert.deepEqual(withoutIds(restored), [{ kind: 'user', text: 'hi' }, { kind: 'saved-memory', change: REMEMBERED.change, undone: true, problem: undefined }, { kind: 'saved-doc', doc }])
 })

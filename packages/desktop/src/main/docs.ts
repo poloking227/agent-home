@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import type { DeletedDoc, DiffLine, DocHistory, DocInfo, SaveDocResult } from '@agent-home/core'
+import type { DeletedDoc, DiffLine, DocHistory, DocInfo, FoundDoc, SaveDocResult } from '@agent-home/core'
 import { DocStore, formatDocs, isDoc } from '@agent-home/core/node'
 import { projectStore } from './projects'
 
@@ -54,6 +54,11 @@ export function registerDocHandlers(): void {
             console.error('[docs] restoring failed:', error)
             return { ok: false, error: 'This version could not be restored. Try again.' }
         }
+    })
+
+    ipcMain.handle('agent-home:find-doc', async (_event, projectId: unknown, historyId: unknown): Promise<FoundDoc | null> => {
+        if (typeof projectId !== 'string' || typeof historyId !== 'string') throw new Error('Invalid doc')
+        return docStore.find(projectId, historyId)
     })
 
     ipcMain.handle('agent-home:list-deleted-docs', async (_event, projectId: unknown): Promise<DeletedDoc[]> => {

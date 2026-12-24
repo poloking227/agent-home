@@ -1,6 +1,8 @@
 import { appendFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { isLineCount } from './docHistory.ts'
+import { isMemoryChange } from './memory.ts'
 import { isPermissionMode } from './permission.ts'
 import type { ModelSettings } from './model.ts'
 import type { ProjectStore } from './projectStore.ts'
@@ -17,6 +19,8 @@ export type StoredSession = SavedSession & {
     memory?: string | null
     /** agent 知道的文档列表，格式见 formatDocs，规则和 memory 一样 */
     docs?: string | null
+    /** agent 知道的存东西的规则是第几版，见 KnownNotes，规则和 memory 一样 */
+    saving?: string | null
 }
 
 /** 连续的回复片段攒这么久再写一次。太短会写得很碎，太长的话突然退出时丢得多 */
@@ -72,7 +76,7 @@ export class SessionStore {
     }
 
     /** 更新会话的一部分设定。会话不存在时忽略 */
-    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs'>>): Promise<void> {
+    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs' | 'saving'>>): Promise<void> {
         const folder = this.folder(projectId, id)
         if (!folder) return
         await this.projects.withProject(projectId, async () => {
@@ -230,6 +234,12 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
         case 'memory_updated':
         case 'docs_updated':
             return true
+        case 'memory_saved':
+            return isText(data.changeId) && isMemoryChange(data.change)
+        case 'memory_undone':
+            return isText(data.changeId)
+        case 'doc_saved':
+            return isText(data.title) && typeof data.created === 'boolean' && [data.note, data.historyId].every(isOptionalText) && isOneOf(typeof data.version, 'undefined', 'number') && (data.lines === undefined || isLineCount(data.lines))
         case 'turn_end':
             return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
         default:
@@ -247,12 +257,12 @@ function isPermissionOption(value: unknown): boolean {
 /** 不检查 modelSettings，由调用方单独处理 */
 function isStoredSession(data: unknown): data is StoredSession {
     if (!isObject(data)) return false
-    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs } = data
+    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, saving } = data
     return (
         [id, botId, title, agentSessionId].every(isText) &&
         typeof updatedAt === 'number' &&
         isOptionalText(instructions) &&
-        [memory, docs].every((known) => known === null || isOptionalText(known)) &&
+        [memory, docs, saving].every((known) => known === null || isOptionalText(known)) &&
         isPermissionMode(permissionMode) &&
         Array.isArray(folders) &&
         folders.length > 0 &&

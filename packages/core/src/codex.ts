@@ -8,7 +8,7 @@
  * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
  * 由 session.ts 在启动会话时调用。
  *
- * 另外还有权限模式的翻译表 CODEX_MODE_IDS、让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote，以及怎么认命令 matchesCommand。
+ * 另外还有权限模式的翻译表 CODEX_MODE_IDS、让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote，怎么认命令 matchesCommand，以及怎么认 App 自己的工具 toOwnToolCall。
  */
 import { execFile } from 'node:child_process'
 import { access, constants, readFile, stat } from 'node:fs/promises'
@@ -17,6 +17,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { AgentInfo } from './agent.ts'
+import { TOOL_SERVER_NAME } from './agentTools.ts'
 import type { PermissionMode } from './permission.ts'
 import { isNotFound } from './storage.ts'
 
@@ -111,6 +112,16 @@ export async function globalAgentsMdNote(cwd: string, codexHome = process.env.CO
 export function matchesCommand(text: string, names?: string[]): boolean {
     const name = /^\s*\/\s*([\w-]+)(?=\s|$)/.exec(text)?.[1]?.toLowerCase()
     return name !== undefined && (names?.includes(name) ?? true)
+}
+
+/**
+ * 一个步骤是不是在调用 App 给它的工具（见 agentTools.ts）。codex-acp 只在步骤刚开始时说明调用的是什么，后面的更新里没有。
+ * @param rawInput ACP 的 tool_call 里的，每家 agent 写的都不一样
+ */
+export function toOwnToolCall(rawInput: unknown): { tool: string; input: unknown } | undefined {
+    if (typeof rawInput !== 'object' || rawInput === null) return undefined
+    const { server, tool, arguments: input } = rawInput as Record<string, unknown>
+    return server === TOOL_SERVER_NAME && typeof tool === 'string' ? { tool, input } : undefined
 }
 
 /** 读一个普通文件，不存在、读不了或者不是普通文件时当作空的，和 Codex 一样。不先检查的话，读命名管道会一直等下去 */

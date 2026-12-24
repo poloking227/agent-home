@@ -4,6 +4,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { Readable, Writable } from 'node:stream'
 import {
     client,
+    McpOverAcpProvider,
     methods,
     ndJsonStream,
     PROTOCOL_VERSION,
@@ -16,8 +17,9 @@ import {
     type SessionConfigOption,
     type SessionUpdate,
     type SystemPrompt,
-} from '@agentclientprotocol/sdk'
-import { CODEX_MODE_IDS, codexAcpEntry, findCodex, globalAgentsMdNote, matchesCommand } from './codex.ts'
+} from '@agentclientprotocol/sdk/unstable'
+import { readArguments, serveTools, TOOL_SERVER_NAME, type AgentTool } from './agentTools.ts'
+import { CODEX_MODE_IDS, codexAcpEntry, findCodex, globalAgentsMdNote, matchesCommand, toOwnToolCall } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
@@ -31,8 +33,10 @@ export type SessionOptions = {
     /** agent 能读写的文件夹，至少一个，完整路径。第一个是主文件夹，命令默认在这里运行 */
     folders: string[]
     permissionMode: PermissionMode
-    /** 追加给 agent 的说明，比如 bot 的职责。它原有的说明仍然有效 */
-    instructions?: string
+    /** 追加给 agent 的说明，比如 bot 的职责。它原有的说明仍然有效。hasTools 是它能不能用 tools 里的工具，启动到一半才知道 */
+    instructions?: (hasTools: boolean) => string | undefined
+    /** App 给 agent 的工具。agent 不支持的话照样启动，只是没有这些工具，见 AgentSession.hasTools */
+    tools?: AgentTool[]
     /** 项目的文档所在的文件夹，要是真实路径。只用来缩短步骤里的路径，agent 要靠 instructions 才知道有哪些文档 */
     docsFolder?: string
     /** 没有就用 agent 自己的默认模型 */
@@ -126,6 +130,10 @@ export class AgentSession {
     readonly folders: string[]
     /** 见 SessionOptions.docsFolder */
     private readonly docsFolder: string | undefined
+    /** agent 能用的 App 的工具，不支持时是空的 */
+    private readonly tools: AgentTool[]
+    /** agent 正在调用的 App 的工具，键是 toolCallId，值是没做成时显示的话 */
+    private readonly ownCalls = new Map<string, string>()
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
@@ -162,6 +170,7 @@ export class AgentSession {
         configOptions: SessionConfigOption[],
         folders: string[],
         docsFolder: string | undefined,
+        tools: AgentTool[],
         onEvent: AgentEventListener,
         stderr: () => string,
     ) {
@@ -170,6 +179,7 @@ export class AgentSession {
         this.id = id
         this.folders = folders
         this.docsFolder = docsFolder
+        this.tools = tools
         this.onEvent = onEvent
         this.stderr = stderr
         this.configOptions = configOptions
@@ -182,7 +192,7 @@ export class AgentSession {
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start({ folders, permissionMode, instructions, docsFolder, modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+    static async start({ folders, permissionMode, instructions, tools = [], docsFolder, modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
         // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
         // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
         const realFolders = await Promise.all(
@@ -200,9 +210,6 @@ export class AgentSession {
         if (!command) {
             throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
         }
-        // 没有职责的 bot（比如 General）也要忽略全局的 AGENTS.md，所以两段各自可以没有
-        const startInstructions = [instructions, agentsMdNote].filter(Boolean).join('\n\n')
-
         // 查找 codex 要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
         signal?.throwIfAborted()
 
@@ -225,7 +232,9 @@ export class AgentSession {
         // 处理函数要在连接之前登记，可那时会话对象还没造出来，所以先留一个空位，造好后再填进去。
         // 会话建好之前 agent 不会发权限请求；万一发了，就回答取消。
         let instance: AgentSession | undefined
+        const toolProvider = new McpOverAcpProvider()
         const app = client({ name: 'agent-home' })
+            .onRequest(methods.client.mcp.message, toolProvider.handleRequest)
             .onRequest(methods.client.session.requestPermission, ({ params }) => (instance ? instance.askPermission(params) : CANCELLED))
             .onNotification(methods.client.session.update, ({ params }) => {
                 // agent 派出的子任务有自己的会话 id，用的是同一个连接，它们的内容不属于这个会话
@@ -248,12 +257,18 @@ export class AgentSession {
             if (additionalDirectories.length > 0 && !agentCapabilities?.sessionCapabilities?.additionalDirectories) {
                 throw new Error('This agent can only work in one folder')
             }
+            // 比如 Codex 太旧。这时照样能聊，只是不能存东西，说明里也不能提
+            const supported = agentCapabilities?.mcpCapabilities?.acp ? tools : []
+            // 没有职责的 bot（比如 General）也要忽略全局的 AGENTS.md，所以两段各自可以没有
+            const startInstructions = [instructions?.(supported.length > 0), agentsMdNote].filter(Boolean).join('\n\n')
             // 同样宁可报错：忽略职责的话，bot 会做它不该做的事，用户却看不出来
             if (startInstructions && !agentCapabilities?.sessionCapabilities?.systemPrompt) {
                 throw new Error('This agent does not support instructions')
             }
             const systemPrompt: SystemPrompt | undefined = startInstructions ? { mode: 'append', content: [{ type: 'text', text: startInstructions }] } : undefined
-            const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers: [], systemPrompt }
+            const handler = serveTools(supported, () => instance !== undefined && instance.running && !instance.closed)
+            const mcpServers = supported.length > 0 ? [toolProvider.registerServer(connection.agent, { name: TOOL_SERVER_NAME, handler }).declaration] : []
+            const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers, systemPrompt }
             let id = resumeId
             let configOptions: SessionConfigOption[] | null | undefined
             if (id === undefined) {
@@ -267,7 +282,7 @@ export class AgentSession {
                 })
                 configOptions = response.configOptions
             }
-            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, docsFolder, onEvent, stderr)
+            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, docsFolder, supported, onEvent, stderr)
             // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
@@ -303,6 +318,11 @@ export class AgentSession {
             clearTimeout(timer)
             signal?.removeEventListener('abort', handleAbort)
         }
+    }
+
+    /** agent 能不能用 App 给的工具。Codex 太旧时不能 */
+    get hasTools(): boolean {
+        return this.tools.length > 0
     }
 
     /** 是否有一轮正在进行，这时不能发消息 */
@@ -364,8 +384,28 @@ export class AgentSession {
             this.onCommands()
         }
         if (update.sessionUpdate === 'compaction_update' && update.status === 'completed') this.onCompacted?.()
-        const event = toAgentEvent(update, this.folders, this.docsFolder)
+        const ownStep = this.takeOwnStep(update)
+        const event = ownStep === undefined ? toAgentEvent(update, this.folders, this.docsFolder) : ownStep
         if (event && !this.closed) this.onEvent(event)
+    }
+
+    /**
+     * 调用 App 的工具时，存好了由工具自己通知界面，单独显示一行，所以步骤里不再写一遍；没做成的才当作失败的一步。
+     * 不是调用 App 的工具时返回 undefined，null 表示不用显示。
+     */
+    private takeOwnStep(update: SessionUpdate): AgentEvent | null | undefined {
+        if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return undefined
+        const { toolCallId, status } = update
+        const call = toOwnToolCall(update.rawInput)
+        if (call) {
+            const tool = this.tools.find(({ name }) => name === call.tool)
+            this.ownCalls.set(toolCallId, tool?.describe(readArguments(tool, call.input)) ?? 'Save to the project')
+        }
+        const title = this.ownCalls.get(toolCallId)
+        if (title === undefined) return undefined
+        if (status !== 'completed' && status !== 'failed') return null
+        this.ownCalls.delete(toolCallId)
+        return status === 'failed' ? { type: 'tool_call', toolCallId, title, status } : null
     }
 
     /**
@@ -399,7 +439,9 @@ export class AgentSession {
         return new Promise((resolve) => {
             // 先登记再发事件：万一界面同步地马上回答，也能找到这个请求
             this.pendingPermissions.set(requestId, { optionIds: options.map((option) => option.id), resolve })
-            this.onEvent({ type: 'permission_request', requestId, title: toPermissionTitle(params.toolCall), options })
+            // 平时用 App 的工具不会来问，见 agentTools.ts。用户自己的 Codex 配置可能要求每次都问，那时 agent 不说是什么操作
+            const title = this.ownCalls.get(params.toolCall.toolCallId) ?? toPermissionTitle(params.toolCall)
+            this.onEvent({ type: 'permission_request', requestId, title, options })
         })
     }
 
