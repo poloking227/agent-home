@@ -33,6 +33,8 @@ export type SessionOptions = {
     permissionMode: PermissionMode
     /** 追加给 agent 的说明，比如 bot 的职责。它原有的说明仍然有效 */
     instructions?: string
+    /** 项目的文档所在的文件夹，要是真实路径。只用来缩短步骤里的路径，agent 要靠 instructions 才知道有哪些文档 */
+    docsFolder?: string
     /** 没有就用 agent 自己的默认模型 */
     modelId?: string
     effortId?: string
@@ -122,6 +124,8 @@ export class AgentSession {
     readonly id: string
     /** agent 实际使用的文件夹，都是真实路径，第一个是主文件夹。保存会话时要存它：用户选的可能是符号链接，以后会指向别处 */
     readonly folders: string[]
+    /** 见 SessionOptions.docsFolder */
+    private readonly docsFolder: string | undefined
     private readonly onEvent: AgentEventListener
     /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
@@ -151,11 +155,21 @@ export class AgentSession {
      * 只存下 start() 准备好的东西。设成 private：外部必须通过 start() 创建，
      * 因为启动要 await 好几步，而 constructor 不能是 async 的。
      */
-    private constructor(child: ChildProcessWithoutNullStreams, connection: ClientConnection, id: string, configOptions: SessionConfigOption[], folders: string[], onEvent: AgentEventListener, stderr: () => string) {
+    private constructor(
+        child: ChildProcessWithoutNullStreams,
+        connection: ClientConnection,
+        id: string,
+        configOptions: SessionConfigOption[],
+        folders: string[],
+        docsFolder: string | undefined,
+        onEvent: AgentEventListener,
+        stderr: () => string,
+    ) {
         this.child = child
         this.connection = connection
         this.id = id
         this.folders = folders
+        this.docsFolder = docsFolder
         this.onEvent = onEvent
         this.stderr = stderr
         this.configOptions = configOptions
@@ -168,7 +182,7 @@ export class AgentSession {
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start({ folders, permissionMode, instructions, modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+    static async start({ folders, permissionMode, instructions, docsFolder, modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
         // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
         // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
         const realFolders = await Promise.all(
@@ -253,7 +267,7 @@ export class AgentSession {
                 })
                 configOptions = response.configOptions
             }
-            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, onEvent, stderr)
+            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, docsFolder, onEvent, stderr)
             // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
@@ -350,7 +364,7 @@ export class AgentSession {
             this.onCommands()
         }
         if (update.sessionUpdate === 'compaction_update' && update.status === 'completed') this.onCompacted?.()
-        const event = toAgentEvent(update, this.folders)
+        const event = toAgentEvent(update, this.folders, this.docsFolder)
         if (event && !this.closed) this.onEvent(event)
     }
 

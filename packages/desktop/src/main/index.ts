@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, shell, ipcMain, dialog, nativeTheme } from 'electron'
 import { registerAgentHandlers } from './agents'
 import { registerBotHandlers } from './bots'
+import { registerDocHandlers } from './docs'
 import { registerMemoryHandlers } from './memory'
 import { registerProjectHandlers } from './projects'
 import { closeBotSessions, closeProjectSessions, registerSessionHandlers } from './sessions'
@@ -88,6 +89,8 @@ app.whenReady().then(() => {
     registerBotHandlers(closeBotSessions)
     /** 记忆相关的频道在 memory.ts 里登记 */
     registerMemoryHandlers()
+    /** 文档相关的频道在 docs.ts 里登记 */
+    registerDocHandlers()
     /** agent 相关的频道在 agents.ts 里登记 */
     registerAgentHandlers()
 

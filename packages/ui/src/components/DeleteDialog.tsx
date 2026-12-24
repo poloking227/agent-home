@@ -3,7 +3,7 @@ import { Dialog, DialogButton } from './Dialog'
 
 type DeleteDialogProps = {
     /** 要删的是哪一种，写在按钮和失败的说明里 */
-    kind: 'project' | 'bot' | 'chat'
+    kind: 'project' | 'bot' | 'chat' | 'doc'
     title: string
     /** 说明会删掉什么 */
     children: ReactNode

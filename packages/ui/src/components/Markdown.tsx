@@ -37,8 +37,8 @@ const COMPONENTS: Components = {
 }
 
 /**
- * 把 agent 写的 Markdown 显示成带格式的内容，样式在 styles.css 的 .markdown 里。
- * 内容来自 agent，不可信：react-markdown 不会执行里面的 HTML，标签会原样显示成文字。不要加 rehype-raw，那会放开这个限制。
+ * 把 Markdown 显示成带格式的内容，agent 的回复和项目的文档都用它。样式在 styles.css 的 .markdown 里。
+ * 内容来自 agent 或者用户拿来的文件，不可信：react-markdown 不会执行里面的 HTML，标签会原样显示成文字。不要加 rehype-raw，那会放开这个限制。
  *
  * 用 memo 包住：流式回复时每来几个字，整个聊天记录都会重新渲染一遍，
  * 文字没变的消息直接用上次的结果，不用再解析。

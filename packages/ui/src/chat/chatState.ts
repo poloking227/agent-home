@@ -1,4 +1,4 @@
-import type { AgentEvent, CreateSessionResult, HistoryEntry, MemoryUpdatedEvent, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, SessionEvent, ToolCallKind } from '@agent-home/core'
+import type { AgentEvent, CreateSessionResult, DocsUpdatedEvent, HistoryEntry, MemoryUpdatedEvent, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, SessionEvent, ToolCallKind } from '@agent-home/core'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -25,6 +25,8 @@ export type ChatItem =
     | { kind: 'notice'; id: string; reason: Exclude<Extract<AgentEvent, { type: 'turn_end' }>['reason'], 'end_turn'> | 'interrupted' }
     /** 上面那条用户消息带上了新的记忆 */
     | { kind: 'memory'; id: string }
+    /** 上面那条用户消息带上了新的文档列表 */
+    | { kind: 'docs'; id: string }
 
 /** 和某个 bot 的一次会话，以及它的全部聊天记录 */
 export type SessionView = {
@@ -96,7 +98,7 @@ export function applyEvent(sessions: SessionView[], { sessionId, event }: Sessio
     return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
-function applyToSession(session: SessionView, event: AgentEvent | MemoryUpdatedEvent): SessionView {
+function applyToSession(session: SessionView, event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent): SessionView {
     switch (event.type) {
         case 'message_delta':
             return appendText(session, 'agent', event.messageId, event.text)
@@ -136,6 +138,8 @@ function applyToSession(session: SessionView, event: AgentEvent | MemoryUpdatedE
         }
         case 'memory_updated':
             return { ...session, items: [...session.items, { kind: 'memory', id: makeId('memory') }] }
+        case 'docs_updated':
+            return { ...session, items: [...session.items, { kind: 'docs', id: makeId('docs') }] }
         default: {
             const unreachable: never = event
             return unreachable

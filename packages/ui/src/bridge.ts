@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, HistoryEntry, Memory, ProjectDraft, SaveBotResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, Doc, DocInfo, HistoryEntry, Memory, ProjectDraft, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -81,6 +81,26 @@ export async function readMemory(projectId: string): Promise<Memory[]> {
 /** 保存项目的记忆，previous 是改之前的。在浏览器里预览时不真的保存，直接当作成功 */
 export async function saveMemory(projectId: string, items: Memory[], previous: Memory[]): Promise<SaveMemoryResult> {
     return window.agentHome?.saveMemory(projectId, items, previous) ?? { ok: true, items }
+}
+
+/** 项目的全部文档，不含正文。在浏览器里预览时没有 */
+export async function listDocs(projectId: string): Promise<DocInfo[]> {
+    return window.agentHome?.listDocs(projectId) ?? []
+}
+
+/** 一篇文档的正文。在浏览器里预览时是空的 */
+export async function readDoc(projectId: string, title: string): Promise<string> {
+    return window.agentHome?.readDoc(projectId, title) ?? ''
+}
+
+/** 保存一篇文档，previous 是改之前的，新建时没有。在浏览器里预览时不真的保存，直接当作成功 */
+export async function saveDoc(projectId: string, doc: Doc, previous?: Doc): Promise<SaveDocResult> {
+    return window.agentHome?.saveDoc(projectId, doc, previous) ?? { ok: true, doc: { title: doc.title.trim(), updatedAt: Date.now() } }
+}
+
+/** 删除一篇文档。在浏览器里预览时不真的删除，直接当作成功 */
+export async function deleteDoc(projectId: string, title: string): Promise<void> {
+    await window.agentHome?.deleteDoc(projectId, title)
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */

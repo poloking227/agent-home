@@ -12,5 +12,7 @@ export { SessionStore, type SessionRecorder, type StoredSession } from './sessio
 export { BotStore, isBotDraft } from './botStore.ts'
 export { MemoryStore } from './memoryStore.ts'
 export { formatMemory, isMemoryList } from './memory.ts'
-export { chatInstructions, KnownMemory } from './briefing.ts'
+export { DocStore, isDoc } from './docStore.ts'
+export { formatDocs } from './doc.ts'
+export { Briefing, chatInstructions, type KnownNotes, type ProjectNotes } from './briefing.ts'
 export { isPermissionMode } from './permission.ts'

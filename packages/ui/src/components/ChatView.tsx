@@ -250,6 +250,8 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
             return <div className={`text-center text-xs ${item.reason === 'cancelled' || item.reason === 'interrupted' ? 'text-ink-3' : 'text-bad'}`}>{NOTICE_TEXT[item.reason]}</div>
         case 'memory':
             return <div className="text-center text-xs text-ink-3">Memory updated</div>
+        case 'docs':
+            return <div className="text-center text-xs text-ink-3">Docs updated</div>
         default: {
             const unreachable: never = item
             return unreachable

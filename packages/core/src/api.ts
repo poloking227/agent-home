@@ -1,5 +1,6 @@
 import type { AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
+import type { Doc, DocInfo, SaveDocResult } from './doc.ts'
 import type { SessionEvent } from './event.ts'
 import type { Memory, SaveMemoryResult } from './memory.ts'
 import type { ModelSettings } from './model.ts'
@@ -14,7 +15,7 @@ import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.t
 export type CreateSessionResult =
     /**
      * 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式；agent 不支持选模型时没有 modelSettings。
-     * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个，或者记忆读不出来；一切正常时没有
+     * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个，或者记忆、文档读不出来；一切正常时没有
      */
     | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings; notice?: string }
     /**
@@ -74,9 +75,22 @@ export type AgentHomeApi = {
      */
     saveMemory: (projectId: string, items: Memory[], previous: Memory[]) => Promise<SaveMemoryResult>
 
+    /** 项目的全部文档，最近改过的在前，不含正文。读不出来时抛出错误 */
+    listDocs: (projectId: string) => Promise<DocInfo[]>
+    /** 一篇文档的正文。不存在，或者不是 UTF-8 的文字时抛出错误 */
+    readDoc: (projectId: string, title: string) => Promise<string>
+    /**
+     * 新建或修改一篇文档。标题改了，文件也跟着改名。
+     * previous 是用户改之前看到的，新建时没有。和文件里现在的不一样就不保存，见 SaveDocResult 的 changed。
+     * 新会话一开始就知道有哪些文档；已有的会话在下次发消息时更新，那时会收到 docs_updated 事件。
+     */
+    saveDoc: (projectId: string, doc: Doc, previous?: Doc) => Promise<SaveDocResult>
+    /** 删除一篇文档，不能撤销。不存在时忽略 */
+    deleteDoc: (projectId: string, title: string) => Promise<void>
+
     /**
      * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。
-     * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动，并带上项目的记忆。之后修改项目或 bot，不影响已经启动的会话。
+     * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动，并带上项目的记忆和文档的列表。之后修改项目或 bot，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
      * 发出第一条消息时才保存，之后的聊天记录边聊边存。
      */
@@ -97,6 +111,7 @@ export type AgentHomeApi = {
      * 发一条消息，发出去就返回，不等这一轮结束。
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
      * 记忆在上次告诉 agent 以后变过，或者说不准它收到没有的话，最新的会跟着这条消息一起发给它，先收到一个 memory_updated。
+     * 文档的列表也一样，收到的是 docs_updated。
      * sessionId 不存在时会抛出错误。
      */
     sendPrompt: (sessionId: string, text: string) => Promise<void>
