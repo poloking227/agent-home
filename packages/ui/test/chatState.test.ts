@@ -232,6 +232,14 @@ test('several changes to a doc in one turn are one row, in the next turn another
     assert.equal(docs(session).length, 4)
 })
 
+test('a saved doc says which side it is on, as of the last change', () => {
+    const places = ({ items }: SessionView) => items.flatMap((item) => (item.kind === 'saved-doc' ? [[item.doc.sharing, item.doc.shared]] : []))
+    const session = receive(say(ready(), 'hi'), docSaved({ sharing: true, shared: true }), docSaved({ historyId: 'another', sharing: true }), docSaved({ historyId: 'before sharing' }))
+    assert.deepEqual(places(session), [[true, true], [true, undefined], [undefined, undefined]])
+    // 用户在两次修改之间把它挪走了，还是同一行
+    assert.deepEqual(places(receive(session, docSaved({ sharing: true }))), [[true, undefined], [true, undefined], [undefined, undefined]])
+})
+
 test('what a bot saved comes back with the history, also what was undone later', () => {
     const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
     const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, REMEMBERED, docSaved(), docSaved({ note: 'Last' }), { type: 'turn_end', reason: 'end_turn' }, { type: 'memory_undone', changeId: 'm' }]

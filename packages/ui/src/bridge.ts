@@ -1,4 +1,5 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import { isSameDoc, refOf } from './docs/docRef.ts'
 import { moveAt } from './memory/memoryEdit.ts'
 
 /**
@@ -135,27 +136,47 @@ export function onBotSaved(type: 'memory_saved' | 'doc_saved', listener: () => v
     })
 }
 
-/** 项目的全部文档，不含正文。在浏览器里预览时没有 */
-export async function listDocs(projectId: string): Promise<DocInfo[]> {
-    return window.agentHome?.listDocs(projectId) ?? []
+/** 在浏览器里预览时，和团队共享的那个项目的文档。别的项目没有 */
+const PREVIEW_DOCS: DocInfo[] = [
+    { title: 'Coupon rules', updatedAt: Date.UTC(2026, 11, 23), shared: true },
+    { title: 'Test shop on this computer', updatedAt: Date.UTC(2026, 11, 22) },
+    { title: 'Checkout page design', updatedAt: Date.UTC(2026, 11, 18), shared: true, problem: 'conflict' },
+    { title: 'Release checklist', updatedAt: Date.UTC(2026, 11, 9) },
+]
+
+/** 项目的全部文档，不含正文。在浏览器里预览时是假的 */
+export async function listDocs(projectId: string): Promise<ProjectDocs> {
+    if (window.agentHome) return window.agentHome.listDocs(projectId)
+    const sharing = previewProjects.some(({ id, shared }) => id === projectId && shared)
+    const items = projectId === 'preview-shared' ? PREVIEW_DOCS : []
+    return { items: items.filter(({ shared }) => sharing || !shared), sharing }
 }
 
 /** 一篇文档的正文。在浏览器里预览时是空的 */
-export async function readDoc(projectId: string, title: string): Promise<string> {
-    return window.agentHome?.readDoc(projectId, title) ?? ''
+export async function readDoc(projectId: string, doc: DocRef): Promise<string> {
+    return window.agentHome?.readDoc(projectId, doc) ?? ''
 }
 
 /** 保存一篇文档，previous 是改之前的，新建时没有。在浏览器里预览时不真的保存，直接当作成功 */
 export async function saveDoc(projectId: string, doc: Doc, previous?: Doc): Promise<SaveDocResult> {
-    return window.agentHome?.saveDoc(projectId, doc, previous) ?? { ok: true, doc: { title: doc.title.trim(), updatedAt: Date.now() } }
+    return window.agentHome?.saveDoc(projectId, doc, previous) ?? { ok: true, doc: { ...refOf(doc), title: doc.title.trim(), updatedAt: Date.now() } }
 }
 
 /** 删除一篇文档。在浏览器里预览时不真的删除，直接当作成功 */
-export async function deleteDoc(projectId: string, title: string): Promise<void> {
-    await window.agentHome?.deleteDoc(projectId, title)
+export async function deleteDoc(projectId: string, doc: DocRef): Promise<void> {
+    await window.agentHome?.deleteDoc(projectId, doc)
 }
 
-/** 在浏览器里预览时的历史，删掉的那一篇也用它。预览时没有文档，要从 Deleted docs 进去才看得到历史和 diff */
+/** 把一篇文档挪到另一边。在浏览器里预览时真的在假的列表里挪，这样重新读出来的才对得上 */
+export async function moveDoc(projectId: string, doc: DocRef): Promise<SaveDocResult> {
+    if (window.agentHome) return window.agentHome.moveDoc(projectId, doc)
+    const at = PREVIEW_DOCS.findIndex((item) => isSameDoc(item, doc))
+    const moved: DocInfo = { title: doc.title, updatedAt: PREVIEW_DOCS[at]?.updatedAt ?? Date.now(), ...(!doc.shared && { shared: true }) }
+    if (at >= 0) PREVIEW_DOCS[at] = moved
+    return { ok: true, doc: moved }
+}
+
+/** 在浏览器里预览时的历史，每一篇都用它，包括删掉的那一篇 */
 const PREVIEW_HISTORY: DocHistory = {
     id: 'preview',
     versions: [
@@ -165,8 +186,8 @@ const PREVIEW_HISTORY: DocHistory = {
 }
 
 /** 一篇文档的历史。在浏览器里预览时是假的 */
-export async function readDocHistory(projectId: string, title: string): Promise<DocHistory> {
-    return window.agentHome?.readDocHistory(projectId, title) ?? PREVIEW_HISTORY
+export async function readDocHistory(projectId: string, doc: DocRef): Promise<DocHistory> {
+    return window.agentHome?.readDocHistory(projectId, doc) ?? PREVIEW_HISTORY
 }
 
 /** 从第 from 版到第 to 版改了什么。在浏览器里预览时不管比哪两版，都是同一份假的 */

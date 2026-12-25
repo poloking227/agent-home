@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serveTools } from '../src/agentTools.ts'
@@ -88,7 +88,7 @@ test('a memory the agent adds is saved, shown and known to it', async (t) => {
 test('in a shared project the agent chooses who a new memory is for', async (t) => {
     const { call, ask, memory, projectId, events, written, app } = await openTools(t, 'Frontend', true)
     const { result } = (await ask('tools/list')) as { result: { tools: { name: string; inputSchema: { properties: object; required: string[] } }[] } }
-    assert.deepEqual(result.tools.map(({ inputSchema }) => inputSchema.required), [['text', 'place'], ['old_text', 'text', 'place'], ['text', 'place'], ['title', 'text', 'note'], ['title', 'old_text', 'new_text', 'note']])
+    assert.deepEqual(result.tools.map(({ inputSchema }) => inputSchema.required), [['text', 'place'], ['old_text', 'text', 'place'], ['text', 'place'], ['title', 'text', 'note', 'place'], ['title', 'old_text', 'new_text', 'note', 'cause']])
     await memory.save(projectId, [{ text: 'b' }, { text: 'a' }], [])
 
     assert.match(await call('add_memory', { text: 'Use pnpm.', place: 'team' }), /^Saved for the team\. The project memory now has this line:\n- [^\n]*\[bot: Frontend\] Use pnpm\.$/)
@@ -157,6 +157,154 @@ test('a chat that still works in the old main folder does not write into the new
     assert.match(await call('add_memory', { text: 'Prices include tax.', place: 'team' }), /^Saved for the team\./)
 })
 
+/** 两边各有哪些文档，和各自写了什么 */
+async function docsOf({ store, projectId }: Opened): Promise<Record<string, string>> {
+    const { items } = await store.list(projectId)
+    return Object.fromEntries(await Promise.all(items.map(async (doc) => [`${doc.shared ? 'team' : 'me'}: ${doc.title}`, await store.read(projectId, doc)] as const)))
+}
+
+const FOR_TEAM = 'failed: This doc is for the whole team, so it was left as it is. If what you want to save is only about the user, add a line for them with add_memory and the place "me" instead.'
+
+test('in a shared project a new doc is for the team, unless the agent says it is only for the user', async (t) => {
+    const opened = await openTools(t, 'Frontend', true)
+    const { call, ask, store, projectId, events, written } = opened
+    const { result } = (await ask('tools/list')) as { result: { tools: { name: string; description: string }[] } }
+    assert.match(result.tools.find(({ name }) => name === 'create_doc')?.description ?? '', /A doc for the team is kept in the code repository/)
+    const create = (title: string, place: unknown): Promise<string> => call('create_doc', { title, text: 'one', note: 'New', place })
+    assert.match(await create('Mine', 'me'), /^Saved for this user only\. In the list of project docs it is now:\n- [^\n]* Mine\.md$/)
+    for (const [index, place] of ['team', undefined, 'Me', 'everyone', '', 5].entries()) assert.match(await create(`Ours ${index}`, place), /^Saved for the team\. In the list of project docs it is now:/)
+    const { items } = await store.list(projectId)
+    assert.deepEqual(items.filter(({ shared }) => !shared).map(({ title }) => title), ['Mine'])
+    assert.equal(items.length, 7)
+    // 在哪一边写进聊天里
+    const { id } = await store.readHistory(projectId, { title: 'Ours 0', shared: true })
+    assert.deepEqual(events.slice(0, 2), [
+        { type: 'doc_saved', title: 'Mine', created: true, note: 'New', lines: { added: 1, removed: 0 }, historyId: (await store.readHistory(projectId, { title: 'Mine' })).id, version: 1, sharing: true },
+        { type: 'doc_saved', title: 'Ours 0', created: true, note: 'New', lines: { added: 1, removed: 0 }, historyId: id, version: 1, sharing: true, shared: true },
+    ])
+    // 和发给 agent 的一字不差，否则它会收到多余的更新
+    for (const [index, change] of written.entries()) assert.equal(change?.before, index === 0 ? '' : written[index - 1]?.after)
+    assert.match(await call('edit_doc', { title: 'Ours 1.md', old_text: 'one', new_text: 'two', note: 'c', cause: 'project' }), /^Saved for the team\./)
+    assert.match(await call('edit_doc', { title: 'Mine.md', old_text: 'one', new_text: 'two', note: 'c' }), /^Saved for this user only\./)
+    assert.equal(written.at(-1)?.after, (await store.forAgent(projectId)).text)
+    assert.match(written.at(-1)?.after ?? '', /^Shared with the team, in the folder [^]*\n\nOnly for this user, in the folder /)
+})
+
+test('only a change for the whole project gets into a doc of the team', async (t) => {
+    const opened = await openTools(t, 'Frontend', true)
+    const { call, store, projectId, events, folder } = opened
+    const put = async (docs: Record<string, 'me' | 'team'>): Promise<void> => {
+        for (const [title, place] of Object.entries(docs)) assert.match(await call('create_doc', { title, text: 'one', note: 'New', place }), /^Saved/)
+    }
+    await put({ Ours: 'team', Mine: 'me', Both: 'team' })
+    await writeFile(path.join(folder, 'Both.md'), 'one')
+    const edit = (title: string, text: string, cause?: unknown): Promise<string> => call('edit_doc', { title, old_text: 'one', new_text: text, note: 'c', cause })
+    const before = await docsOf(opened)
+    // 只有团队的：没有写明、写成了别的，都不让动
+    for (const cause of ['preference', 'computer', undefined, 'Project', 'team', 5]) assert.equal(await edit('Ours', 'x', cause), FOR_TEAM)
+    assert.deepEqual(await docsOf(opened), before)
+    assert.equal(events.length, 3)
+
+    assert.match(await edit('Ours', 'one, by team', 'project'), /^Saved for the team\./)
+    // 只有自己的，不管什么原因都改自己的
+    assert.match(await edit('Mine', 'one, by team', 'project'), /^Saved for this user only\./)
+    assert.match(await edit('Mine', 'one, by me', 'preference'), /^Saved for this user only\./)
+    // 两边都有的，按原因来
+    assert.match(await edit('Both.md', 'one, by team', 'project'), /^Saved for the team\./)
+    assert.match(await edit('Both.md', 'one, by me', 'computer'), /^Saved for this user only\./)
+    assert.match(await edit('Both.md', 'one, by nobody'), /^Saved for this user only\./)
+    assert.deepEqual(await docsOf(opened), { 'team: Ours': 'one, by team', 'me: Mine': 'one, by me, by team', 'team: Both': 'one, by team', 'me: Both': 'one, by nobody, by me' })
+    assert.equal(await edit('Neither', 'x', 'project'), 'failed: There is no project doc with this title.')
+
+    // 同一轮里两篇同名的，各自并成一版
+    const versionsOf = async (shared?: true): Promise<number> => (await store.readHistory(projectId, { title: 'Both', shared })).versions.length
+    assert.deepEqual([await versionsOf(), await versionsOf(true)], [2, 1])
+})
+
+test('a chat from before the project was shared keeps its docs for the user, and is told so without a word about places', async (t) => {
+    const opened = await openTools(t, 'Frontend', false, true)
+    const { call, ask, store, projectId, events, written } = opened
+    assert.doesNotMatch(JSON.stringify(await ask('tools/list')), /"place"|"cause"|code repository/)
+    assert.match(await call('create_doc', { title: 'Mine', text: 'one', note: 'New', place: 'team' }), /^Saved\. In the list of project docs it is now:/)
+    assert.deepEqual(await docsOf(opened), { 'me: Mine': 'one' })
+    assert.ok(events[0]?.type === 'doc_saved' && events[0].sharing && !('shared' in events[0]))
+    assert.equal(written.at(-1)?.after, (await store.forAgent(projectId)).text)
+    assert.ok((await store.save(projectId, { title: 'Ours', text: 'one', shared: true })).ok)
+    assert.equal(
+        await call('edit_doc', { title: 'Ours', old_text: 'one', new_text: 'two', note: 'c', cause: 'project' }),
+        'failed: This doc is for the whole team, so it was left as it is. If what you want to save is only about the user, add a line for them with add_memory instead.',
+    )
+    assert.match(await call('edit_doc', { title: 'Mine', old_text: 'one', new_text: 'two', note: 'c' }), /^Saved\. /)
+})
+
+test('a chat in a project that is no longer shared writes docs for the user', async (t) => {
+    const opened = await openTools(t, 'Frontend', true, false)
+    const { call, events, app } = opened
+    assert.match(await call('create_doc', { title: 'Plan', text: 'one', note: 'New', place: 'team' }), /^Saved for this user only\./)
+    assert.match(await call('edit_doc', { title: 'Plan', old_text: 'one', new_text: 'two', note: 'c', cause: 'project' }), /^Saved for this user only\./)
+    assert.deepEqual(await docsOf(opened), { 'me: Plan': 'two' })
+    assert.ok(events.every((event) => !('sharing' in event) && !('shared' in event)))
+    assert.deepEqual(await readdir(app), [])
+})
+
+test('a chat that still works in the old main folder cannot touch the docs of the new one', async (t) => {
+    const opened = await openTools(t, 'Frontend', true)
+    const { call, store, projectId, projects, app, root } = opened
+    const other = path.join(root, 'other')
+    await mkdir(other)
+    assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [other, app] })).ok)
+    assert.ok((await store.save(projectId, { title: 'Theirs', text: 'one', shared: true })).ok)
+    for (const cause of ['project', 'preference', undefined]) {
+        assert.equal(
+            await call('edit_doc', { title: 'Theirs', old_text: 'one', new_text: 'two', note: 'c', cause }),
+            'failed: This doc belongs to a repository that this chat does not work in, so it was left as it is. Tell the user.',
+        )
+    }
+    assert.match(await call('create_doc', { title: 'About the old one', text: 'one', note: 'New', place: 'team' }), /^Saved for this user only\./)
+    assert.match(await call('edit_doc', { title: 'About the old one', old_text: 'one', new_text: 'two', note: 'c', cause: 'project' }), /^Saved for this user only\./)
+    assert.deepEqual(await docsOf(opened), { 'team: Theirs': 'one', 'me: About the old one': 'two' })
+    // 换回来就又可以了
+    assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [app] })).ok)
+    assert.match(await call('create_doc', { title: 'Ours', text: 'one', note: 'New', place: 'team' }), /^Saved for the team\./)
+})
+
+test('the agent is not told again about its own change to a doc of the team, unless someone else changed it too', async (t) => {
+    const opened = await openTools(t, 'Frontend', true)
+    const { call, store, projectId, written, app } = opened
+    const file = path.join(app, '.agents', 'agent-home', 'docs', 'Rules.md')
+    await call('create_doc', { title: 'Rules', text: 'one', note: 'New', place: 'team' })
+    // 切换分支又切回来：文件的时间变了，内容没有变
+    await utimes(file, 1_000, 1_000)
+    await call('edit_doc', { title: 'Rules', old_text: 'one', new_text: 'two', note: 'c', cause: 'project' })
+    assert.equal(written.at(-1)?.after, (await store.forAgent(projectId)).text)
+    assert.equal(written.at(-1)?.before, written[0]?.after)
+
+    // 列出来以后、改之前，刚好拉下来了别人改的
+    const { list } = store
+    t.mock.method(store, 'list', async (id: string) => {
+        const docs = await list.call(store, id)
+        t.mock.restoreAll()
+        await writeFile(file, 'two, by Ann')
+        return docs
+    })
+    assert.match(await call('edit_doc', { title: 'Rules', old_text: 'two', new_text: 'three', note: 'c', cause: 'project' }), /^Saved for the team/)
+    assert.equal(await store.read(projectId, { title: 'Rules', shared: true }), 'three, by Ann')
+    assert.equal(written.at(-1), undefined)
+})
+
+test('when sharing changes right before a doc is saved, what the agent knows is not certain', async (t) => {
+    const { call, store, projects, projectId, app, written } = await openTools(t, 'Frontend', true)
+    const { list } = store
+    t.mock.method(store, 'list', async (id: string) => {
+        const docs = await list.call(store, id)
+        t.mock.restoreAll()
+        assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [app], shared: false })).ok)
+        return docs
+    })
+    assert.match(await call('create_doc', { title: 'Plan', text: 'one', note: 'New', place: 'team' }), /^Saved for this user only\./)
+    assert.deepEqual(written, [undefined])
+})
+
 test('the agent hears when the memory has grown too long', async (t) => {
     const { call, memory, projectId } = await openTools(t)
     await memory.save(projectId, [{ text: 'x'.repeat(3_990) }], [])
@@ -185,14 +333,14 @@ test('a doc the agent writes is saved, shown and known to it', async (t) => {
     const opened = await openTools(t)
     const { call, store, projectId, events, written } = opened
     await save(opened, 'Rules', '$10 or more')
-    const before = formatDocs(await store.list(projectId))
+    const before = formatDocs((await store.list(projectId)).items)
     assert.match(await call('create_doc', { title: 'Gift cards.md', text: 'one', note: ' How they\nwork ' }), /^Saved\.[^]*Gift cards\.md$/)
-    const { id: historyId } = await store.readHistory(projectId, 'Gift cards')
+    const { id: historyId } = await store.readHistory(projectId, { title: 'Gift cards' })
     assert.deepEqual(events, [{ type: 'doc_saved', title: 'Gift cards', created: true, note: 'How they work', lines: { added: 1, removed: 0 }, historyId, version: 1 }])
-    assert.deepEqual(written, [{ what: 'docs', before, after: formatDocs(await store.list(projectId)) }])
+    assert.deepEqual(written, [{ what: 'docs', before, after: formatDocs((await store.list(projectId)).items) }])
 
     await call('edit_doc', { title: 'Rules.md', old_text: '$10', new_text: '$15', note: 'Raised' })
-    assert.equal(written.at(-1)?.after, formatDocs(await store.list(projectId)))
+    assert.equal(written.at(-1)?.after, formatDocs((await store.list(projectId)).items))
 })
 
 test('changes to one doc in a turn are one version, in the next turn another', async (t) => {
@@ -233,7 +381,7 @@ test('a change someone else made to another doc is not counted as known', async 
     })
     await call('edit_doc', { title: 'Rules', old_text: 'a', new_text: 'b', note: 'c' })
     assert.doesNotMatch(written.at(-1)?.after ?? '', /Theirs/)
-    assert.match(formatDocs(await store.list(projectId)), /Theirs/)
+    assert.match(formatDocs((await store.list(projectId)).items), /Theirs/)
 })
 
 test('the agent is told again when the user saved the same doc right before its change', async (t) => {
@@ -250,7 +398,7 @@ test('the agent is told again when the user saved the same doc right before its 
         return docs
     })
     assert.match(await call('edit_doc', { title: 'Rules', old_text: 'one', new_text: '1', note: 'c' }), /^Saved/)
-    assert.equal(await store.read(projectId, 'Rules'), '1 two, by the user')
+    assert.equal(await store.read(projectId, { title: 'Rules' }), '1 two, by the user')
     // 说不准它知道的是哪一份，不能当成它已经知道了
     assert.deepEqual(written, [undefined])
 })
@@ -262,7 +410,7 @@ test('two changes at the same moment are still one version', async (t) => {
     const edit = (from: string, to: string): Promise<string> => call('edit_doc', { title: 'Rules.md', old_text: from, new_text: to, note: to })
     await Promise.all([edit('one', '1'), edit('two', '2')])
     assert.deepEqual(events.map((event) => event.type === 'doc_saved' && event.version), [2, 2])
-    assert.equal(await store.read(projectId, 'Rules'), '1 2')
+    assert.equal(await store.read(projectId, { title: 'Rules' }), '1 2')
     // 前一个没做成，后一个照样要做
     const answers = await Promise.all([edit('nothing', 'x'), edit('1', 'one')])
     assert.deepEqual(answers.map((answer) => answer.startsWith('Saved')), [false, true])

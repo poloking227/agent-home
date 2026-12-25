@@ -14,7 +14,7 @@ function done(result: BotDocResult): Done & Required<Pick<Done, 'historyId' | 'v
     assert.ok(result.ok && result.historyId !== undefined && result.version, JSON.stringify(result))
     return { ...result, historyId: result.historyId, version: result.version }
 }
-const mergeInto = ({ historyId, version }: ReturnType<typeof done>) => ({ ...BOT, merge: { historyId, number: version.number } })
+const mergeInto = ({ historyId, version }: ReturnType<typeof done>) => ({ ...BOT, merge: new Map([[historyId, version]]) })
 const errorOf = (result: BotDocResult): string => (result.ok ? '' : result.error)
 
 async function openWith(t: TestContext, text: string): Promise<DocWorkspace> {
@@ -29,7 +29,7 @@ test('a bot creates a doc, and the history says who and why', async (t) => {
     assert.equal(await readFile(path.join(folder, 'Gift cards.md'), 'utf8'), 'one\ntwo')
     assert.deepEqual(version, { number: 1, savedAt: doc.updatedAt, by: 'bot', bot: 'Frontend', note: 'Kept it right', title: 'Gift cards', lines: { added: 2, removed: 0 }, summary: 'one' })
     // 从磁盘上重新读出来也要认得
-    assert.deepEqual((await store.readHistory(projectId, 'Gift cards')).versions, [version])
+    assert.deepEqual((await store.readHistory(projectId, { title: 'Gift cards' })).versions, [version])
 })
 
 test('a bot cannot create a doc over another one, or with a title that cannot be a file name', async (t) => {
@@ -52,7 +52,7 @@ test('a bot changes one place and leaves the rest', async (t) => {
 test('signs that mean something in a replacement are only text', async (t) => {
     const { store, projectId } = await openWith(t, 'price: X')
     done(await store.edit(projectId, 'Rules', 'X', "$& $1 $$ $'", BOT))
-    assert.equal(await store.read(projectId, 'Rules'), "price: $& $1 $$ $'")
+    assert.equal(await store.read(projectId, { title: 'Rules' }), "price: $& $1 $$ $'")
 })
 
 test('a bot is told why a place cannot be changed', async (t) => {
@@ -79,15 +79,15 @@ test('a file name copied from the list means that file, even if another doc is c
     await save(opened, 'Plan.md', 'same')
     done(await store.edit(projectId, 'Plan.md', 'same', 'first', BOT))
     done(await store.edit(projectId, 'Plan.md.md', 'same', 'second', BOT))
-    assert.deepEqual([await store.read(projectId, 'Plan'), await store.read(projectId, 'Plan.md')], ['first', 'second'])
+    assert.deepEqual([await store.read(projectId, { title: 'Plan' }), await store.read(projectId, { title: 'Plan.md' })], ['first', 'second'])
     // 只有它的话，当成标题也找得到
-    await store.delete(projectId, 'Plan')
+    await store.delete(projectId, { title: 'Plan' })
     done(await store.edit(projectId, 'Plan.md', 'second', 'third', BOT))
 })
 
 test('a change says when the text it replaced was written', async (t) => {
     const { store, projectId } = await openWith(t, 'a')
-    const [before] = await store.list(projectId)
+    const [before] = (await store.list(projectId)).items
     const edited = done(await store.edit(projectId, 'Rules', 'a', 'b', BOT))
     assert.equal(edited.replacedAt, before?.updatedAt)
     assert.equal(done(await store.create(projectId, { title: 'New', text: 'a' }, BOT)).replacedAt, undefined)
@@ -96,17 +96,17 @@ test('a change says when the text it replaced was written', async (t) => {
 test('an empty doc can be filled', async (t) => {
     const { store, projectId } = await openWith(t, '')
     done(await store.edit(projectId, 'Rules', '', 'new', BOT))
-    assert.equal(await store.read(projectId, 'Rules'), 'new')
+    assert.equal(await store.read(projectId, { title: 'Rules' }), 'new')
 })
 
 test('a doc with Windows line breaks can be changed across lines', async (t) => {
     const { store, projectId, folder } = await openProject(t)
     await putFiles(folder, { 'Rules.md': '\ufeffone\r\ntwo\r\nthree' })
     done(await store.edit(projectId, 'Rules', 'one\ntwo', '1\r\n2', BOT))
-    assert.equal(await store.read(projectId, 'Rules'), '1\n2\nthree')
+    assert.equal(await store.read(projectId, { title: 'Rules' }), '1\n2\nthree')
     // 存好以后都是 \n 了，agent 照抄的可能还是原来的
     done(await store.edit(projectId, 'Rules', '2\r\nthree', '3', BOT))
-    assert.equal(await store.read(projectId, 'Rules'), '1\n3')
+    assert.equal(await store.read(projectId, { title: 'Rules' }), '1\n3')
 })
 
 test('several changes in one turn are one version, compared with the one before', async (t) => {
@@ -150,7 +150,7 @@ test('a version of another history is not merged into', async (t) => {
     const { store, projectId } = opened
     const first = done(await store.edit(projectId, 'Rules', 'a', 'b', BOT))
     // 用户把它删掉，又新建了一篇同名的，刚好也有两版
-    await store.delete(projectId, 'Rules')
+    await store.delete(projectId, { title: 'Rules' })
     await save(opened, 'Rules', '1')
     await save(opened, 'Rules', '2')
     done(await store.edit(projectId, 'Rules', '2', '3', mergeInto(first)))

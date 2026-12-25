@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
-import type { DeletedDoc, DiffLine, DocHistory, DocInfo, FoundDoc, SaveDocResult } from '@agent-home/core'
-import { DocStore, formatDocs, isDoc } from '@agent-home/core/node'
+import type { DeletedDoc, DiffLine, DocHistory, FoundDoc, ProjectDocs, SaveDocResult } from '@agent-home/core'
+import { DocStore, isDoc, isDocRef, type AgentDocs } from '@agent-home/core/node'
 import { projectStore } from './projects'
 
 /**
@@ -10,14 +10,14 @@ export const docStore = new DocStore(projectStore)
 
 /** 登记文档相关的 IPC 频道，要在创建窗口之前调用 */
 export function registerDocHandlers(): void {
-    ipcMain.handle('agent-home:list-docs', async (_event, projectId: unknown): Promise<DocInfo[]> => {
+    ipcMain.handle('agent-home:list-docs', async (_event, projectId: unknown): Promise<ProjectDocs> => {
         if (typeof projectId !== 'string') throw new Error('Invalid project')
         return docStore.list(projectId)
     })
 
-    ipcMain.handle('agent-home:read-doc', async (_event, projectId: unknown, title: unknown): Promise<string> => {
-        if (typeof projectId !== 'string' || typeof title !== 'string') throw new Error('Invalid doc')
-        return docStore.read(projectId, title)
+    ipcMain.handle('agent-home:read-doc', async (_event, projectId: unknown, doc: unknown): Promise<string> => {
+        if (typeof projectId !== 'string' || !isDocRef(doc)) throw new Error('Invalid doc')
+        return docStore.read(projectId, doc)
     })
 
     ipcMain.handle('agent-home:save-doc', async (_event, projectId: unknown, doc: unknown, previous: unknown): Promise<SaveDocResult> => {
@@ -31,14 +31,24 @@ export function registerDocHandlers(): void {
         }
     })
 
-    ipcMain.handle('agent-home:delete-doc', async (_event, projectId: unknown, title: unknown): Promise<void> => {
-        if (typeof projectId !== 'string' || typeof title !== 'string') return
-        await docStore.delete(projectId, title)
+    ipcMain.handle('agent-home:delete-doc', async (_event, projectId: unknown, doc: unknown): Promise<void> => {
+        if (typeof projectId !== 'string' || !isDocRef(doc)) return
+        await docStore.delete(projectId, doc)
     })
 
-    ipcMain.handle('agent-home:read-doc-history', async (_event, projectId: unknown, title: unknown): Promise<DocHistory> => {
-        if (typeof projectId !== 'string' || typeof title !== 'string') throw new Error('Invalid doc')
-        return docStore.readHistory(projectId, title)
+    ipcMain.handle('agent-home:move-doc', async (_event, projectId: unknown, doc: unknown): Promise<SaveDocResult> => {
+        if (typeof projectId !== 'string' || !isDocRef(doc)) return { ok: false, error: 'Invalid doc' }
+        try {
+            return await docStore.move(projectId, doc)
+        } catch (error) {
+            console.error('[docs] moving failed:', error)
+            return { ok: false, error: 'This doc could not be moved. Try again.' }
+        }
+    })
+
+    ipcMain.handle('agent-home:read-doc-history', async (_event, projectId: unknown, doc: unknown): Promise<DocHistory> => {
+        if (typeof projectId !== 'string' || !isDocRef(doc)) throw new Error('Invalid doc')
+        return docStore.readHistory(projectId, doc)
     })
 
     ipcMain.handle('agent-home:diff-doc', async (_event, projectId: unknown, historyId: unknown, from: unknown, to: unknown): Promise<DiffLine[] | null> => {
@@ -76,12 +86,12 @@ function isInteger(value: unknown): value is number {
     return Number.isInteger(value)
 }
 
-/** 发给 agent 用的，项目现在有哪些文档，没有就是空字符串。读不出来时返回 undefined：不能因此就不让聊天，由调用方决定怎么办 */
-export async function docsForAgent(projectId: string): Promise<string | undefined> {
+/** 发给 agent 用的，项目现在有哪些文档，没有就是空字符串。读不出来时没有 text：不能因此就不让聊天，由调用方决定怎么办 */
+export async function docsForAgent(projectId: string): Promise<Partial<AgentDocs>> {
     try {
-        return formatDocs(await docStore.list(projectId))
+        return await docStore.forAgent(projectId)
     } catch (error) {
         console.warn('[docs] could not be read:', error)
-        return undefined
+        return {}
     }
 }

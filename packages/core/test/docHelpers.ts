@@ -33,7 +33,7 @@ export async function show({ historyFolder }: DocWorkspace, { id, versions }: Do
 
 /** 一篇文档的历史，写成容易看的样子 */
 export async function showDoc(opened: DocWorkspace, title: string): Promise<string[]> {
-    return show(opened, await opened.store.readHistory(opened.projectId, title))
+    return show(opened, await opened.store.readHistory(opened.projectId, { title }))
 }
 
 /** 删掉的每一篇，写成容易看的样子 */

@@ -1,6 +1,6 @@
 import type { AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
-import type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, SaveDocResult } from './doc.ts'
+import type { DeletedDoc, DiffLine, Doc, DocHistory, DocRef, FoundDoc, ProjectDocs, SaveDocResult } from './doc.ts'
 import type { MemorySavedEvent, SessionEvent } from './event.ts'
 import type { Memory, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMemoryResult } from './memory.ts'
 import type { ModelSettings } from './model.ts'
@@ -95,25 +95,32 @@ export type AgentHomeApi = {
      */
     moveMemory: (projectId: string, sessionId: string, saved: MemorySavedEvent) => Promise<MoveMemoryResult>
 
-    /** 项目的全部文档，最近改过的在前，不含正文。读不出来时抛出错误 */
-    listDocs: (projectId: string) => Promise<DocInfo[]>
-    /** 一篇文档的正文。不存在，或者不是 UTF-8 的文字时抛出错误 */
-    readDoc: (projectId: string, title: string) => Promise<string>
+    /** 项目的全部文档，自己的和团队的都有，不含正文。自己的读不出来时抛出错误；只有团队的读不出来时不抛，见 ProjectDocs.sharedFailed */
+    listDocs: (projectId: string) => Promise<ProjectDocs>
+    /** 一篇文档的正文。不存在、不是 UTF-8 的文字，或者有合并冲突时抛出错误 */
+    readDoc: (projectId: string, doc: DocRef) => Promise<string>
     /**
-     * 新建或修改一篇文档。标题改了，文件也跟着改名。
+     * 新建或修改一篇文档，doc.shared 是放在哪一边。标题改了，文件也跟着改名；要换到另一边用 moveDoc，previous 和 doc 的 shared 要一样。
+     * 团队的写进代码仓库的文件夹，不会提交。标题和两边已有的都不能重复；原来就重名的，标题不变就能照样保存。
      * previous 是用户改之前看到的，新建时没有。和文件里现在的不一样就不保存，见 SaveDocResult 的 changed。
      * 每保存一次，历史里多一个版本，标题和正文都没变的不算。原来的那一版要先存进历史，存不进去就不保存。
      * 新会话一开始就知道有哪些文档；已有的会话在下次发消息时更新，那时会收到 docs_updated 事件。
      */
     saveDoc: (projectId: string, doc: Doc, previous?: Doc) => Promise<SaveDocResult>
-    /** 删除一篇文档，以后可以找回，见 listDeletedDocs。要先把它存进历史，存不进去就不删，抛出错误。不存在时忽略 */
-    deleteDoc: (projectId: string, title: string) => Promise<void>
+    /** 删除一篇文档，以后可以找回，见 listDeletedDocs。要先把它存进历史，存不进去就不删，抛出错误。有合并冲突的也不删，抛出错误。不存在时忽略 */
+    deleteDoc: (projectId: string, doc: DocRef) => Promise<void>
+    /**
+     * 把一篇挪到另一边：团队的变成自己的，自己的变成团队的。修改时间、历史和正文都不变，历史里不多一版。撤销就是再挪一次。
+     * 另一边已经有同名的、项目不再共享了，或者有合并冲突时不挪，error 可以直接显示。
+     */
+    moveDoc: (projectId: string, doc: DocRef) => Promise<SaveDocResult>
 
     /**
      * 一篇文档的历史。在 App 外面改过的话，先补记一个版本，所以第一个总是现在的样子。
      * 文件不在了，但 App 以前读到过的，也有历史。从来没有过这一篇，读不出来，或者补记不了时抛出错误。
+     * 有合并冲突的不补记，最新的一版是冲突之前 App 最后一次看到的样子。历史总是在这台电脑上，团队的也是。
      */
-    readDocHistory: (projectId: string, title: string) => Promise<DocHistory>
+    readDocHistory: (projectId: string, doc: DocRef) => Promise<DocHistory>
     /**
      * 从第 from 版到第 to 版改了什么，没改的行也在里面。from 是 0 时和空白比，得到的就是第 to 版的全文；from 可以比 to 大。
      * 有一版不是 UTF-8 的文字、比不了时返回 null。读不出来时抛出错误。
@@ -121,12 +128,15 @@ export type AgentHomeApi = {
     diffDoc: (projectId: string, historyId: string, from: number, to: number) => Promise<DiffLine[] | null>
     /**
      * 把正文换成第 number 版的，标题不变，算一次新的修改。现在的样子会先存进历史，所以不用问有没有在别处改过，也不会丢。
-     * 和现在的一样时不多算一个版本。删掉的文档也用它找回；标题已经被别的文档占用时不找回，返回可以直接显示的说明。
+     * 和现在的一样时不多算一个版本。删掉的文档也用它找回，原来在哪一边就放回哪一边；标题已经被别的文档占用时不找回，返回可以直接显示的说明。
      */
     restoreDoc: (projectId: string, historyId: string, number: number) => Promise<SaveDocResult>
-    /** 一份历史是哪一篇的，用来从聊天里找到 bot 改过的文档：它后来可能改了名，或者删掉了。已经彻底删除了时返回 null，读不出来时抛出错误 */
+    /** 一份历史是哪一篇的，用来从聊天里找到 bot 改过的文档：它后来可能改了名、挪到了另一边，或者删掉了。已经彻底删除了时返回 null，读不出来时抛出错误 */
     findDoc: (projectId: string, historyId: string) => Promise<FoundDoc | null>
-    /** 删掉了、还能找回的文档，最近删的在前，不知道是什么时候删的在最后。读不出来时抛出错误 */
+    /**
+     * 删掉了、还能找回的文档，最近删的在前，不知道是什么时候删的在最后。读不出来时抛出错误。
+     * 团队的一篇在现在的代码里没有了也算，可能只是切到了别的分支，见 DeletedDoc.deletedAt。项目没有共享，或者团队的那份读不出来时，团队的都不算
+     */
     listDeletedDocs: (projectId: string) => Promise<DeletedDoc[]>
     /**
      * 彻底删除一篇已经删掉的文档和它的全部版本，不能撤销。已经没有了时忽略。

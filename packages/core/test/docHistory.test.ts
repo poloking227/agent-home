@@ -78,7 +78,7 @@ test('every save keeps a version', async (t) => {
     const third = await save(opened, 'Coupon rules', '# Rules\n\n- Two per order.\n', 'Coupons')
     const fourth = await save(opened, 'Coupon rules', '# Rules\n')
 
-    const { id, versions } = await store.readHistory(projectId, 'Coupon rules')
+    const { id, versions } = await store.readHistory(projectId, { title: 'Coupon rules' })
     assert.deepEqual(versions, [
         { number: 4, savedAt: fourth.updatedAt, by: 'user', title: 'Coupon rules', lines: { added: 0, removed: 2 }, summary: 'Removed “Two per order.”' },
         { number: 3, savedAt: third.updatedAt, by: 'user', title: 'Coupon rules', lines: { added: 0, removed: 0 } },
@@ -117,13 +117,13 @@ test('only the user can open the history', async (t) => {
 
 /** App 会发现文件在外面改过的几种时候。文件里现在是 theirs */
 const NOTICED: Record<string, (opened: DocWorkspace) => Promise<unknown>> = {
-    'the doc is read': ({ store, projectId }) => store.read(projectId, 'Notes'),
+    'the doc is read': ({ store, projectId }) => store.read(projectId, { title: 'Notes' }),
     'the doc is saved': ({ store, projectId }) => store.save(projectId, { title: 'Notes', text: 'mine' }, { title: 'Notes', text: 'theirs' }),
     'the doc is renamed': ({ store, projectId }) => store.save(projectId, { title: 'Moved', text: 'theirs' }, { title: 'Notes', text: 'theirs' }),
     // 这次没有保存，但是等用户选好留哪一份，它可能又被改掉了
     'a save is refused because of it': ({ store, projectId }) => store.save(projectId, { title: 'Notes', text: 'mine' }, { title: 'Notes', text: 'ours' }),
-    'the doc is deleted': ({ store, projectId }) => store.delete(projectId, 'Notes'),
-    'the history is read': ({ store, projectId }) => store.readHistory(projectId, 'Notes'),
+    'the doc is deleted': ({ store, projectId }) => store.delete(projectId, { title: 'Notes' }),
+    'the history is read': ({ store, projectId }) => store.readHistory(projectId, { title: 'Notes' }),
 }
 
 for (const [when, act] of Object.entries(NOTICED)) {
@@ -154,11 +154,11 @@ test('a change of only the line breaks or the byte order mark is not a version',
     await save(opened, 'Notes', 'one\ntwo')
     for (const content of ['one\r\ntwo', 'one\rtwo', '\ufeffone\ntwo', '\ufeffone\r\ntwo']) {
         await putFiles(folder, { 'Notes.md': content })
-        assert.equal((await store.readHistory(projectId, 'Notes')).versions.length, 1)
+        assert.equal((await store.readHistory(projectId, { title: 'Notes' })).versions.length, 1)
     }
     // 真的改了，就连同它们一起原样留下来
     await putFiles(folder, { 'Notes.md': '\ufeffone\r\nthree' })
-    const { id, versions } = await store.readHistory(projectId, 'Notes')
+    const { id, versions } = await store.readHistory(projectId, { title: 'Notes' })
     assert.deepEqual([versions.length, versions[0]?.lines], [2, { added: 1, removed: 1 }])
     assert.equal(await readFile(path.join(historyFolder, id, '2.md'), 'utf8'), '\ufeffone\r\nthree')
 })
@@ -169,10 +169,10 @@ test('a file that is not text is kept byte for byte, but cannot be compared', as
     await save(opened, 'Notes', 'one')
     for (const content of [GBK, GBK, OTHER_GBK]) {
         await putFiles(folder, { 'Notes.md': content })
-        await assert.rejects(store.read(projectId, 'Notes'), /not UTF-8/)
+        await assert.rejects(store.read(projectId, { title: 'Notes' }), /not UTF-8/)
     }
     await putFiles(folder, { 'Notes.md': 'two' })
-    const { id, versions } = await store.readHistory(projectId, 'Notes')
+    const { id, versions } = await store.readHistory(projectId, { title: 'Notes' })
     // 前后有一版不是文字，就没有加减几行，也没有改动的第一行
     assert.deepEqual(
         versions.map(({ savedAt: _, ...version }) => version),
@@ -196,7 +196,7 @@ test('a file that is not text is kept byte for byte, but cannot be compared', as
 
     // 删掉以后能原样找回来
     await putFiles(folder, { 'Notes.md': GBK })
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.deepEqual(await readdir(folder), [])
     assert.ok((await store.restore(projectId, id, 5)).ok)
     assert.deepEqual(await readFile(path.join(folder, 'Notes.md')), GBK)
@@ -226,12 +226,12 @@ test('the history waits for a save that is on its way', async (t) => {
 test('a new doc with the title of one deleted in the app starts its own history', async (t) => {
     const opened = await openProject(t)
     await save(opened, 'Notes', 'one')
-    await opened.store.delete(opened.projectId, 'Notes')
+    await opened.store.delete(opened.projectId, { title: 'Notes' })
     await save(opened, 'Notes', 'two')
     assert.deepEqual(await showDoc(opened, 'Notes'), ['1 user Notes: two'])
     assert.deepEqual(await showDeleted(opened), [['1 user Notes: one']])
     // 再删一次，就有两篇同名的
-    await opened.store.delete(opened.projectId, 'Notes')
+    await opened.store.delete(opened.projectId, { title: 'Notes' })
     assert.deepEqual((await showDeleted(opened)).sort(), [['1 user Notes: one'], ['1 user Notes: two']])
 })
 
@@ -263,7 +263,7 @@ test('a doc that comes back after it was deleted outside keeps its history', asy
     // 和最后一版一样的，不多算一个
     await removeOutside(opened, 'Notes')
     await save(opened, 'Notes', 'three')
-    assert.equal((await store.readHistory(projectId, 'Notes')).versions.length, 3)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).versions.length, 3)
     assert.deepEqual(await store.listDeleted(projectId), [])
 })
 
@@ -271,7 +271,7 @@ test('a title taken by renaming another doc no longer belongs to the one deleted
     const opened = await openProject(t)
     const { store, projectId } = opened
     await save(opened, 'Plan', 'old plan')
-    const { id } = await store.readHistory(projectId, 'Plan')
+    const { id } = await store.readHistory(projectId, { title: 'Plan' })
     await removeOutside(opened, 'Plan')
     await save(opened, 'Draft', 'draft')
     await save(opened, 'Plan', 'new plan', 'Draft')
@@ -288,18 +288,18 @@ test('a title taken by renaming another doc no longer belongs to the one deleted
     // 从此是两篇：新的那篇在外面删掉再建一次，接的是它自己的
     await removeOutside(opened, 'Plan')
     await save(opened, 'Plan', 'newer plan')
-    assert.equal((await store.readHistory(projectId, 'Plan')).versions.length, 3)
+    assert.equal((await store.readHistory(projectId, { title: 'Plan' })).versions.length, 3)
 })
 
 test('a title taken by restoring another doc no longer belongs to the one deleted outside', async (t) => {
     const opened = await openProject(t)
     const { store, projectId } = opened
     await save(opened, 'Plan', 'first')
-    const { id: first } = await store.readHistory(projectId, 'Plan')
-    await store.delete(projectId, 'Plan')
+    const { id: first } = await store.readHistory(projectId, { title: 'Plan' })
+    await store.delete(projectId, { title: 'Plan' })
     await save(opened, 'Plan', 'second')
     await save(opened, 'Plan', 'second, longer')
-    const { id: second } = await store.readHistory(projectId, 'Plan')
+    const { id: second } = await store.readHistory(projectId, { title: 'Plan' })
     await removeOutside(opened, 'Plan')
     assert.ok((await store.restore(projectId, first, 1)).ok)
     assert.equal((await readStored(opened, second)).deletedAt, null)
@@ -314,7 +314,7 @@ test('a refused save does not take the title', async (t) => {
     const opened = await openProject(t)
     const { store, projectId } = opened
     await save(opened, 'Plan', 'old plan')
-    const { id } = await store.readHistory(projectId, 'Plan')
+    const { id } = await store.readHistory(projectId, { title: 'Plan' })
     await removeOutside(opened, 'Plan')
     await putFiles(opened.folder, { 'Draft.md': 'theirs' })
     const refused = await store.save(projectId, { title: 'Plan', text: 'new' }, { title: 'Draft', text: 'read before' })
@@ -345,9 +345,9 @@ test('when several histories have the same title, the longest is used and the ot
         await cp(path.join(historyFolder, id), path.join(historyFolder, other), { recursive: true })
         await writeStored(opened, other, { versions: (await readStored(opened, id)).versions.slice(0, 1) })
     }
-    assert.equal((await store.readHistory(projectId, 'Notes')).id, id)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).id, id)
     assert.deepEqual((await store.listDeleted(projectId)).map((doc) => doc.id).sort(), others)
-    assert.equal((await store.readHistory(projectId, 'Notes')).id, id)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).id, id)
 })
 
 /* ---------- 不能丢东西 ---------- */
@@ -360,7 +360,7 @@ test('a doc whose present text cannot be kept is not replaced, renamed or delete
     const warnings = muteConsole(t, 'warn')
     for (const title of ['Notes', 'Moved']) assert.deepEqual(await store.save(projectId, { title, text: 'two' }, { title: 'Notes', text: 'one' }), NOT_KEPT)
     assert.equal(warnings(), 2)
-    await assert.rejects(store.delete(projectId, 'Notes'))
+    await assert.rejects(store.delete(projectId, { title: 'Notes' }))
     assert.deepEqual(await readdir(folder), ['Notes.md'])
     assert.equal(await readFile(path.join(folder, 'Notes.md'), 'utf8'), 'one')
     // 在别处改过的，先让用户选留哪一份
@@ -368,10 +368,10 @@ test('a doc whose present text cannot be kept is not replaced, renamed or delete
     assert.ok(!refused.ok && refused.changed)
 
     // 照样能看。新建的没有盖掉什么，也能存
-    assert.equal(await store.read(projectId, 'Notes'), 'one')
+    assert.equal(await store.read(projectId, { title: 'Notes' }), 'one')
     assert.ok((await store.save(projectId, { title: 'New', text: 'new' })).ok)
     // 历史和删掉的打不开，不能当成没有
-    await assert.rejects(store.readHistory(projectId, 'Notes'))
+    await assert.rejects(store.readHistory(projectId, { title: 'Notes' }))
     await assert.rejects(store.listDeleted(projectId))
     await assert.rejects(store.restore(projectId, randomUUID(), 1))
     await assert.rejects(store.diff(projectId, randomUUID(), 0, 1))
@@ -389,13 +389,13 @@ test('a doc that is saved but could not be noted is noted when it is read', asyn
     const repair = failWriting(t, 'history.json')
     const warnings = muteConsole(t, 'warn')
     const saved = await save(opened, 'Notes', 'two')
-    assert.equal(await opened.store.read(opened.projectId, 'Notes'), 'two')
+    assert.equal(await opened.store.read(opened.projectId, { title: 'Notes' }), 'two')
     assert.equal(warnings(), 2)
     // 不能只给以前的：最新的一版会被当成现在的样子
-    await assert.rejects(opened.store.readHistory(opened.projectId, 'Notes'), /No space/)
+    await assert.rejects(opened.store.readHistory(opened.projectId, { title: 'Notes' }), /No space/)
     repair()
     assert.deepEqual(await showDoc(opened, 'Notes'), ['2 outside Notes: two', '1 user Notes: one'])
-    assert.equal((await opened.store.readHistory(opened.projectId, 'Notes')).versions[0]?.savedAt, saved.updatedAt)
+    assert.equal((await opened.store.readHistory(opened.projectId, { title: 'Notes' })).versions[0]?.savedAt, saved.updatedAt)
 })
 
 test('a history that could not be started leaves nothing behind', async (t) => {
@@ -403,10 +403,10 @@ test('a history that could not be started leaves nothing behind', async (t) => {
     await putFiles(opened.folder, { 'Notes.md': 'one' })
     const repair = failWriting(t, 'history.json')
     const warnings = muteConsole(t, 'warn')
-    assert.equal(await opened.store.read(opened.projectId, 'Notes'), 'one')
+    assert.equal(await opened.store.read(opened.projectId, { title: 'Notes' }), 'one')
     assert.equal(warnings(), 1)
     // 没有以前的可以看，就是读不出来
-    await assert.rejects(opened.store.readHistory(opened.projectId, 'Notes'), /No space/)
+    await assert.rejects(opened.store.readHistory(opened.projectId, { title: 'Notes' }), /No space/)
     assert.deepEqual(await readdir(opened.historyFolder), [])
     repair()
     assert.deepEqual(await showDoc(opened, 'Notes'), ['1 outside Notes: one'])
@@ -430,7 +430,7 @@ test('a deleted doc can still be found when the time could not be noted', async 
     await save(opened, 'Notes', 'one')
     const repair = failWriting(t, 'history.json')
     const warnings = muteConsole(t, 'warn')
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.equal(warnings(), 1)
     repair()
     assert.deepEqual(await readdir(folder), [])
@@ -438,7 +438,7 @@ test('a deleted doc can still be found when the time could not be noted', async 
     const [deleted] = await store.listDeleted(projectId)
     assert.ok(deleted && !('deletedAt' in deleted))
     assert.ok((await store.restore(projectId, deleted.id, 1)).ok)
-    assert.equal(await store.read(projectId, 'Notes'), 'one')
+    assert.equal(await store.read(projectId, { title: 'Notes' }), 'one')
 })
 
 /* ---------- 别的程序正好同时在写 ---------- */
@@ -482,7 +482,7 @@ test('what another program writes at the same moment is not lost by saving, dele
     })
     await t.test('deleting keeps it in the history', async (t) => {
         const opened = await prepare(t)
-        await opened.store.delete(opened.projectId, 'Notes')
+        await opened.store.delete(opened.projectId, { title: 'Notes' })
         assert.deepEqual(await readdir(opened.folder), [])
         assert.deepEqual(await showDeleted(opened), [versions])
     })
@@ -499,7 +499,7 @@ test('a doc that appears at the same moment is not replaced by creating or resto
     const { store, projectId, folder } = opened
     await save(opened, 'Old', 'old')
     const id = await onlyId(opened)
-    await store.delete(projectId, 'Old')
+    await store.delete(projectId, { title: 'Old' })
     const before = await showDeleted(opened)
     let title = 'New'
     rightAfterReading(t, 'readdir', folder, async () => writeFile(path.join(folder, `${title}.md`), 'theirs'), 1)
@@ -524,7 +524,7 @@ test('a doc that another program keeps writing is left alone after a few tries',
     const file = path.join(folder, 'Notes.md')
     rightAfterReading(t, 'readFile', file, (time) => writeFile(file, `theirs ${time}`), 100)
     await assert.rejects(store.restore(projectId, id, 1), /another program/)
-    await assert.rejects(store.delete(projectId, 'Notes'), /another program/)
+    await assert.rejects(store.delete(projectId, { title: 'Notes' }), /another program/)
     t.mock.restoreAll()
     syncBuiltinESMExports()
     // 最后写的还在，也没有留下临时文件
@@ -539,13 +539,13 @@ test('an earlier version can be restored, and so can the one it replaced', async
     const { store, projectId, folder } = opened
     await save(opened, 'Coupons', 'one')
     await save(opened, 'Coupon rules', 'one\ntwo', 'Coupons')
-    const { id } = await store.readHistory(projectId, 'Coupon rules')
+    const { id } = await store.readHistory(projectId, { title: 'Coupon rules' })
     // 标题不变，用现在的
     const restored = await store.restore(projectId, id, 1)
     assert.ok(restored.ok)
-    assert.deepEqual(await store.list(projectId), [restored.doc])
+    assert.deepEqual((await store.list(projectId)).items, [restored.doc])
     assert.equal(await readFile(path.join(folder, 'Coupon rules.md'), 'utf8'), 'one')
-    const { versions } = await store.readHistory(projectId, 'Coupon rules')
+    const { versions } = await store.readHistory(projectId, { title: 'Coupon rules' })
     assert.deepEqual(versions[0], {
         number: 3,
         savedAt: restored.doc.updatedAt,
@@ -568,21 +568,21 @@ test('restoring what the doc already is changes nothing', async (t) => {
     const opened = await openProject(t)
     const { store, projectId, folder } = opened
     for (const text of ['one', 'two', 'one']) await save(opened, 'Notes', text)
-    const { id } = await store.readHistory(projectId, 'Notes')
+    const { id } = await store.readHistory(projectId, { title: 'Notes' })
     const file = path.join(folder, 'Notes.md')
     // 只有 BOM 不同的也算一样
     await writeFile(file, '\ufeffone')
     await utimes(file, 1000, 1000)
     for (const number of [1, 3]) assert.deepEqual(await store.restore(projectId, id, number), { ok: true, doc: { title: 'Notes', updatedAt: 1_000_000 } })
     assert.equal(await readFile(file, 'utf8'), '\ufeffone')
-    assert.equal((await store.readHistory(projectId, 'Notes')).versions.length, 3)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).versions.length, 3)
 })
 
 test('a change made outside is kept before an earlier version replaces it', async (t) => {
     const opened = await openProject(t)
     const { store, projectId, folder } = opened
     await save(opened, 'Notes', 'one')
-    const { id } = await store.readHistory(projectId, 'Notes')
+    const { id } = await store.readHistory(projectId, { title: 'Notes' })
     await putFiles(folder, { 'Notes.md': GBK })
     assert.ok((await store.restore(projectId, id, 1)).ok)
     assert.equal(await readFile(path.join(folder, 'Notes.md'), 'utf8'), 'one')
@@ -591,7 +591,7 @@ test('a change made outside is kept before an earlier version replaces it', asyn
     // 在外面正好改成了要恢复的那一版：也先记下来，但是不用再恢复了
     await putFiles(folder, { 'Notes.md': GBK })
     assert.ok((await store.restore(projectId, id, 2)).ok)
-    const { versions } = await store.readHistory(projectId, 'Notes')
+    const { versions } = await store.readHistory(projectId, { title: 'Notes' })
     assert.deepEqual(
         versions.map(({ number, by, restored }) => [number, by, restored]),
         [
@@ -619,20 +619,20 @@ test('a deleted doc can be restored, and its history goes on', async (t) => {
     const { store, projectId, folder } = opened
     await save(opened, 'Notes', 'one')
     await save(opened, 'Notes', 'two')
-    const { id } = await store.readHistory(projectId, 'Notes')
+    const { id } = await store.readHistory(projectId, { title: 'Notes' })
     const before = await readStored(opened, id)
-    for (const remove of [() => store.delete(projectId, 'Notes'), () => removeOutside(opened, 'Notes')]) {
+    for (const remove of [() => store.delete(projectId, { title: 'Notes' }), () => removeOutside(opened, 'Notes')]) {
         await remove()
         const restored = await store.restore(projectId, id, 2)
         assert.ok(restored.ok)
-        assert.deepEqual(await store.list(projectId), [restored.doc])
+        assert.deepEqual((await store.list(projectId)).items, [restored.doc])
         assert.equal(await readFile(path.join(folder, 'Notes.md'), 'utf8'), 'two')
         // 和最后一版一样，不多算一个版本。删掉的时间也去掉了
         assert.deepEqual(await readStored(opened, id), before)
         assert.deepEqual(await store.listDeleted(projectId), [])
     }
 
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.ok((await store.restore(projectId, id, 1)).ok)
     await save(opened, 'Notes', 'three')
     assert.deepEqual(await showDoc(opened, 'Notes'), ['4 user Notes: three', '3 user Notes: one (version 1)', '2 user Notes: two', '1 user Notes: one'])
@@ -642,8 +642,8 @@ test('a deleted doc is not restored over another one with its title', async (t) 
     const opened = await openProject(t)
     const { store, projectId, folder } = opened
     await save(opened, 'Notes', 'one')
-    const { id } = await store.readHistory(projectId, 'Notes')
-    await store.delete(projectId, 'Notes')
+    const { id } = await store.readHistory(projectId, { title: 'Notes' })
+    await store.delete(projectId, { title: 'Notes' })
     const before = await store.listDeleted(projectId)
     const taken = { ok: false, error: 'Another doc is called “Notes” now. Rename that one first, then restore this one.' }
     // 大小写不同的，和不是文档的东西，一样会被盖掉
@@ -671,12 +671,12 @@ test('a doc whose title breaks the rules can still be restored', async (t) => {
     const long = 'a'.repeat(100)
     await putFiles(folder, { [`${long}.md`]: 'one', ' Notes .md': 'one' })
     for (const title of [long, ' Notes ']) {
-        const { id } = await store.readHistory(projectId, title)
-        await store.delete(projectId, title)
+        const { id } = await store.readHistory(projectId, { title })
+        await store.delete(projectId, { title })
         const restored = await store.restore(projectId, id, 1)
         assert.ok(restored.ok)
         assert.equal(restored.doc.title, title)
-        assert.equal(await store.read(projectId, title), 'one')
+        assert.equal(await store.read(projectId, { title }), 'one')
     }
 })
 
@@ -684,7 +684,7 @@ test('a doc that could not be restored is still deleted, at the same time as bef
     const opened = await openProject(t)
     const { store, projectId, folder } = opened
     await save(opened, 'Notes', 'one')
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     const before = await store.listDeleted(projectId)
     const id = await onlyId(opened)
     const repair = failWriting(t, 'Notes.md')
@@ -700,7 +700,7 @@ test('a restored doc stays with its history even when the new version could not 
     const { store, projectId } = opened
     await save(opened, 'Notes', 'one')
     await save(opened, 'Notes', 'two')
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     const id = await onlyId(opened)
     const repair = failWriting(t, '3.md')
     const warnings = muteConsole(t, 'warn')
@@ -757,7 +757,7 @@ test('any two versions can be compared, in either direction', async (t) => {
         await assert.rejects(store.diff(projectId, id, from, to), /This version no longer exists/)
     for (const other of [randomUUID(), '../..', '']) await assert.rejects(store.diff(projectId, other, 0, 1), /The history of this doc no longer exists/)
     // 删掉的也能看
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.equal((await store.diff(projectId, id, 0, 3))?.length, 2)
 })
 
@@ -769,14 +769,14 @@ test('deleting notes the time, and the versions stay', async (t) => {
     assert.deepEqual(await store.listDeleted(projectId), [])
     await save(opened, 'Notes', 'one')
     await save(opened, 'Notes', 'two')
-    const history = await store.readHistory(projectId, 'Notes')
+    const history = await store.readHistory(projectId, { title: 'Notes' })
     const start = Date.now()
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     const [deleted, ...others] = await store.listDeleted(projectId)
     assert.ok(deleted?.deletedAt !== undefined && deleted.deletedAt >= start && deleted.deletedAt <= Date.now())
     assert.deepEqual([deleted, others], [{ ...history, deletedAt: deleted.deletedAt }, []])
     // 按标题就找不到了，要从删掉的里面看
-    await assert.rejects(store.readHistory(projectId, 'Notes'), /This doc no longer exists/)
+    await assert.rejects(store.readHistory(projectId, { title: 'Notes' }), /This doc no longer exists/)
 })
 
 test('the docs deleted last come first, and those without a time come last', async (t) => {
@@ -796,9 +796,9 @@ test('the docs deleted last come first, and those without a time come last', asy
         for (const time of saved) {
             await putFiles(folder, { [`${title}.md`]: `${title} at ${time}` })
             await utimes(path.join(folder, `${title}.md`), time / 1000, time / 1000)
-            await store.read(projectId, title)
+            await store.read(projectId, { title })
         }
-        const { id } = await store.readHistory(projectId, title)
+        const { id } = await store.readHistory(projectId, { title })
         await removeOutside(opened, title)
         await writeStored(opened, id, { ...(await readStored(opened, id)), deletedAt })
     }
@@ -820,12 +820,12 @@ test('a deleted doc can be deleted forever, with everything in its history', asy
     await save(opened, 'Secret', 'password')
     const secret = await onlyId(opened)
     await save(opened, 'Notes', 'one')
-    const { id: notes } = await store.readHistory(projectId, 'Notes')
+    const { id: notes } = await store.readHistory(projectId, { title: 'Notes' })
     // 还在的不能这样删。要报错，不能悄悄忽略：用户会以为已经删干净了
     await assert.rejects(store.deleteForever(projectId, secret), /still there/)
     assert.deepEqual(await showDoc(opened, 'Secret'), ['1 user Secret: password'])
 
-    await store.delete(projectId, 'Secret')
+    await store.delete(projectId, { title: 'Secret' })
     // 写到一半留下的也要删干净
     await writeFile(path.join(historyFolder, secret, '2.md.tmp'), 'password')
     await store.deleteForever(projectId, secret)
@@ -845,7 +845,7 @@ test('deleting forever still works when the project file is broken, and never re
     const { store, projectId, folder, historyFolder } = opened
     await save(opened, 'Notes', 'one')
     const id = await onlyId(opened)
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     await writeFile(path.join(path.dirname(folder), 'project.json'), '{"id"')
     // id 指向别处，那里正好也有一份看起来像历史的
     await cp(path.join(historyFolder, id), path.join(folder, 'trap'), { recursive: true })
@@ -863,7 +863,7 @@ test('a history that is damaged is skipped, and the doc gets a new one', async (
     await save(opened, 'Other', 'other')
     await save(opened, 'Notes', 'one')
     await save(opened, 'Notes', 'two')
-    const { id, versions } = await store.readHistory(projectId, 'Notes')
+    const { id, versions } = await store.readHistory(projectId, { title: 'Notes' })
     const [second, first] = versions
     const good = await readStored(opened, id)
     /** 只改第二版里的一项 */
@@ -896,18 +896,21 @@ test('a history that is damaged is skipped, and the doc gets a new one', async (
         'a version restored from text': change({ restored: '1' }),
         'a deletion time that is text': { ...good, deletedAt: 'yesterday' },
         'a deletion time that is not a date': { ...good, deletedAt: -1e20 },
+        // 当成自己的会把团队的放错地方，所以整份都不用
+        'a repository that is not text': { ...good, sharedIn: true },
+        'no repository, but not left out': { ...good, sharedIn: null },
     }
     const warnings = muteConsole(t, 'warn')
     for (const [what, content] of Object.entries(damaged)) {
         await writeStored(opened, id, content)
         const before = warnings()
-        const fresh = await store.readHistory(projectId, 'Notes')
+        const fresh = await store.readHistory(projectId, { title: 'Notes' })
         assert.equal(warnings(), before + 1, what)
         assert.notEqual(fresh.id, id, what)
         assert.deepEqual(await show(opened, fresh), ['1 outside Notes: two'], what)
         // 照样能存、能删，别的文档不受影响
         await save(opened, 'Notes', 'three')
-        await store.delete(projectId, 'Notes')
+        await store.delete(projectId, { title: 'Notes' })
         assert.deepEqual(await showDoc(opened, 'Other'), ['1 user Other: other'], what)
         // 指名要看、要删的是坏的那一份时要报错，不能当成已经没有了
         await assert.rejects(store.diff(projectId, id, 0, 1), what)
@@ -918,16 +921,16 @@ test('a history that is damaged is skipped, and the doc gets a new one', async (
 
     // 没有加减几行、没有说明，或者有更新的版本加的东西，都不算坏
     await writeStored(opened, id, { ...change({ lines: undefined, summary: undefined, restored: 1, note: 'added by a newer version' }), color: 'red' })
-    assert.equal((await store.readHistory(projectId, 'Notes')).id, id)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).id, id)
     await writeStored(opened, id, good)
-    assert.deepEqual(await store.readHistory(projectId, 'Notes'), { id, versions })
+    assert.deepEqual(await store.readHistory(projectId, { title: 'Notes' }), { id, versions })
 })
 
 test('a title in a history never leads to a file outside the folder', async (t) => {
     const opened = await openProject(t)
     const { store, projectId, folder } = opened
     await save(opened, 'Notes', 'one')
-    const { id, versions } = await store.readHistory(projectId, 'Notes')
+    const { id, versions } = await store.readHistory(projectId, { title: 'Notes' })
     await removeOutside(opened, 'Notes')
     const warnings = muteConsole(t, 'warn')
     const titles = ['../outside', '..', '.', '', 'sub/Notes', '/Notes', '.hidden', 'a\nb', 'a\u2028b', 'a\u0000b']
@@ -953,7 +956,7 @@ test('what does not belong in the history folder is left alone', async (t) => {
     await cp(path.join(historyFolder, id), path.join(historyFolder, `${id} copy`), { recursive: true })
     await writeFile(path.join(historyFolder, '.DS_Store'), '')
     const warnings = muteConsole(t, 'warn')
-    assert.equal((await store.readHistory(projectId, 'Notes')).id, id)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).id, id)
     assert.deepEqual(await store.listDeleted(projectId), [])
     await store.deleteForever(projectId, unfinished)
     assert.equal(warnings(), 0)
@@ -980,9 +983,9 @@ test('a version whose file is missing does not get in the way of new ones', asyn
     const id = await onlyId(opened)
     await rm(path.join(historyFolder, id, '2.md'))
     // 说不准现在的在不在历史里，所以再记一次。没有上一版可以比
-    const { versions } = await store.readHistory(projectId, 'Notes')
+    const { versions } = await store.readHistory(projectId, { title: 'Notes' })
     assert.deepEqual(versions.map(({ savedAt: _, ...version }) => version)[0], { number: 3, by: 'outside', title: 'Notes' })
-    assert.equal((await store.readHistory(projectId, 'Notes')).versions.length, 3)
+    assert.equal((await store.readHistory(projectId, { title: 'Notes' })).versions.length, 3)
     await assert.rejects(store.diff(projectId, id, 1, 2), /This version no longer exists/)
 
     // 打不开的也一样，比如变成了文件夹
@@ -992,7 +995,7 @@ test('a version whose file is missing does not get in the way of new ones', asyn
     await save(opened, 'Notes', 'three')
     assert.equal(warnings(), 1)
     assert.deepEqual(
-        (await store.readHistory(projectId, 'Notes')).versions.map(({ number, by }) => `${number} ${by}`),
+        (await store.readHistory(projectId, { title: 'Notes' })).versions.map(({ number, by }) => `${number} ${by}`),
         ['5 user', '4 outside', '3 outside', '2 user', '1 user'],
     )
 })
@@ -1004,7 +1007,7 @@ test('the history is gone together with its project', async (t) => {
     const id = await onlyId(opened)
     await projects.delete(projectId)
     for (const project of [projectId, '../..']) {
-        await assert.rejects(store.readHistory(project, 'Notes'), /This project no longer exists/)
+        await assert.rejects(store.readHistory(project, { title: 'Notes' }), /This project no longer exists/)
         await assert.rejects(store.listDeleted(project), /This project no longer exists/)
         await assert.rejects(store.diff(project, id, 0, 1), /This project no longer exists/)
         await store.deleteForever(project, id)
@@ -1018,11 +1021,11 @@ test('a link in the docs folder has no history, and is not restored over', async
     const { store, projectId, folder, app } = opened
     await save(opened, 'Notes', 'one')
     const id = await onlyId(opened)
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     const secret = path.join(app, 'secret.md')
     await writeFile(secret, 'secret')
     await symlink(secret, path.join(folder, 'Notes.md'))
-    await assert.rejects(store.readHistory(projectId, 'Notes'), /This doc no longer exists/)
+    await assert.rejects(store.readHistory(projectId, { title: 'Notes' }), /This doc no longer exists/)
     assert.equal((await store.restore(projectId, id, 1)).ok, false)
     assert.equal(await readFile(secret, 'utf8'), 'secret')
 })

@@ -1,25 +1,48 @@
 import { formatTime } from './memory.ts'
 
-/** 项目的一篇文档，用户在 App 里写的 Markdown。概念和规则见 docs/PRODUCT.md */
-export type Doc = {
-    /** 就是去掉 .md 的文件名，同一个项目里不重复，不分大小写 */
+/**
+ * 指明是哪一篇文档。不能只用标题：在 App 里写不出重名的，但是拉下来的队友的文档，可能正好和自己的叫一样的名字，这时两篇都在。
+ * 概念和规则见 docs/PRODUCT.md
+ */
+export type DocRef = {
+    /** 就是去掉 .md 的文件名，不分大小写。团队的和自己的加在一起也不能重复，上面说的除外 */
     title: string
+    /** 团队的，放在代码仓库里。没有就是自己的，只在这台电脑上。没有共享的项目都是自己的 */
+    shared?: true
+}
+
+/** 项目的一篇文档，用户或者 bot 写的 Markdown */
+export type Doc = DocRef & {
     /** Markdown 原文，换行都是 \n */
     text: string
 }
 
 /** 列表里的一篇，不含正文 */
-export type DocInfo = {
-    title: string
-    /** 文件最后一次修改的时间，毫秒 */
+export type DocInfo = DocRef & {
+    /**
+     * 最后一次修改的时间，毫秒。自己的就是文件的修改时间。
+     * 团队的是 App 第一次看到这份内容时文件的修改时间：切换分支再切回来，内容没变，文件的时间却会变，不能当成改过
+     */
     updatedAt: number
+    /** 团队的才有：合并代码时冲突了，还没有解决。不告诉 bot，也不能在 App 里看、改、挪或者删，要在编辑器里解决 */
+    problem?: 'conflict'
 }
 
-/** 保存的结果。成功时 doc 是保存后的样子：标题去掉了首尾的空白 */
+/** 项目的全部文档 */
+export type ProjectDocs = {
+    /** 自己的和团队的都在一起，用 DocInfo.shared 区分，最近改过的在前 */
+    items: DocInfo[]
+    /** 项目现在有没有和团队共享。没有的话界面不分两组。和 ProjectMemory.sharing 一样，以这里的为准，不看 Project.shared */
+    sharing: boolean
+    /** 团队的那份读不出来，items 里只有自己的。自己的照样能看能改 */
+    sharedFailed?: true
+}
+
+/** 保存、恢复和挪动的结果。成功时 doc 是之后的样子：标题去掉了首尾的空白，挪过的 shared 也变了 */
 export type SaveDocResult =
     | { ok: true; doc: DocInfo }
     /**
-     * error 是可以直接显示给用户的说明，比如标题重复了。
+     * error 是可以直接显示给用户的说明，比如标题重复了，或者正在合并冲突。
      * changed 表示打开以后文件在别处被改过或者删了，这次没有保存，要由用户选留哪一份
      */
     | { ok: false; error: string; changed?: true }
@@ -28,14 +51,19 @@ export type SaveDocResult =
 export type BotDocResult =
     /**
      * version 是它在历史里的那一版。已经写好了，但是没记进历史时没有，下次读到时才补记。
-     * replacedAt 是被换掉的那份的修改时间，新建的没有。和 bot 以为的不一样，就是别人刚改过
+     * replacedAt 是被换掉的那份的修改时间，和列表里的 DocInfo.updatedAt 是同一种，新建的没有。和 bot 以为的不一样，就是别人刚改过。
+     * sharing 是那时项目有没有和团队共享，放在了哪一边看 doc.shared
      */
-    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion; replacedAt?: number }
+    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion; replacedAt?: number; sharing: boolean }
     /** error 是告诉 agent 的话 */
     | { ok: false; error: string }
 
-/** 历史的 id 对应的那一篇现在叫什么，是不是已经删掉了 */
-export type FoundDoc = { title: string; deleted: boolean }
+/** 历史的 id 对应的那一篇现在叫什么，在哪一边，是不是已经删掉了 */
+export type FoundDoc = DocRef & {
+    deleted: boolean
+    /** 是团队的一篇，但是现在打不开：not-sharing 是项目不再和团队共享了；other-folder 是项目换了主文件夹，它在原来的那个里面。历史都还留着 */
+    hidden?: 'not-sharing' | 'other-folder'
+}
 
 /** 一篇文档的一个版本，也就是历史里的一次修改 */
 export type DocVersion = {
@@ -72,7 +100,9 @@ export type DocHistory = {
 
 /** 删掉了、还能找回的一篇。标题是最后一版的 */
 export type DeletedDoc = DocHistory & {
-    /** 什么时候删的，毫秒。在 App 外面删的没有，不知道是什么时候 */
+    /** 是团队的一篇。找回来还是放在团队的那边 */
+    shared?: true
+    /** 什么时候删的，毫秒。在 App 外面删的没有，不知道是什么时候。团队的没有时，可能只是切到了别的分支，不能说是删掉了 */
     deletedAt?: number
 }
 

@@ -22,6 +22,11 @@ export type StoredHistory = {
      * null 是已经不算这一篇了，但不知道是什么时候删的：它在 App 外面删掉以后，标题又给了别的文档
      */
     deletedAt?: number | null
+    /**
+     * 是团队的一篇的话，它在哪个主文件夹里，真实路径。没有就是自己的。
+     * 要记下来：项目换了主文件夹以后，旧仓库的文档不能放回到新的里
+     */
+    sharedIn?: string
 }
 
 /** 要记的一个版本，其余几项由 addVersion 算出来 */
@@ -61,7 +66,7 @@ export async function getHistory(projectFolder: string, id: string): Promise<Sto
     if (text === undefined) return undefined
     const data: unknown = JSON.parse(text)
     if (!isStoredHistory(data)) throw new Error(`${FILE} has unexpected content.`)
-    return { id, versions: data.versions, deletedAt: data.deletedAt }
+    return { id, versions: data.versions, deletedAt: data.deletedAt, sharedIn: data.sharedIn }
 }
 
 /** 某一版的内容。没有这一版，或者它的文件没有了，返回 undefined */
@@ -71,12 +76,19 @@ export async function readVersion(projectFolder: string, { id, versions }: Store
 }
 
 /**
- * 记一个版本，返回记好以后的历史。标题和内容都和最新的一版一样时什么也不写，原样返回。写不进去时抛出错误，原来的历史不变。
- * @param history 还没有历史的文档不给，这时新建一份
+ * 记一个版本，返回记好以后的历史。标题和内容都和最新的一版一样时不多记一版。写不进去时抛出错误，原来的历史不变。
+ * @param history 还没有历史的文档不给，这时新建一份。是标成删掉的，或者是另一个主文件夹的，记好以后就接到了这一篇上，见 findHistory
+ * @param sharedIn 这一篇在哪一边，见 StoredHistory.sharedIn
  * @param merge 最新的一版是第 merge 版的话，不新加一版，把它换掉：bot 一轮对话里改几次只算一版，中间的样子不留
  */
-export async function addVersion(projectFolder: string, history: StoredHistory | undefined, { data, savedAt, by, bot, note, title, restored }: NewVersion, merge?: number): Promise<StoredHistory> {
-    const { id, versions, deletedAt } = history ?? { id: randomUUID(), versions: [] }
+export async function addVersion(
+    projectFolder: string,
+    history: StoredHistory | undefined,
+    sharedIn: string | undefined,
+    { data, savedAt, by, bot, note, title, restored }: NewVersion,
+    merge?: number,
+): Promise<StoredHistory> {
+    const { id, versions } = history ?? { id: randomUUID(), versions: [] }
     const readContent = async (version: DocVersion | undefined): Promise<Uint8Array | undefined> =>
         history &&
         version &&
@@ -87,7 +99,12 @@ export async function addVersion(projectFolder: string, history: StoredHistory |
         })
     const last = versions.at(-1)
     const latest = await readContent(last)
-    if (history && last?.title === title && latest && isSameContent(latest, data)) return history
+    if (history && last?.title === title && latest && isSameContent(latest, data)) {
+        if (history.deletedAt === undefined && history.sharedIn === sharedIn) return history
+        const connected: StoredHistory = { id, versions, sharedIn }
+        await writeHistory(projectFolder, connected)
+        return connected
+    }
 
     const merged = last !== undefined && last.number === merge ? last : undefined
     const earlier = merged ? versions.slice(0, -1) : versions
@@ -107,7 +124,7 @@ export async function addVersion(projectFolder: string, history: StoredHistory |
         ...(before !== undefined && after !== undefined && describeChange(before, after)),
         ...(restored !== undefined && { restored }),
     }
-    const updated: StoredHistory = { id, versions: [...earlier, version], deletedAt }
+    const updated: StoredHistory = { id, versions: [...earlier, version], sharedIn }
     const folder = folderOf(projectFolder, id)
     try {
         await mkdir(folder, { recursive: true, mode: 0o700 })
@@ -123,8 +140,8 @@ export async function addVersion(projectFolder: string, history: StoredHistory |
 }
 
 /** 整个重写 history.json */
-export async function writeHistory(projectFolder: string, { id, versions, deletedAt }: StoredHistory): Promise<void> {
-    await writeJson(path.join(folderOf(projectFolder, id), FILE), { deletedAt, versions })
+export async function writeHistory(projectFolder: string, { id, versions, deletedAt, sharedIn }: StoredHistory): Promise<void> {
+    await writeJson(path.join(folderOf(projectFolder, id), FILE), { sharedIn, deletedAt, versions })
 }
 
 /**
@@ -146,8 +163,14 @@ function ignoreNotFound(error: unknown): undefined {
 /** history.json 可能被手动改过，或者来自更新的版本，读出来先检查 */
 function isStoredHistory(data: unknown): data is Omit<StoredHistory, 'id'> {
     if (typeof data !== 'object' || data === null) return false
-    const { versions, deletedAt } = data as Record<string, unknown>
-    return Array.isArray(versions) && versions.length > 0 && versions.every(isVersion) && (deletedAt === undefined || deletedAt === null || isTime(deletedAt))
+    const { versions, deletedAt, sharedIn } = data as Record<string, unknown>
+    return (
+        Array.isArray(versions) &&
+        versions.length > 0 &&
+        versions.every(isVersion) &&
+        (deletedAt === undefined || deletedAt === null || isTime(deletedAt)) &&
+        (sharedIn === undefined || typeof sharedIn === 'string')
+    )
 }
 
 function isVersion(data: unknown, index: number): data is DocVersion {
@@ -166,7 +189,7 @@ function isVersion(data: unknown, index: number): data is DocVersion {
     )
 }
 
-/** 找回删掉的文档时，标题会直接拼成路径，所以要是单独一个文件名，不能跑到 docs 外面去。点开头和带控制字符的不会是文档，见 docStore.ts 的 readTitles */
+/** 找回删掉的文档时，标题会直接拼成路径，所以要是单独一个文件名，不能跑到 docs 外面去。点开头和带控制字符的不会是文档，见 docFolder.ts 的 readTitles */
 function isTitle(value: unknown): boolean {
     if (typeof value !== 'string') return false
     const name = nameOf(value)

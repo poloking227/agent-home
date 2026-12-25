@@ -1,5 +1,7 @@
-import type { Doc, DocInfo, SaveDocResult } from '@agent-home/core'
-import { listDocs, readDoc, saveDoc } from '../bridge.ts'
+import type { Doc, DocInfo, DocRef, SaveDocResult } from '@agent-home/core'
+import { listDocs, moveDoc, readDoc, saveDoc } from '../bridge.ts'
+import { sideOf, type Side } from '../memory/memoryEdit.ts'
+import { isSameDoc, keyOf, refOf } from './docRef.ts'
 
 /** 标题最多多少个字，按 length 算。core 保存时也检查，界面不能引入它的运行时代码，所以各写一个，要和 core 的 docStore.ts 里的 MAX_TITLE_LENGTH 一致 */
 export const MAX_TITLE_LENGTH = 80
@@ -10,19 +12,25 @@ export type DocDraft = {
     previous?: Doc
     title: string
     text: string
+    /** 放在团队的那边，和 previous 的一样。没有就是自己的 */
+    shared?: true
     /** 上次没保存成的原因，显示在标题下面 */
     problem?: Extract<SaveDocResult, { ok: false }>
+    /** 原来那一篇已经存不回去了，变成新建的才有，见 keepAsNew。这样的可能有好几篇，都没有原来的标题，所以各起一个键 */
+    key?: string
 }
 
-/** 一个项目里没保存的文档，每篇各留一份。键是原来的标题，新建的那篇是空字符串 */
+/** 一个项目里没保存的文档，每篇各留一份。键见 draftKey */
 export class DocDrafts extends Map<string, DocDraft> {
-    /** 最近一次保存，成没成功都算做完，不会抛出错误。列表要等它做完再读：刚点了 Save 就离开的话，不等会看到保存之前的 */
+    /** 最近一次保存或者挪动，成没成功都算做完，不会抛出错误。列表要等它做完再读：刚点了 Save 就离开的话，不等会看到保存之前的 */
     saving: Promise<unknown> = Promise.resolve()
+    /** 上次用到这些时项目的主文件夹。团队的那些是写给它里面的仓库的，见 enterFolder */
+    mainFolder?: string
 }
 
-/** 草稿在 DocDrafts 里的键 */
-export function draftKey({ previous }: DocDraft): string {
-    return previous?.title ?? ''
+/** 草稿在 DocDrafts 里的键：原来那一篇的键。新建的两边各有一份，当作标题是空的 */
+export function draftKey({ previous, shared, key }: DocDraft): string {
+    return key ?? keyOf(previous ?? { title: '', shared })
 }
 
 /** 有没有改了还没保存的内容。标题前后多打的空格不算，保存时会去掉 */
@@ -37,24 +45,92 @@ export function canSave({ title }: DocDraft): boolean {
 }
 
 /** 某一篇没保存的内容。打开了没改，或者又改回原样的，不算 */
-export function findUnsaved(drafts: DocDrafts, title: string): DocDraft | undefined {
-    const draft = drafts.get(title)
+export function findUnsaved(drafts: DocDrafts, doc: DocRef): DocDraft | undefined {
+    const draft = drafts.get(keyOf(doc))
     return draft && hasChanges(draft) ? draft : undefined
 }
 
 /**
- * 没保存的内容里，列表上没有对应文档的，要单独列出来。除了新建的，还有原来的文件在别处被删掉或者改了名的，
- * 不列出来的话，用户写的东西就找不回来了。
+ * 没保存的内容里，列表上没有能点开的文档的，要单独列出来，否则用户写的东西就找不回来了。除了新建的，还有：
+ * 原来的文件在别处被删掉或者改了名的，正在合并冲突、点不开的，以及团队的整个没读出来的。
  */
 export function unlistedDrafts(drafts: DocDrafts, docs: DocInfo[]): DocDraft[] {
-    return [...drafts.values()].filter((draft) => hasChanges(draft) && !docs.some(({ title }) => title === draftKey(draft)))
+    return [...drafts.values()].filter((draft) => hasChanges(draft) && !docs.some((doc) => !doc.problem && keyOf(doc) === draftKey(draft)))
 }
 
-/** 开始写。previous 是刚读到的，新建时没有。上次没保存的还在就接着写，它的 previous 仍然是那时候的 */
-export function startDraft(drafts: DocDrafts, previous?: Doc): DocDraft {
-    const draft = findUnsaved(drafts, previous?.title ?? '') ?? { previous, title: previous?.title ?? '', text: previous?.text ?? '' }
+/** 开始改 previous，它是刚读到的。上次没保存的还在就接着写，它的 previous 仍然是那时候的 */
+export function startDraft(drafts: DocDrafts, previous: Doc): DocDraft {
+    return resume(drafts, { ...refOf(previous), previous, text: previous.text })
+}
+
+/** 开始写新的一篇，放在 side 那边。那边上次新建的还没保存的话就接着写 */
+export function startNewDraft(drafts: DocDrafts, side: Side): DocDraft {
+    return resume(drafts, { ...refAt(side, ''), text: '' })
+}
+
+function refAt(side: Side, title: string): DocRef {
+    return side === 'shared' ? { title, shared: true } : { title }
+}
+
+function resume(drafts: DocDrafts, fresh: DocDraft): DocDraft {
+    const existing = drafts.get(draftKey(fresh))
+    const draft = existing && hasChanges(existing) ? existing : fresh
     drafts.set(draftKey(draft), draft)
     return draft
+}
+
+/** 原来那一篇已经没有了，或者存不回去了，把写好的变成 side 那边新建的一篇。那边可能正好也有新建的，所以另外起一个键，两份都留着 */
+function keepAsNew(drafts: DocDrafts, { title, text }: DocDraft, side: Side): void {
+    let count = 1
+    while (drafts.has(`new/${count}`)) count += 1
+    const draft: DocDraft = { ...refAt(side, title), text, key: `new/${count}` }
+    if (hasChanges(draft)) drafts.set(draftKey(draft), draft)
+}
+
+/**
+ * 打开文档的页面时调用。主文件夹换过了的话，团队的没保存的内容是写给旧仓库的，不能接着存进新的里，都变成自己新建的，
+ * 要给新仓库的话用户自己挪过去
+ */
+export function enterFolder(drafts: DocDrafts, mainFolder: string): void {
+    if (drafts.mainFolder !== undefined && drafts.mainFolder !== mainFolder) keepAsOwn(drafts)
+    drafts.mainFolder = mainFolder
+}
+
+/** 项目不再和团队共享了：团队的没保存的内容存不回去了，都变成自己新建的 */
+export function keepAsOwn(drafts: DocDrafts): void {
+    for (const [key, draft] of [...drafts]) {
+        if (!draft.shared) continue
+        drafts.delete(key)
+        if (hasChanges(draft)) keepAsNew(drafts, draft, 'own')
+    }
+}
+
+/** 把一篇挪到另一边，没保存的内容也跟过去。撤销就是把挪好的那一篇再挪一次。不会抛出错误 */
+export function moveWithDraft(projectId: string, drafts: DocDrafts, doc: DocRef): Promise<SaveDocResult> {
+    const moving = move(projectId, drafts, refOf(doc))
+    drafts.saving = moving
+    return moving
+}
+
+async function move(projectId: string, drafts: DocDrafts, from: DocRef): Promise<SaveDocResult> {
+    const result = await moveDoc(projectId, from).catch((error: unknown): SaveDocResult => {
+        console.error('[docs] moving failed:', error)
+        return { ok: false, error: 'This doc could not be moved. Try again.' }
+    })
+    if (!result.ok) return result
+    const to = refOf(result.doc)
+    // 那边以前也有过同名的，在别处被删掉了，但是还有没保存的内容：不是这一篇的，不能接到它上面，也不能被盖掉
+    const stray = findUnsaved(drafts, to)
+    drafts.delete(keyOf(to))
+    if (stray) keepAsNew(drafts, stray, sideOf(to))
+    const draft = findUnsaved(drafts, from)
+    drafts.delete(keyOf(from))
+    if (draft?.previous) {
+        const { shared: _, ...rest } = draft
+        const moved: DocDraft = { ...rest, previous: { ...to, text: draft.previous.text }, ...(to.shared && { shared: true }) }
+        drafts.set(draftKey(moved), moved)
+    }
+    return result
 }
 
 export function changeTitle(draft: DocDraft, title: string): DocDraft {
@@ -90,7 +166,8 @@ async function save(projectId: string, drafts: DocDrafts, sent: DocDraft, overwr
         return { draft, done: false }
     }
     // 接下来和刚存好的比。标题可能变了，新建的也有了标题，所以键也要换
-    const draft: DocDraft = { previous: { title: result.doc.title, text: sent.text }, title: latest.title, text: latest.text }
+    const saved = refOf(result.doc)
+    const draft: DocDraft = { ...saved, previous: { ...saved, text: sent.text }, title: latest.title, text: latest.text }
     const done = !hasChanges(draft)
     drafts.delete(draftKey(sent))
     if (!done) drafts.set(draftKey(draft), draft)
@@ -98,23 +175,28 @@ async function save(projectId: string, drafts: DocDrafts, sent: DocDraft, overwr
 }
 
 async function write(projectId: string, draft: DocDraft, overwrite: boolean): Promise<SaveDocResult> {
-    const { previous, title, text } = draft
+    const { previous, title, text, shared } = draft
     try {
         if (!overwrite && previous && !hasChanges(draft)) {
-            // 没有改动就不写，日期也不变。但文件要还在：已经在别处被删掉的话接着往下走，让用户决定要不要存回去
-            const doc = (await listDocs(projectId)).find((item) => item.title === previous.title)
-            if (doc) return { ok: true, doc }
+            // 没有改动就不写，日期也不变。但文件要还在：已经在别处被删掉的话接着往下走，让用户决定要不要存回去。正在合并冲突的也往下走，由 core 说明
+            const doc = await findInfo(projectId, previous)
+            if (doc && !doc.problem) return { ok: true, doc }
         }
-        const expected = overwrite && previous ? await readCurrent(projectId, previous.title) : previous
-        return await saveDoc(projectId, { title, text }, expected)
+        const expected = overwrite && previous ? await readCurrent(projectId, previous) : previous
+        return await saveDoc(projectId, { ...refOf({ title, shared }), text }, expected)
     } catch (error) {
         console.error('[docs] saving failed:', error)
         return { ok: false, error: 'This doc could not be saved. Try again.' }
     }
 }
 
-/** 文件里现在的样子。已经不在了就没有，这时保存就是新建 */
-async function readCurrent(projectId: string, title: string): Promise<Doc | undefined> {
-    const docs = await listDocs(projectId)
-    return docs.some((doc) => doc.title === title) ? { title, text: await readDoc(projectId, title) } : undefined
+/** 文件里现在的样子。已经不在了就没有，这时保存就是新建。正在合并冲突的读不了，原样返回：反正存不进去，由 core 说明 */
+async function readCurrent(projectId: string, previous: Doc): Promise<Doc | undefined> {
+    const doc = await findInfo(projectId, previous)
+    if (doc?.problem) return previous
+    return doc && { ...refOf(doc), text: await readDoc(projectId, refOf(doc)) }
+}
+
+async function findInfo(projectId: string, ref: DocRef): Promise<DocInfo | undefined> {
+    return (await listDocs(projectId)).items.find((doc) => isSameDoc(doc, ref))
 }

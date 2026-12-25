@@ -17,7 +17,7 @@ export type StoredSession = SavedSession & {
     instructions?: string
     /** agent 知道的那份记忆，格式见 formatMemory。null 是说不准它知道哪份，见 Briefing。加记忆功能之前的会话没有，就是什么都没告诉过它 */
     memory?: string | null
-    /** agent 知道的文档列表，格式见 formatDocs，规则和 memory 一样 */
+    /** agent 知道的文档列表，格式见 formatDocsForAgent，规则和 memory 一样 */
     docs?: string | null
     /** agent 知道的 skill 列表，格式见 formatSkills，规则和 memory 一样 */
     skills?: string | null
@@ -215,6 +215,7 @@ function isObject(value: unknown): value is Fields {
 
 const isText = (value: unknown): boolean => typeof value === 'string'
 const isOptionalText = (value: unknown): boolean => value === undefined || isText(value)
+const isOptionalTrue = (value: unknown): boolean => value === undefined || value === true
 const isOneOf = (value: unknown, ...allowed: (string | undefined)[]): boolean => allowed.some((item) => item === value)
 
 function isHistoryEntry(data: unknown): data is HistoryEntry {
@@ -238,13 +239,13 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
         case 'skills_updated':
             return true
         case 'memory_saved':
-            return isText(data.changeId) && isMemoryChange(data.change) && (data.sharing === undefined || data.sharing === true)
+            return isText(data.changeId) && isMemoryChange(data.change) && isOptionalTrue(data.sharing)
         case 'memory_moved':
             return isText(data.changeId) && isMemoryChange(data.change)
         case 'memory_undone':
             return isText(data.changeId)
         case 'doc_saved':
-            return isText(data.title) && typeof data.created === 'boolean' && [data.note, data.historyId].every(isOptionalText) && isOneOf(typeof data.version, 'undefined', 'number') && (data.lines === undefined || isLineCount(data.lines))
+            return isText(data.title) && typeof data.created === 'boolean' && [data.note, data.historyId].every(isOptionalText) && isOneOf(typeof data.version, 'undefined', 'number') && (data.lines === undefined || isLineCount(data.lines)) && [data.sharing, data.shared].every(isOptionalTrue)
         case 'turn_end':
             return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
         default:

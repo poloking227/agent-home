@@ -4,7 +4,7 @@ import path from 'node:path'
 import { checkFolders } from './folders.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
 import { ID_PATTERN, isNotFound, writeJson } from './storage.ts'
-import { followsTeam } from './teamMemory.ts'
+import { followsTeam } from './teamFolder.ts'
 
 /** project.json 的内容 */
 export type StoredProject = Omit<Project, 'shared'> & {

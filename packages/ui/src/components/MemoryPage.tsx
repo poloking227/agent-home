@@ -26,7 +26,8 @@ import {
     type Side,
 } from '../memory/memoryEdit'
 import { EmptyState } from './EmptyState'
-import { PeopleIcon, PersonIcon, PlusIcon, TrashIcon } from './icons'
+import { PlusIcon, TrashIcon } from './icons'
+import { FOOT_BUTTON, LIST, MoveButton, ROW_BUTTON, SideGroup, SmallButton, UndoNote } from './SideGroup'
 
 type MemoryPageProps = {
     projectId: string
@@ -318,32 +319,19 @@ export function MemoryPage({ projectId, projectName, mainFolder, initialEdit, on
                             )}
                             {memory.sharing ? (
                                 <>
-                                    <div className="flex flex-col gap-2">
-                                        <p className="px-3.5 text-xs text-ink-3">Shared. Saved in {repo}, for everyone who works on it.</p>
-                                        {memory.sharedFailed ? (
-                                            <p className="px-3.5 text-control text-ink-2">
-                                                <span role="alert" className="text-bad">
-                                                    Shared memory could not be loaded. Check that you can open {repo}/.agents/agent-home. Until then, new chats start without it.
-                                                </span>{' '}
-                                                <SmallButton onClick={() => void load()}>Try again</SmallButton>
-                                            </p>
-                                        ) : (
-                                            sharedRows.length === 0 && (
-                                                <p className="px-3.5 text-control text-ink-2">Nothing shared yet. Add a rule that everyone’s bots should follow, or move one here from Only you.</p>
-                                            )
-                                        )}
-                                        {sharedRows.length > 0 && <div className={LIST}>{sharedRows}</div>}
-                                        {!memory.sharedFailed && footOf('shared')}
-                                    </div>
-                                    <div className="flex flex-col gap-2">
-                                        <p className="px-3.5 text-xs text-ink-3">Only you. Saved on this computer.</p>
-                                        {ownRows.length > 0 ? (
-                                            <div className={LIST}>{ownRows}</div>
-                                        ) : (
-                                            <p className="px-3.5 text-control text-ink-2">Nothing here yet. Add what only your bots should know, like the language you want replies in.</p>
-                                        )}
+                                    <SideGroup
+                                        side="shared"
+                                        repo={repo}
+                                        rows={sharedRows}
+                                        empty="Nothing shared yet. Add a rule that everyone’s bots should follow, or move one here from Only you."
+                                        failure={memory.sharedFailed && `Shared memory could not be loaded. Check that you can open ${repo}/.agents/agent-home. Until then, new chats start without it.`}
+                                        onRetry={() => void load()}
+                                    >
+                                        {footOf('shared')}
+                                    </SideGroup>
+                                    <SideGroup side="own" repo={repo} rows={ownRows} empty="Nothing here yet. Add what only your bots should know, like the language you want replies in.">
                                         {footOf('own')}
-                                    </div>
+                                    </SideGroup>
                                 </>
                             ) : (
                                 <>
@@ -358,8 +346,6 @@ export function MemoryPage({ projectId, projectName, mainFolder, initialEdit, on
         </main>
     )
 }
-
-const LIST = 'overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t'
 
 type MemoryFootProps = {
     /** 正在这一组里写新的一条，这时没有 Add memory */
@@ -384,21 +370,12 @@ function MemoryFoot({ adding, addRef, onAdd, problem, onReload, undoable, undoRe
             )}
             <div className="flex items-center gap-3">
                 {!adding && (
-                    <button ref={addRef} type="button" onClick={onAdd} className="flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-control text-ink-2 hover:bg-hover">
+                    <button ref={addRef} type="button" onClick={onAdd} className={FOOT_BUTTON}>
                         <PlusIcon />
                         Add memory
                     </button>
                 )}
-                {undoable && (
-                    <span role="status" className="ml-auto flex min-w-0 items-center text-control text-ink-3">
-                        <span className="truncate">
-                            {undoable.movedTo ? (undoable.movedTo.shared ? 'Moved to Shared:' : 'Moved to Only you:') : 'Deleted'} “{undoable.item.text}”
-                        </span>
-                        <SmallButton ref={undoRef} onClick={onUndo}>
-                            Undo
-                        </SmallButton>
-                    </span>
-                )}
+                {undoable && <UndoNote movedTo={undoable.movedTo && sideOf(undoable.movedTo)} name={undoable.item.text} undoRef={undoRef} onUndo={onUndo} />}
             </div>
         </div>
     )
@@ -412,14 +389,10 @@ type MemoryRowProps = {
     onDelete: () => void
 }
 
-const ROW_BUTTON =
-    'pointer-events-none absolute top-2 flex size-6 items-center justify-center rounded-md text-ink-3 opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-hover'
-
 /** 一条记忆。点整行开始改；平时右边是日期，鼠标移上来或者用键盘切过来时换成删除按钮，共享的项目还有挪到另一边的 */
 function MemoryRow({ item, onEdit, onMove, onDelete }: MemoryRowProps) {
-    const { text, updatedAt, by, person, shared } = item
+    const { text, updatedAt, by, person } = item
     const writer = writerOf(item)
-    const moveTitle = shared ? 'Make private' : 'Share with the team'
     return (
         <div className="group relative">
             <button
@@ -436,12 +409,7 @@ function MemoryRow({ item, onEdit, onMove, onDelete }: MemoryRowProps) {
                     {updatedAt !== undefined && formatDate(updatedAt)}
                 </span>
             </button>
-            {onMove && (
-                // 用键盘按的时候，detail 是 0
-                <button type="button" title={moveTitle} aria-label={`${moveTitle}: ${text}`} onClick={(event) => onMove(event.detail === 0)} className={`${ROW_BUTTON} right-9.5`}>
-                    {shared ? <PersonIcon className="size-3.5" /> : <PeopleIcon className="size-3.5" />}
-                </button>
-            )}
+            {onMove && <MoveButton side={sideOf(item)} name={text} onMove={onMove} />}
             <button type="button" title="Delete memory" aria-label={`Delete memory: ${text}`} onClick={onDelete} className={`${ROW_BUTTON} right-2.5`}>
                 <TrashIcon className="size-3.5" />
             </button>
@@ -537,13 +505,5 @@ function ProblemText({ problem: { what, reason }, onReload }: { problem: Problem
                 </>
             )}
         </span>
-    )
-}
-
-function SmallButton({ ref, onClick, children }: { ref?: Ref<HTMLButtonElement>; onClick: () => void; children: string }) {
-    return (
-        <button ref={ref} type="button" onClick={onClick} className="shrink-0 rounded-md px-2 py-1 text-xs text-ink-2 hover:bg-hover">
-            {children}
-        </button>
     )
 }
