@@ -289,7 +289,8 @@ export function App() {
                     }}
                 />
             ) : asset === 'skills' && project ? (
-                <SkillsPage key={project.id} projectId={project.id} projectName={project.name} />
+                // 文件夹也算进 key：在这个页面上改了项目的文件夹，自带的 skill 也跟着变，要重新找
+                <SkillsPage key={[project.id, ...project.folders].join('\n')} projectId={project.id} projectName={project.name} />
             ) : session && project && bot ? (
                 <ChatView
                     key={session.id}
