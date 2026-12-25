@@ -14,7 +14,7 @@ export type ProjectNotes = {
 
 /**
  * 一个会话里的 agent 知道的是哪一份，null 是说不准。
- * saving 是它知道的 savingRules 是第几版，见 savingVersion，空字符串是没有告诉过它，或者它没有工具
+ * saving 是它知道的 savingRules 是第几版，见 savingVersion 和 MAYBE_SHARED，空字符串是没有告诉过它，或者它没有工具
  */
 export type KnownNotes = { memory: string | null; docs: string | null; skills: string | null; saving: string | null }
 
@@ -49,6 +49,8 @@ const SKILL_REMINDER =
 /** savingRules 是第几版。改了措辞就加一，以前的会话才会收到新的。共享的是另一套，要分得清：打开或者关掉共享以后，恢复的会话也要收到 */
 const savingVersion = (sharing: boolean): string => `1${sharing ? SHARED : ''}`
 const SHARED = ', shared'
+/** 说不准它知道哪一版，但是可能听过共享的那套。和 null 要分开：以后关掉了共享，要告诉它那些不算数了 */
+const MAYBE_SHARED = `unsure${SHARED}`
 
 /** 共享的项目里，新加的一条放在哪一边。说不准的放自己的：放错了只是队友看不到，用户能挪过去；反过来就进了代码仓库 */
 const PLACE_RULES = [
@@ -253,6 +255,8 @@ export class Briefing {
     private readonly sharing: boolean
     /** 这次启动时的 savingRules 是第几版，没有工具就是空的 */
     private readonly savingVersion: string
+    /** 它可能听过共享的那套规则 */
+    private readonly mayKnowSharing: boolean
 
     /**
      * @param atStart 这次启动 agent 时，写在启动说明里的，和传给 chatInstructions 的一样
@@ -266,6 +270,7 @@ export class Briefing {
         this.sharing = sharing
         this.savingVersion = canSave ? savingVersion(sharing) : ''
         known ??= { ...atStart, saving: this.savingVersion }
+        this.mayKnowSharing = sharing || (known.saving?.endsWith(SHARED) ?? false)
         this.saving = new Known(this.savingVersion, known.saving)
         this.memory = new Known(atStart.memory, known.memory)
         this.docs = new Known(atStart.docs, known.docs)
@@ -274,7 +279,7 @@ export class Briefing {
 
     /** agent 现在知道的。每次变了都要存下来，恢复会话时要用 */
     get current(): KnownNotes {
-        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current }
+        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current ?? (this.mayKnowSharing ? MAYBE_SHARED : null) }
     }
 
     /**
@@ -287,7 +292,7 @@ export class Briefing {
         const newMemory = memory !== undefined && this.memory.update(memory) ? memory : undefined
         const newDocs = docs !== undefined && this.docs.update(docs) ? docs : undefined
         const newSkills = skills !== undefined && this.skills.update(skills) ? skills : undefined
-        const savingBefore = this.saving.current
+        const savingBefore = this.current.saving
         const isNewToSaving = this.saving.update(this.savingVersion)
         const events: (MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent)[] = []
         if (newMemory !== undefined) events.push({ type: 'memory_updated' })
@@ -301,9 +306,10 @@ export class Briefing {
     /** 存东西的规则要告诉 agent 了，是怎么变的，见 updateNote。before 是它以前知道的那一版，null 是说不准 */
     private describeSaving(before: string | null): 'new' | 'shared' | 'unshared' | 'none' {
         if (!this.canSave) return 'none'
+        if (before === '') return 'new'
         const wasSharing = before?.endsWith(SHARED) ?? false
-        if (before === '' || wasSharing === this.sharing) return 'new'
-        return this.sharing ? 'shared' : 'unshared'
+        if (this.sharing) return wasSharing && before !== MAYBE_SHARED ? 'new' : 'shared'
+        return wasSharing ? 'unshared' : 'new'
     }
 
     /** agent 自己用工具改了记忆或者文档 */

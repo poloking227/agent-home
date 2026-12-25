@@ -398,6 +398,32 @@ test('a chat hears about the other rules when sharing was turned on or off befor
     for (const sharing of [true, false]) assert.equal(resume(sharing, sharing ? shared : unshared).update(notes({})), undefined)
 })
 
+test('a chat that may still remember the shared rules hears that they are gone', () => {
+    const resume = (sharing: boolean, saving: string | null): Briefing => new Briefing(FOLDER, notes({}), true, { memory: '', docs: '', skills: '', saving }, sharing)
+    /** 告诉它的那一轮中断了，说不准它听到没有，再恢复。返回存下来的 */
+    const interrupt = (briefing: Briefing): string | null => {
+        assert.ok(briefing.update(notes({})))
+        briefing.turnEnded('cancelled')
+        return JSON.parse(JSON.stringify(briefing.current)).saving
+    }
+    const opened = interrupt(resume(true, '1'))
+    // 又打开着：再说一遍现在共享
+    assert.match(resume(true, opened).update(notes({}))?.note ?? '', /\] The project memory is now shared with the team of the user\./)
+    // 又关掉了：以前的规则可能还记得，要说不算数了
+    const closed = resume(false, opened)
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        assert.match(closed.update(notes({}))?.note ?? '', /\] The project memory is no longer shared with the team of the user\. This replaces/)
+        // 第一次也中断了，同一个会话里再发一次，说的还是这些
+        closed.turnEnded(attempt === 1 ? 'error' : 'end_turn')
+    }
+    assert.equal(closed.update(notes({})), undefined)
+    assert.equal(closed.current.saving, '1')
+    // 从来没有共享过的，存的和以前一样，说的话也一样
+    const never = interrupt(resume(false, ''))
+    assert.equal(never, null)
+    assert.match(resume(false, never).update(notes({}))?.note ?? '', /\] You can now change the project memory and docs\. This replaces anything you were told earlier about not changing them\./)
+})
+
 test('a new chat says what it had to start without', () => {
     const all = { memory: '', 'shared memory': true, docs: '', skills: [] }
     assert.equal(describeMissing(all), undefined)
