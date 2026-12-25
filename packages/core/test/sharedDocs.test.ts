@@ -409,6 +409,24 @@ test('a doc deleted in the app that is still on another branch comes back with i
     assert.equal(await idOf(opened, TEAM_RULES), id)
 })
 
+test('a new doc with the title and the text of one deleted in the app is another doc', async (t) => {
+    const opened = await openSharedDocs(t)
+    const { store, projectId, app } = opened
+    done(await store.save(projectId, { ...TEAM_RULES, text: 'one' }))
+    const id = await idOf(opened, TEAM_RULES)
+    await store.delete(projectId, TEAM_RULES)
+    done(await store.save(projectId, { ...TEAM_RULES, text: 'one' }))
+    assert.deepEqual(await showHistory(opened, TEAM_RULES), ['1 user Rules: one'])
+    assert.notEqual(await idOf(opened, TEAM_RULES), id)
+    assert.deepEqual(await deleted(opened), ['team: Rules (deleted)'])
+
+    // bot 新建的也一样
+    await store.delete(projectId, TEAM_RULES)
+    assert.ok((await store.create(projectId, { title: 'Rules', text: 'one' }, BOT, { mainFolder: app, for: 'team' })).ok)
+    assert.deepEqual(await showHistory(opened, TEAM_RULES), ['1 bot Rules: one'])
+    assert.deepEqual(await deleted(opened), ['team: Rules (deleted)', 'team: Rules (deleted)'])
+})
+
 test('your own doc with the title and the text of a deleted one of the team has nothing to do with it', async (t) => {
     const opened = await openSharedDocs(t)
     const { store, projectId } = opened
@@ -867,6 +885,19 @@ function rightAfterReading(t: TestContext, name: 'readFile' | 'readdir', target:
     applyFsMocks(t)
 }
 
+/** 第一次换上 target 这个文件以后，马上做 act */
+function rightAfterReplacing(t: TestContext, target: string, act: () => Promise<void>): void {
+    const original = fs.rename
+    let isDone = false
+    t.mock.method(fs, 'rename', async (from: string, to: string) => {
+        await original(from, to)
+        if (to !== target || isDone) return
+        isDone = true
+        await act()
+    })
+    applyFsMocks(t)
+}
+
 test('what another program writes while a doc is moved is not lost', async (t) => {
     await t.test('into the doc itself', async (t) => {
         const opened = await openSharedDocs(t)
@@ -889,18 +920,21 @@ test('what another program writes while a doc is moved is not lost', async (t) =
         const opened = await openSharedDocs(t)
         const { store, projectId, folder, team } = opened
         done(await store.save(projectId, { ...RULES, text: 'one' }))
-        const original = fs.rename
-        let isDone = false
-        t.mock.method(fs, 'rename', async (from: string, to: string) => {
-            await original(from, to)
-            if (to !== path.join(team, 'Rules.md') || isDone) return
-            isDone = true
-            await writeFile(path.join(folder, 'Rules.md'), 'theirs')
-        })
-        applyFsMocks(t)
+        rightAfterReplacing(t, path.join(team, 'Rules.md'), () => writeFile(path.join(folder, 'Rules.md'), 'theirs'))
         done(await store.move(projectId, RULES))
         assert.deepEqual([await readDocs(folder), await readDocs(team)], [{}, { Rules: 'theirs' }])
         assert.deepEqual(await showHistory(opened, TEAM_RULES), ['2 outside Rules: theirs', '1 user Rules: one'])
+    })
+    await t.test('into the copy that was just written', async (t) => {
+        const opened = await openSharedDocs(t)
+        const { store, projectId, folder, team } = opened
+        done(await store.save(projectId, { ...RULES, text: 'one' }))
+        rightAfterReplacing(t, path.join(team, 'Rules.md'), () => writeFile(path.join(team, 'Rules.md'), 'theirs'))
+        // 那一份已经不是这一篇了，所以原来的不能删
+        assert.match(errorOf(await store.move(projectId, RULES)), /^Shared already has/)
+        assert.deepEqual([await readDocs(folder), await readDocs(team)], [{ Rules: 'one' }, { Rules: 'theirs' }])
+        assert.deepEqual(await showHistory(opened, RULES), ['1 user Rules: one'])
+        assert.deepEqual(await showHistory(opened, TEAM_RULES), ['1 outside Rules: theirs'])
     })
 })
 
@@ -974,6 +1008,27 @@ test('the agent gets one part for each place, with the folder, and nothing for a
     await share(opened, false)
     assert.deepEqual(await store.forAgent(projectId), { text: '- 2026-12-24 15:30:07.042 Rules.md', sharing: false })
     assert.deepEqual(await readDocs(path.join(app, '.agents', 'agent-home', 'docs')), { Checklist: 'Checklist' })
+})
+
+test('the docs and their folder are read together, even when the main folder is changed right then', async (t) => {
+    const { store, projects, projectId, team, root } = await openSharedDocs(t)
+    done(await store.save(projectId, { ...TEAM_RULES, text: 'one' }))
+    const other = path.join(root, 'other')
+    await mkdir(other)
+    const reading = store.forAgent(projectId)
+    // 紧跟在后面排队。再去问一次项目的话，问到的是换了以后的
+    const changing = projects.withProject(projectId, (_folder, project) => projects.keepSharing({ ...project, folders: [other] }))
+    const { get } = projects
+    t.mock.method(projects, 'get', async (id: string) => {
+        await changing
+        return get.call(projects, id)
+    })
+    const { text, teamFolder } = await reading
+    assert.equal(teamFolder, team)
+    assert.match(text, /^Shared with the team, in the folder [^\n]*:\n- [^\n]* Rules\.md$/)
+    assert.ok(text.includes(`in the folder ${team}:`))
+    await changing
+    assert.deepEqual(await store.forAgent(projectId), { text: '', sharing: true, teamFolder: path.join(other, '.agents', 'agent-home', 'docs') })
 })
 
 test('isDocRef and isDoc reject what the page should never send', () => {

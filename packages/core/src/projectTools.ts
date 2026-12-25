@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentTool } from './agentTools.ts'
 import type { Written } from './briefing.ts'
-import { formatDocs, type BotDocResult, type DocInfo } from './doc.ts'
+import type { BotDocResult, DocInfo } from './doc.ts'
 import type { BotPlace } from './docSides.ts'
 import type { DocStore } from './docStore.ts'
 import type { DocSavedEvent, MemorySavedEvent } from './event.ts'
@@ -125,7 +125,7 @@ export class ProjectTools {
                         note: 'One short sentence for the history that says what changed and why.',
                     },
                     CAUSE,
-                    { name: 'cause' },
+                    { name: 'cause', fallback: 'preference' },
                 ),
                 describe: ({ title = '' }) => `Edit project doc “${withoutExtension(title)}”`,
                 run: ({ title = '', old_text = '', new_text = '', note = '', cause }) => this.editDoc(title, old_text, new_text, note, placeOf(cause === 'project' ? 'team' : 'me')),
@@ -194,13 +194,15 @@ export class ProjectTools {
         })
     }
 
-    private docSaved({ doc, historyId, version, sharing }: Extract<BotDocResult, { ok: true }>, before: KnownDocs | undefined, created: boolean): ToolResult {
+    private docSaved({ doc, historyId, version, sharing, listed }: Extract<BotDocResult, { ok: true }>, before: KnownDocs | undefined, created: boolean): ToolResult {
         if (historyId !== undefined && version) this.changedDocs.set(historyId, { number: version.number, created })
         // 只换掉这一篇，不重新读：读到的可能还有别人刚改的，那些 agent 还不知道，不能当成它已经知道了。中间打开或者关掉了共享的话，说不准
         const written = before?.sharing === sharing ? ({ what: 'docs', before: before.format(before.items), after: before.format([...before.items.filter((other) => !isSameDoc(other, doc)), doc]) } as const) : undefined
         const event: DocSavedEvent = { type: 'doc_saved', title: doc.title, created, note: version?.note, lines: version?.lines, historyId, version: version?.number }
         this.saved({ ...event, ...(sharing && { sharing }), ...(doc.shared && { shared: true }) }, written)
-        return { ok: true, text: `Saved${this.describePlace(doc)}. In the list of project docs it is now:\n${formatDocs([doc])}` }
+        // 没说前面的是时间的话，gpt-5.6-luna（low）会连它一起当成文件名。没有共享的项目，发给 agent 的一个字都不变，所以不加
+        const explained = sharing ? ', after the time it was last changed' : ''
+        return { ok: true, text: `Saved${this.describePlace(doc)}. In the list of project docs it is now${explained}:\n${listed}` }
     }
 
     /** 告诉 agent 实际放在了哪一边，它会转告用户：不一定是照它写的 place 来的。没有问过它的会话不提 */
@@ -212,9 +214,8 @@ export class ProjectTools {
     private async listDocs(): Promise<KnownDocs | undefined> {
         const { docs, projectId } = this.options
         try {
-            const listed = await docs.list(projectId)
-            const folders = await docs.foldersForAgent(projectId, listed)
-            return { ...listed, format: (items) => formatDocsForAgent(items, folders) }
+            const { docs: { items, sharing }, folders } = await docs.listWithFolders(projectId)
+            return { items, sharing, format: (changed) => formatDocsForAgent(changed, folders) }
         } catch (error) {
             console.warn('[project-tools] could not list the docs:', error)
             return undefined

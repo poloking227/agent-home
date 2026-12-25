@@ -165,14 +165,26 @@ async function docsOf({ store, projectId }: Opened): Promise<Record<string, stri
 
 const FOR_TEAM = 'failed: This doc is for the whole team, so it was left as it is. If what you want to save is only about the user, add a line for them with add_memory and the place "me" instead.'
 
+test('what counts when the agent does not answer is one of the words it can choose from', async (t) => {
+    const { tools } = await openTools(t, 'Frontend', true)
+    const questions = tools.tools.flatMap(({ name, parameters, fallbacks = {} }) => Object.entries(fallbacks).map(([question, word]) => [name, word, parameters[question] ?? ''] as const))
+    assert.deepEqual(questions.map(([name]) => name), ['add_memory', 'edit_memory', 'delete_memory', 'create_doc', 'edit_doc'])
+    for (const [name, word, question] of questions) assert.ok(question.includes(`"${word}"`), `${name}: ${word}`)
+})
+
 test('in a shared project a new doc is for the team, unless the agent says it is only for the user', async (t) => {
     const opened = await openTools(t, 'Frontend', true)
-    const { call, ask, store, projectId, events, written } = opened
+    const { call, ask, store, projectId, events, written, folder, app } = opened
     const { result } = (await ask('tools/list')) as { result: { tools: { name: string; description: string }[] } }
     assert.match(result.tools.find(({ name }) => name === 'create_doc')?.description ?? '', /A doc for the team is kept in the code repository/)
     const create = (title: string, place: unknown): Promise<string> => call('create_doc', { title, text: 'one', note: 'New', place })
-    assert.match(await create('Mine', 'me'), /^Saved for this user only\. In the list of project docs it is now:\n- [^\n]* Mine\.md$/)
-    for (const [index, place] of ['team', undefined, 'Me', 'everyone', '', 5].entries()) assert.match(await create(`Ours ${index}`, place), /^Saved for the team\. In the list of project docs it is now:/)
+    // 写明在哪个文件夹：这一边原来一篇也没有的话，它还没有听说过
+    const saved = async (title: string, place: unknown): Promise<string[]> => (await create(title, place)).split('\n')
+    const [mine, ours] = [await saved('Mine', 'me'), await saved('Ours 0', 'team')]
+    assert.deepEqual(mine.slice(0, 2), ['Saved for this user only. In the list of project docs it is now, after the time it was last changed:', `Only for this user, in the folder ${folder}:`])
+    assert.deepEqual(ours.slice(0, 2), ['Saved for the team. In the list of project docs it is now, after the time it was last changed:', `Shared with the team, in the folder ${path.join(app, '.agents', 'agent-home', 'docs')}:`])
+    assert.match([mine[2], ours[2], mine.length, ours.length].join(), /^- [^,]* Mine\.md,- [^,]* Ours 0\.md,3,3$/)
+    for (const [index, place] of [undefined, 'Me', 'everyone', '', 5].entries()) assert.match(await create(`Ours ${index + 1}`, place), /^Saved for the team\. In the list of project docs it is now, after the time it was last changed:/)
     const { items } = await store.list(projectId)
     assert.deepEqual(items.filter(({ shared }) => !shared).map(({ title }) => title), ['Mine'])
     assert.equal(items.length, 7)
@@ -225,7 +237,7 @@ test('a chat from before the project was shared keeps its docs for the user, and
     const opened = await openTools(t, 'Frontend', false, true)
     const { call, ask, store, projectId, events, written } = opened
     assert.doesNotMatch(JSON.stringify(await ask('tools/list')), /"place"|"cause"|code repository/)
-    assert.match(await call('create_doc', { title: 'Mine', text: 'one', note: 'New', place: 'team' }), /^Saved\. In the list of project docs it is now:/)
+    assert.match(await call('create_doc', { title: 'Mine', text: 'one', note: 'New', place: 'team' }), /^Saved\. In the list of project docs it is now, after the time it was last changed:\nOnly for this user, in the folder [^\n]*:\n- [^\n]* Mine\.md$/)
     assert.deepEqual(await docsOf(opened), { 'me: Mine': 'one' })
     assert.ok(events[0]?.type === 'doc_saved' && events[0].sharing && !('shared' in events[0]))
     assert.equal(written.at(-1)?.after, (await store.forAgent(projectId)).text)
@@ -280,9 +292,9 @@ test('the agent is not told again about its own change to a doc of the team, unl
     assert.equal(written.at(-1)?.before, written[0]?.after)
 
     // 列出来以后、改之前，刚好拉下来了别人改的
-    const { list } = store
-    t.mock.method(store, 'list', async (id: string) => {
-        const docs = await list.call(store, id)
+    const { listWithFolders } = store
+    t.mock.method(store, 'listWithFolders', async (id: string) => {
+        const docs = await listWithFolders.call(store, id)
         t.mock.restoreAll()
         await writeFile(file, 'two, by Ann')
         return docs
@@ -294,9 +306,9 @@ test('the agent is not told again about its own change to a doc of the team, unl
 
 test('when sharing changes right before a doc is saved, what the agent knows is not certain', async (t) => {
     const { call, store, projects, projectId, app, written } = await openTools(t, 'Frontend', true)
-    const { list } = store
-    t.mock.method(store, 'list', async (id: string) => {
-        const docs = await list.call(store, id)
+    const { listWithFolders } = store
+    t.mock.method(store, 'listWithFolders', async (id: string) => {
+        const docs = await listWithFolders.call(store, id)
         t.mock.restoreAll()
         assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [app], shared: false })).ok)
         return docs
@@ -334,7 +346,8 @@ test('a doc the agent writes is saved, shown and known to it', async (t) => {
     const { call, store, projectId, events, written } = opened
     await save(opened, 'Rules', '$10 or more')
     const before = formatDocs((await store.list(projectId)).items)
-    assert.match(await call('create_doc', { title: 'Gift cards.md', text: 'one', note: ' How they\nwork ' }), /^Saved\.[^]*Gift cards\.md$/)
+    // 没有共享的，一个字都不能变
+    assert.match(await call('create_doc', { title: 'Gift cards.md', text: 'one', note: ' How they\nwork ' }), /^Saved\. In the list of project docs it is now:\n- [^\n]* Gift cards\.md$/)
     const { id: historyId } = await store.readHistory(projectId, { title: 'Gift cards' })
     assert.deepEqual(events, [{ type: 'doc_saved', title: 'Gift cards', created: true, note: 'How they work', lines: { added: 1, removed: 0 }, historyId, version: 1 }])
     assert.deepEqual(written, [{ what: 'docs', before, after: formatDocs((await store.list(projectId)).items) }])
@@ -372,9 +385,9 @@ test('a change someone else made to another doc is not counted as known', async 
     const { call, store, projectId, written } = opened
     await save(opened, 'Rules', 'a')
     // 列出文档以后、写之前，用户存了另一篇
-    const { list } = store
-    t.mock.method(store, 'list', async (id: string) => {
-        const docs = await list.call(store, id)
+    const { listWithFolders } = store
+    t.mock.method(store, 'listWithFolders', async (id: string) => {
+        const docs = await listWithFolders.call(store, id)
         t.mock.restoreAll()
         await save(opened, 'Theirs', 'x')
         return docs
@@ -388,9 +401,9 @@ test('the agent is told again when the user saved the same doc right before its 
     const opened = await openTools(t)
     const { call, store, projectId, written } = opened
     await save(opened, 'Rules', 'one two')
-    const { list } = store
-    t.mock.method(store, 'list', async (id: string) => {
-        const docs = await list.call(store, id)
+    const { listWithFolders } = store
+    t.mock.method(store, 'listWithFolders', async (id: string) => {
+        const docs = await listWithFolders.call(store, id)
         t.mock.restoreAll()
         // 保存得太快的话，修改时间可能还在同一毫秒里
         await new Promise((resolve) => setTimeout(resolve, 5))

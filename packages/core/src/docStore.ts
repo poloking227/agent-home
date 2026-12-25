@@ -23,12 +23,15 @@ export type BotAuthor = {
 /** 发给 agent 用的。text 见 formatDocsForAgent；sharedFailed 是团队的读不出来，text 里只有自己的；teamFolder 是团队的在哪个文件夹 */
 export type AgentDocs = { text: string; sharing: boolean; sharedFailed?: true; teamFolder?: string }
 
+/** 有哪些文档，和发给 agent 时要写明的文件夹，见 formatDocsForAgent。没有共享的不用写，没有 folders */
+export type DocsWithFolders = { docs: ProjectDocs; folders?: DocFolders }
+
 /** 谁在写，记进历史里 */
 type Author = Pick<NewVersion, 'by' | 'bot' | 'note'> & Pick<BotAuthor, 'merge'>
 
 type Failure = Exclude<SaveDocResult, { ok: true }>
-/** 写好了的话，history 是记好以后的历史，没记进去时没有；replacedAt 见 BotDocResult */
-type WriteResult = Failure | { ok: true; doc: DocInfo; history?: StoredHistory; replacedAt?: number }
+/** 写好了的话，folder 是写在了哪个文件夹；history 是记好以后的历史，没记进去时没有；replacedAt 见 BotDocResult */
+type WriteResult = Failure | { ok: true; doc: DocInfo; folder: string; history?: StoredHistory; replacedAt?: number }
 
 /** 一篇现在的样子，还没有记进历史。savedAt 是文件的修改时间，updatedAt 是列表里的，团队的两个可能不一样，见 DocInfo.updatedAt */
 type Current = NewVersion & { file: string; updatedAt: number }
@@ -52,37 +55,35 @@ export class DocStore {
 
     /** 项目的全部文档，最近改过的在前，时间相同的按标题排。自己的读不出来时抛出错误，不能当成没有 */
     async list(projectId: string): Promise<ProjectDocs> {
+        return (await this.listWithFolders(projectId)).docs
+    }
+
+    /** 和 list 一样，另外带着文件夹。要一次读出来：分两次的话，中间正好换了主文件夹，写的就是另一个仓库的 */
+    async listWithFolders(projectId: string): Promise<DocsWithFolders> {
         // 和保存一起排队：刚保存完就开始新会话的话，读到的一定是新的
-        const docs = await this.open(projectId, async (opened): Promise<ProjectDocs> => {
+        const listed = await this.open(projectId, async (opened): Promise<DocsWithFolders> => {
             const { folder } = opened.own
             const own = (await Promise.all((await readTitles(folder)).map((title) => readInfo(folder, title)))).filter((doc) => doc !== undefined)
-            if (!opened.sharing) return { items: own, sharing: false }
+            if (!opened.sharing) return { docs: { items: own, sharing: false } }
             try {
                 const team = await locateTeam(opened.project.folders)
-                return { items: [...own, ...(await this.team.list(team.folder))], sharing: true }
+                const items = [...own, ...(await this.team.list(team.folder))]
+                return { docs: { items, sharing: true }, folders: await foldersOf(opened, team.folder) }
             } catch (error) {
                 console.warn('[doc-store] the shared docs could not be read:', error)
-                return { items: own, sharing: true, sharedFailed: true }
+                return { docs: { items: own, sharing: true, sharedFailed: true }, folders: await foldersOf(opened) }
             }
         })
-        if (!docs) throw new Error(NO_PROJECT)
-        return { ...docs, items: docs.items.sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title)) }
+        if (!listed) throw new Error(NO_PROJECT)
+        listed.docs.items.sort((a, b) => b.updatedAt - a.updatedAt || a.title.localeCompare(b.title))
+        return listed
     }
 
     /** 发给 agent 用的列表。自己的读不出来时抛出错误，和 list 一样 */
     async forAgent(projectId: string): Promise<AgentDocs> {
-        const { items, ...rest } = await this.list(projectId)
-        const folders = await this.foldersForAgent(projectId, { items, ...rest })
+        const { docs, folders } = await this.listWithFolders(projectId)
+        const { items, ...rest } = docs
         return { text: formatDocsForAgent(items, folders), ...rest, ...(folders?.team !== undefined && { teamFolder: folders.team }) }
-    }
-
-    /** 列表里要写明的文件夹，见 formatDocsForAgent。没有共享的不用写，是 undefined。docs 是 list 的结果 */
-    async foldersForAgent(projectId: string, { sharing, sharedFailed }: ProjectDocs): Promise<DocFolders | undefined> {
-        if (!sharing) return undefined
-        const own = await this.folderForAgent(projectId)
-        if (sharedFailed) return { own }
-        const project = await this.projects.get(projectId)
-        return { own, team: (await locateTeam(project?.folders ?? [])).folder }
     }
 
     /** 一篇文档的正文。不存在、不是 UTF-8 的文字，或者有合并冲突时抛出错误 */
@@ -207,7 +208,7 @@ export class DocStore {
         const isReady = async (): Promise<boolean> => !(current && (await isChangedSince(source, current))) && !(await isTitleTaken())
         const written = await this.replace(opened, side, source, title, data, isReady)
         const recorded = await record(projectFolder, side, history, { title, data, savedAt: written.updatedAt, ...author }, merge)
-        return { ok: true, doc: written, history: recorded, replacedAt: current?.updatedAt }
+        return { ok: true, doc: written, folder, history: recorded, replacedAt: current?.updatedAt }
     }
 
     /** 删除一篇，以后可以找回。要先存进历史，存不进去时抛出错误，不删。有合并冲突时也是。不存在时忽略 */
@@ -287,7 +288,8 @@ export class DocStore {
                 return notKept(error)
             }
             try {
-                if (await isChangedSince(source, current)) throw new FileChangedError()
+                // 挪过去的那份也要还是这一篇，才能删原来的
+                if ((await isChangedSince(source, current)) || (await isChangedSince(target, current))) throw new FileChangedError()
                 await rm(source)
             } catch (error) {
                 await takeBack(async () => {
@@ -467,14 +469,11 @@ export class DocStore {
         })
     }
 
-    /**
-     * 自己的文档在哪个文件夹，告诉 agent 用的，可能还没有建。
-     * 是完整的真实路径：agent 报告的都是真实路径，不统一的话，步骤里的路径缩短不了。换不成时用原来的，不能因此就不让聊天
-     */
+    /** 自己的文档在哪个文件夹，见 folderToTell */
     async folderForAgent(projectId: string): Promise<string> {
         const projectFolder = this.projects.folderOf(projectId)
         if (!projectFolder) throw new Error(NO_PROJECT)
-        return path.join(await realpath(projectFolder).catch(() => projectFolder), FOLDER)
+        return folderToTell(projectFolder)
     }
 
     /** 看清项目现在的样子，再做一次读写，和这个项目的其他读写一起排队。项目不存在时返回 undefined。文件正好在变时从头再来，见 retryIfChanged */
@@ -571,11 +570,23 @@ function replaceOnce(text: string, oldText: string, newText: string): { ok: true
     return { ok: true, text: text.slice(0, at) + newText + text.slice(at + oldText.length) }
 }
 
-function toBotResult(result: WriteResult, { sharing }: Opened): BotDocResult {
+async function toBotResult(result: WriteResult, opened: Opened): Promise<BotDocResult> {
     // changed 的说明是写给用户看的。刚读完就变了，再读一次就好
     if (!result.ok) return { ok: false, error: result.changed ? 'This doc is being changed right now. Read the file again, then try again.' : result.error }
-    return { ok: true, doc: result.doc, historyId: result.history?.id, version: result.history?.versions.at(-1), replacedAt: result.replacedAt, sharing }
+    const { doc, folder, history, replacedAt } = result
+    const listed = formatDocsForAgent([doc], await foldersOf(opened, doc.shared && folder))
+    return { ok: true, doc, historyId: history?.id, version: history?.versions.at(-1), replacedAt, sharing: opened.sharing, listed }
 }
+
+/** 列表里要写明的文件夹，没有共享的不用写。team 是团队的那边在哪里，读不出来时没有 */
+const foldersOf = async ({ projectFolder, sharing }: Opened, team?: string): Promise<DocFolders | undefined> =>
+    sharing ? { own: await folderToTell(projectFolder), ...(team !== undefined && { team }) } : undefined
+
+/**
+ * 自己的文档在哪个文件夹，告诉 agent 用的，可能还没有建。
+ * 是完整的真实路径：agent 报告的都是真实路径，不统一的话，步骤里的路径缩短不了。换不成时用原来的，不能因此就不让聊天
+ */
+const folderToTell = async (projectFolder: string): Promise<string> => path.join(await realpath(projectFolder).catch(() => projectFolder), FOLDER)
 
 /** 删掉刚挪过去的那一份。原来的还在，而且没有人动过这一份，才能删 */
 async function removeCopy(target: string, source: string, current: Current): Promise<void> {

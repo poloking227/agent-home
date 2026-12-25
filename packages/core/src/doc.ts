@@ -52,9 +52,10 @@ export type BotDocResult =
     /**
      * version 是它在历史里的那一版。已经写好了，但是没记进历史时没有，下次读到时才补记。
      * replacedAt 是被换掉的那份的修改时间，和列表里的 DocInfo.updatedAt 是同一种，新建的没有。和 bot 以为的不一样，就是别人刚改过。
-     * sharing 是那时项目有没有和团队共享，放在了哪一边看 doc.shared
+     * sharing 是那时项目有没有和团队共享，放在了哪一边看 doc.shared。
+     * listed 是发给 agent 的列表里这一篇的写法，共享的写明了在哪个文件夹，见 formatDocsForAgent
      */
-    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion; replacedAt?: number; sharing: boolean }
+    | { ok: true; doc: DocInfo; historyId?: string; version?: DocVersion; replacedAt?: number; sharing: boolean; listed: string }
     /** error 是告诉 agent 的话 */
     | { ok: false; error: string }
 
