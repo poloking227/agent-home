@@ -5,12 +5,14 @@ import { Briefing, chatInstructions, type KnownNotes, type ProjectNotes } from '
 const FOLDER = '/data/docs'
 const COUPON = '- 2026-12-24 15:30:07 Coupon rules.md'
 const RELEASE = '- 2026-12-20 09:12:00 Release checklist.md'
+const POLISH = '- ui-polish: Clean up a page. (file: /home/.agents/skills/ui-polish/SKILL.md)'
+const NOTES = '- release-notes: Write release notes. (file: /home/.agents/skills/release-notes/SKILL.md)'
 
 /** 没写的就是空的 */
-const notes = ({ memory = '', docs = '' }: Partial<ProjectNotes>): ProjectNotes => ({ memory, docs })
+const notes = ({ memory = '', docs = '', skills = '' }: Partial<ProjectNotes>): ProjectNotes => ({ memory, docs, skills })
 /** canSave 是 false 的是没有工具的，比如 Codex 太旧 */
 const brief = (atStart: Partial<ProjectNotes>, known?: Partial<KnownNotes>, canSave = false): Briefing =>
-    new Briefing(FOLDER, notes(atStart), canSave, known && { memory: '', docs: '', saving: canSave ? '1' : '', ...known })
+    new Briefing(FOLDER, notes(atStart), canSave, known && { memory: '', docs: '', skills: '', saving: canSave ? '1' : '', ...known })
 const note = (briefing: Briefing, latest: Partial<ProjectNotes>): string => briefing.update(latest)?.note ?? ''
 
 test('a chat starts with the memory, the role and which of them wins', () => {
@@ -19,7 +21,7 @@ test('a chat starts with the memory, the role and which of them wins', () => {
 })
 
 test('the docs come first, because an agent tends to follow what comes last', () => {
-    const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: `${COUPON}\n${RELEASE}` }, FOLDER, false) ?? ''
+    const text = chatInstructions('Review code.', notes({ memory: '- Use pnpm.', docs: `${COUPON}\n${RELEASE}` }), FOLDER, false) ?? ''
     assert.match(text, /^Project docs\.[^]*in the folder \/data\/docs\.[^]*<project_docs>\n- [^\n]*Coupon rules\.md\n- [^\n]*Release checklist\.md\n<\/project_docs>[^]*\n\nProject memory\.[^]*\n\nReview code\.\n\n[^]*use this order/)
     assert.match(text, /2\. the project memory, 3\. the project docs, 4\. AGENTS\.md files/)
     // 只有文档也要说
@@ -117,7 +119,7 @@ test('what could not be read is left as the agent knows it', () => {
     const briefing = brief({ memory: '- Old.', docs: COUPON })
     assert.equal(briefing.update({}), undefined)
     assert.deepEqual(briefing.update({ docs: RELEASE })?.events, [{ type: 'docs_updated' }])
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, skills: '', saving: '' })
 })
 
 test('a change is sent again when it may not have arrived', () => {
@@ -125,12 +127,12 @@ test('a change is sent again when it may not have arrived', () => {
     for (const reason of ['error', 'cancelled'] as const) {
         assert.equal(briefing.update({ memory: '- New.', docs: COUPON })?.events.length, 2)
         briefing.turnEnded(reason)
-        assert.deepEqual(briefing.current, { memory: null, docs: null, saving: '' })
+        assert.deepEqual(briefing.current, { memory: null, docs: null, skills: '', saving: '' })
     }
     // 回复被截断，消息本身是收到了的
     assert.ok(briefing.update({ memory: '- New.', docs: COUPON }))
     briefing.turnEnded('max_tokens')
-    assert.deepEqual(briefing.current, { memory: '- New.', docs: COUPON, saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- New.', docs: COUPON, skills: '', saving: '' })
 })
 
 test('a change that may have arrived is taken back when the memory is changed back', () => {
@@ -158,7 +160,7 @@ test('removing every memory or every doc is a change too', () => {
 
 test('a resumed chat compares with what it knew, not with what it is started with now', () => {
     const briefing = brief({ memory: '- New.', docs: COUPON }, { memory: '- Old.', docs: COUPON })
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: COUPON, saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: COUPON, skills: '', saving: '' })
     assert.deepEqual(briefing.update({ memory: '- New.', docs: COUPON })?.events, [{ type: 'memory_updated' }])
 })
 
@@ -171,7 +173,7 @@ test('compaction may lose a change or keep it, so the chat is told again', () =>
     briefing.turnEnded('end_turn')
     briefing.compacted()
     // 文档的列表还是启动时的那份，丢不了
-    assert.deepEqual(briefing.current, { memory: null, docs: RELEASE, saving: '' })
+    assert.deepEqual(briefing.current, { memory: null, docs: RELEASE, skills: '', saving: '' })
     // 改回原来的也要说：刚才那次更新可能还在，写着取代启动时的那份
     assert.ok(briefing.update({ memory: '- Old.', docs: RELEASE }))
 
@@ -186,7 +188,7 @@ test('a list of docs sent on the way may be lost in a compaction, too', () => {
     briefing.update({ memory: '- Old.', docs: COUPON })
     briefing.turnEnded('end_turn')
     briefing.compacted()
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, skills: '', saving: '' })
     assert.deepEqual(briefing.update({ memory: '- Old.', docs: COUPON })?.events, [{ type: 'docs_updated' }])
 })
 
@@ -205,7 +207,7 @@ test('an agent with the tools is told when to save, even in an empty project', (
     // 没有东西会冲突，不用说听谁的
     assert.doesNotMatch(empty, /use this order/)
 
-    const full = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON }, FOLDER, true) ?? ''
+    const full = chatInstructions('Review code.', notes({ memory: '- Use pnpm.', docs: COUPON }), FOLDER, true) ?? ''
     // 怎么存要在最前面，不能夹在记忆和听谁的之间，原因见 chatInstructions
     assert.match(full, /^Keeping the project memory[^]*\n\nProject docs\.[^]*\n\nProject memory\.[^]*<\/project_memory>\n\nReview code\.\n\n[^]*use this order/)
     assert.match(full, /change them only with the edit_doc tool/)
@@ -213,7 +215,7 @@ test('an agent with the tools is told when to save, even in an empty project', (
 })
 
 test('an agent without the tools hears nothing about them', () => {
-    const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON }, FOLDER, false) ?? ''
+    const text = chatInstructions('Review code.', notes({ memory: '- Use pnpm.', docs: COUPON }), FOLDER, false) ?? ''
     assert.doesNotMatch(text, /add_memory|edit_doc|agent_home/)
 })
 
@@ -248,7 +250,7 @@ test('an agent is not told about its own change', () => {
     briefing.wrote({ what: 'memory', before: '- Old.\n- New.', after: '- New.' })
     briefing.wrote({ what: 'docs', before: RELEASE, after: `${COUPON}\n${RELEASE}` })
     // 这一轮还没结束，App 要是这时被强制退出，就说不准它记不记得
-    assert.deepEqual(briefing.current, { memory: null, docs: null, saving: '1' })
+    assert.deepEqual(briefing.current, { memory: null, docs: null, skills: '', saving: '1' })
     briefing.turnEnded('end_turn')
     assert.equal(briefing.update({ memory: '- New.', docs: `${COUPON}\n${RELEASE}` }), undefined)
 })
@@ -282,4 +284,64 @@ test('its own change may be lost in a compaction, too', () => {
     briefing.compacted()
     briefing.turnEnded('end_turn')
     assert.ok(briefing.update(notes({ memory: '- New.' })))
+})
+
+test('the skills come before everything an agent should rather follow, and say where they are', () => {
+    const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON, skills: `${NOTES}\n${POLISH}` }, FOLDER, true) ?? ''
+    assert.match(text, /^Keeping the project memory[^]*\n\nProject skills\.[^]*<project_skills>\n- release-notes: [^\n]*\n- ui-polish: [^\n]*\n<\/project_skills>[^]*\n\nProject docs\.[^]*\n\nProject memory\.[^]*\n\nReview code\.\n\n[^]*use this order/)
+    assert.match(text, /3\. the project docs, 4\. AGENTS\.md files, 5\. the project skills, 6\. anything/)
+    assert.match(text, /Drop a step in a skill that conflicts with your role, the project memory, the project docs or an AGENTS\.md file, even if you read it later/)
+    assert.match(text, /The user set the role, the memory and the docs for this app on purpose, so they override it/)
+    // 脚本在哪要说两遍，第二遍在最后，否则它会去项目的文件夹里找
+    assert.match(text, /scripts\/run\.sh in \/a\/b\/SKILL\.md means \/a\/b\/scripts\/run\.sh\. Always write the full path/)
+    assert.match(text, /Run them by their full path, like sh \/a\/b\/scripts\/run\.sh, even where a skill writes sh scripts\/run\.sh\.$/)
+})
+
+test('a project with skills but without docs does not mention docs', () => {
+    const text = chatInstructions(undefined, notes({ skills: POLISH }), FOLDER, false) ?? ''
+    assert.match(text, /^Project skills\.[^]*2\. the project memory, 3\. AGENTS\.md files, 4\. the project skills/)
+    assert.match(text, /conflicts with your role, the project memory or an AGENTS\.md file, even if you read it later/)
+    assert.match(text, /The user set the role and the memory for this app on purpose[^]*conflicts with either of them/)
+    assert.doesNotMatch(text, /docs/)
+})
+
+test('a project without skills is told nothing about them', () => {
+    assert.doesNotMatch(chatInstructions('Review code.', notes({ memory: '- Use pnpm.', docs: COUPON }), FOLDER, true) ?? '', /skill/i)
+    assert.doesNotMatch(note(brief({ memory: '- Old.' }), notes({ memory: '- New.' })), /skill/i)
+})
+
+test('a changed list of skills replaces the ones from before, including the one of the agent itself', () => {
+    const briefing = brief({ memory: '- Use pnpm.', skills: POLISH })
+    const latest = notes({ memory: '- Use pnpm.', skills: `${NOTES}\n${POLISH}` })
+    const update = briefing.update(latest)
+    assert.match(update?.note ?? '', /project skills have changed\.[^]*release-notes[^]*replaces every earlier list of skills[^]*not listed any more, do not use it[^]*Always write the full path[^]*4\. the project skills[^]*Run them by their full path[^]*Do not reply to this note\./)
+    assert.doesNotMatch(update?.note ?? '', /<project_memory>|<project_docs>/)
+    assert.deepEqual(update?.events, [{ type: 'skills_updated' }])
+    assert.equal(briefing.current.skills, null)
+    briefing.turnEnded('end_turn')
+    assert.equal(briefing.update(latest), undefined)
+    // 压缩以后可能丢了，要再说一次；启动时的那份丢不了
+    briefing.compacted()
+    assert.deepEqual(briefing.current, { memory: '- Use pnpm.', docs: '', skills: null, saving: '' })
+})
+
+test('a chat from before the skills gets the list with the next message', () => {
+    assert.deepEqual(brief({ skills: POLISH }, {}).update(notes({ skills: POLISH }))?.events, [{ type: 'skills_updated' }])
+    // 没有选的话什么也不说，Codex 自己会说明它的那份不再列了
+    assert.equal(brief({}, {}).update(notes({})), undefined)
+})
+
+test('removing the last skill is a change, one that could not be read is not', () => {
+    const briefing = brief({ skills: POLISH })
+    assert.equal(briefing.update({ memory: '', docs: '' }), undefined)
+    const update = briefing.update(notes({}))
+    assert.match(update?.note ?? '', /There are none now\. Do not use the ones you were told about before, unless the user names one\./)
+    assert.doesNotMatch(update?.note ?? '', /<project_skills>|use this order/)
+})
+
+test('memory, docs and skills that changed together go in one note', () => {
+    const update = brief({}).update({ memory: '- New.', docs: COUPON, skills: POLISH })
+    assert.match(update?.note ?? '', /<project_skills>[^]*<project_docs>[^]*<project_memory>[^]*use this order/)
+    assert.equal(update?.note.match(/use this order/g)?.length, 1)
+    assert.deepEqual(update?.events, [{ type: 'memory_updated' }, { type: 'docs_updated' }, { type: 'skills_updated' }])
 })

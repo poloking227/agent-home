@@ -97,6 +97,9 @@ export type MemoryUpdatedEvent = { type: 'memory_updated' }
 /** 刚发出的那条消息带上了新的文档列表，界面在它下面显示一行 Docs updated。和上面一样由主进程发出 */
 export type DocsUpdatedEvent = { type: 'docs_updated' }
 
+/** 刚发出的那条消息带上了新的 skill 列表，界面在它下面显示一行 Skills updated。和上面一样由主进程发出 */
+export type SkillsUpdatedEvent = { type: 'skills_updated' }
+
 /** bot 改了项目的记忆，界面单独显示一行，可以撤销。由 projectTools.ts 产生。changeId 用来认出是哪一次 */
 export type MemorySavedEvent = { type: 'memory_saved'; changeId: string; change: MemoryChange }
 
@@ -126,5 +129,5 @@ export type DocSavedEvent = {
  */
 export type SessionEvent = {
     sessionId: string
-    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | MemorySavedEvent | DocSavedEvent
+    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent | MemorySavedEvent | DocSavedEvent
 }

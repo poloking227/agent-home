@@ -19,11 +19,11 @@ import {
     type SystemPrompt,
 } from '@agentclientprotocol/sdk/unstable'
 import { readArguments, serveTools, TOOL_SERVER_NAME, type AgentTool } from './agentTools.ts'
-import { CODEX_MODE_IDS, codexAcpEntry, findCodex, globalAgentsMdNote, matchesCommand, toOwnToolCall } from './codex.ts'
+import { CODEX_MODE_IDS, codexAcpEntry, codexConfig, findCodex, globalAgentsMdNote, matchesCommand, toOwnToolCall } from './codex.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
-import { toAgentEvent, toModelSettings, toPermissionTitle, toTurnEnd } from './translate.ts'
+import { toAgentEvent, toModelSettings, toPermissionTitle, toTurnEnd, type NamedFolder } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
 export type AgentEventListener = (event: AgentEvent) => void
@@ -37,8 +37,8 @@ export type SessionOptions = {
     instructions?: (hasTools: boolean) => string | undefined
     /** App 给 agent 的工具。agent 不支持的话照样启动，只是没有这些工具，见 AgentSession.hasTools */
     tools?: AgentTool[]
-    /** 项目的文档所在的文件夹，要是真实路径。只用来缩短步骤里的路径，agent 要靠 instructions 才知道有哪些文档 */
-    docsFolder?: string
+    /** 项目的文档、选用的 skill 所在的文件夹。只用来缩短步骤里的路径，agent 要靠 instructions 才知道有哪些 */
+    namedFolders?: NamedFolder[]
     /** 没有就用 agent 自己的默认模型 */
     modelId?: string
     effortId?: string
@@ -128,8 +128,8 @@ export class AgentSession {
     readonly id: string
     /** agent 实际使用的文件夹，都是真实路径，第一个是主文件夹。保存会话时要存它：用户选的可能是符号链接，以后会指向别处 */
     readonly folders: string[]
-    /** 见 SessionOptions.docsFolder */
-    private readonly docsFolder: string | undefined
+    /** 见 SessionOptions.namedFolders。选用的 skill 中途会变，由使用会话的一方换成新的 */
+    namedFolders: NamedFolder[]
     /** agent 能用的 App 的工具，不支持时是空的 */
     private readonly tools: AgentTool[]
     /** agent 正在调用的 App 的工具，键是 toolCallId，值是没做成时显示的话 */
@@ -171,7 +171,7 @@ export class AgentSession {
         id: string,
         configOptions: SessionConfigOption[],
         folders: string[],
-        docsFolder: string | undefined,
+        namedFolders: NamedFolder[],
         tools: AgentTool[],
         onEvent: AgentEventListener,
         stderr: () => string,
@@ -180,7 +180,7 @@ export class AgentSession {
         this.connection = connection
         this.id = id
         this.folders = folders
-        this.docsFolder = docsFolder
+        this.namedFolders = namedFolders
         this.tools = tools
         this.onEvent = onEvent
         this.stderr = stderr
@@ -194,7 +194,7 @@ export class AgentSession {
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
      */
-    static async start({ folders, permissionMode, instructions, tools = [], docsFolder, modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+    static async start({ folders, permissionMode, instructions, tools = [], namedFolders = [], modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
         // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
         // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
         const realFolders = await Promise.all(
@@ -221,7 +221,7 @@ export class AgentSession {
         const child = spawn(process.execPath, [codexAcpEntry()], {
             cwd,
             stdio: ['pipe', 'pipe', 'pipe'],
-            env: { ...process.env, PATH: searchPath, CODEX_PATH: command, ELECTRON_RUN_AS_NODE: '1' },
+            env: { ...process.env, PATH: searchPath, CODEX_PATH: command, CODEX_CONFIG: codexConfig(), ELECTRON_RUN_AS_NODE: '1' },
         })
         // 进程启动失败时会触发 error 事件。没人监听的 error 事件会让整个主进程崩溃，
         // 所以这里一定要监听。具体的失败会表现为下面的连接请求出错，在 catch 里统一处理。
@@ -284,7 +284,7 @@ export class AgentSession {
                 })
                 configOptions = response.configOptions
             }
-            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, docsFolder, supported, onEvent, stderr)
+            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, namedFolders, supported, onEvent, stderr)
             // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
@@ -389,7 +389,7 @@ export class AgentSession {
         }
         if (update.sessionUpdate === 'compaction_update' && update.status === 'completed') this.onCompacted?.()
         const ownStep = this.takeOwnStep(update)
-        const event = ownStep === undefined ? toAgentEvent(update, this.folders, this.docsFolder) : ownStep
+        const event = ownStep === undefined ? toAgentEvent(update, this.folders, this.namedFolders) : ownStep
         if (event && !this.closed) this.onEvent(event)
     }
 

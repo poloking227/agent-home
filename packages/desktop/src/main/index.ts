@@ -6,6 +6,7 @@ import { registerDocHandlers } from './docs'
 import { registerMemoryHandlers } from './memory'
 import { registerProjectHandlers } from './projects'
 import { closeBotSessions, closeProjectSessions, registerSessionHandlers } from './sessions'
+import { registerSkillHandlers } from './skills'
 
 function createWindow(): void {
     const win = new BrowserWindow({
@@ -91,6 +92,8 @@ app.whenReady().then(() => {
     registerMemoryHandlers()
     /** 文档相关的频道在 docs.ts 里登记 */
     registerDocHandlers()
+    /** skill 相关的频道在 skills.ts 里登记 */
+    registerSkillHandlers()
     /** agent 相关的频道在 agents.ts 里登记 */
     registerAgentHandlers()
 

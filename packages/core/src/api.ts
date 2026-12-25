@@ -7,6 +7,7 @@ import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
 import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.ts'
+import type { ProjectSkills, SaveSkillsResult } from './skill.ts'
 
 /**
  * createSession 和 resumeSession 的结果。用结果对象而不是抛异常：Electron 会给跨进程抛出的错误加上
@@ -15,7 +16,7 @@ import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.t
 export type CreateSessionResult =
     /**
      * 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式；agent 不支持选模型时没有 modelSettings。
-     * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个，或者记忆、文档读不出来；一切正常时没有
+     * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个，或者记忆、文档、skill 读不出来；一切正常时没有
      */
     | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings; notice?: string }
     /**
@@ -119,9 +120,17 @@ export type AgentHomeApi = {
      */
     deleteDocForever: (projectId: string, historyId: string) => Promise<void>
 
+    /** 项目能用哪些 skill，以及这台电脑上有哪些可以选。每次都重新去磁盘上找。读不出来时抛出错误 */
+    listSkills: (projectId: string) => Promise<ProjectSkills>
+    /**
+     * 换成选用这些 skill，names 是全部的名字，包括这台电脑上已经找不到、但要留着的。
+     * 新会话一开始就知道有哪些；已有的会话在下次发消息时更新，那时会收到 skills_updated 事件。
+     */
+    saveSkills: (projectId: string, names: string[]) => Promise<SaveSkillsResult>
+
     /**
      * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。
-     * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动，并带上项目的记忆和文档的列表。之后修改项目或 bot，不影响已经启动的会话。
+     * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动，并带上项目的记忆，以及文档和 skill 的列表。之后修改项目或 bot，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
      * agent 能用 App 的工具改项目的记忆和文档，不会来问；改了什么会收到 memory_saved 和 doc_saved。Codex 太旧时没有这些工具。
      * 发出第一条消息时才保存，之后的聊天记录边聊边存。
@@ -143,7 +152,7 @@ export type AgentHomeApi = {
      * 发一条消息，发出去就返回，不等这一轮结束。
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
      * 记忆在上次告诉 agent 以后变过，或者说不准它收到没有的话，最新的会跟着这条消息一起发给它，先收到一个 memory_updated。
-     * 文档的列表也一样，收到的是 docs_updated。
+     * 文档和 skill 的列表也一样，收到的是 docs_updated 和 skills_updated。
      * sessionId 不存在时会抛出错误。
      */
     sendPrompt: (sessionId: string, text: string) => Promise<void>
