@@ -328,6 +328,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
             memory: memoryStore,
             docs: docStore,
             sharing: memory.sharing,
+            mainFolder: options.folders[0] ?? '',
             botName: async () => (await botStore.get(info.projectId, info.botId))?.name ?? '',
             onSaved: (event, written) => {
                 const open = sessions.get(id)

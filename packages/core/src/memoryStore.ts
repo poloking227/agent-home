@@ -87,32 +87,38 @@ export class MemoryStore {
 
     /**
      * bot 加一条，放在最后。by 是它的名字。写不进去时抛出错误，下面几个也一样。
-     * @param place 放在团队的还是自己的那边。项目没有共享时都放自己的
+     * @param place 放在自己的那边，还是团队的那边，team 是会话的主文件夹。项目没有共享时都放自己的；
+     *   项目换了主文件夹以后，以前的会话还在旧的里面工作，它知道的是旧的那个仓库的事，不能写进新的，也放自己的
      */
-    add(projectId: string, text: string, by: string, place: 'team' | 'me' = 'me'): Promise<ChangeMemoryResult> {
+    add(projectId: string, text: string, by: string, place: 'me' | { team: string } = 'me'): Promise<ChangeMemoryResult> {
         return this.change(projectId, (opened) => {
-            const { own, team, sharing } = opened
-            const isForTeam = sharing && place === 'team'
+            const { own, team, sharing, project } = opened
+            const isForTeam = sharing && place !== 'me' && place.team === project.folders[0]
             if (isForTeam && !team) return 'The memory shared with the team could not be read, so nothing was saved. Tell the user.'
             return findProblem(usable(opened), text) ?? { after: { ...newMemory(text, by), ...(isForTeam && { shared: true }) }, at: own.length }
         })
     }
 
-    /** bot 改一条，只能改 bot 写的，改完留在原来那一边。old 是这一条现在的文字，整行照抄（带着时间和名字）也可以 */
-    edit(projectId: string, old: string, text: string, by: string): Promise<ChangeMemoryResult> {
+    /**
+     * bot 改一条，只能改 bot 写的，改完留在原来那一边。old 是这一条现在的文字，整行照抄（带着时间和名字）也可以。
+     * @param onlyForUser 这次改动只和用户自己有关，这时团队的不能动，否则用户个人的事就写进了代码仓库
+     */
+    edit(projectId: string, old: string, text: string, by: string, onlyForUser = false): Promise<ChangeMemoryResult> {
         return this.change(projectId, (opened) => {
             const before = findBotMemory(usable(opened), old)
             if (typeof before === 'string') return before
+            if (before.shared && onlyForUser) return FOR_TEAM
             const after: Memory = { ...newMemory(text, by), ...(before.shared && { shared: true, file: before.file }) }
             return findProblem(usable(opened), text) ?? { before, after, at: placeOf(opened, before) }
         })
     }
 
-    /** bot 删一条，只能删 bot 写的。old 和 edit 的一样 */
-    remove(projectId: string, old: string): Promise<ChangeMemoryResult> {
+    /** bot 删一条，只能删 bot 写的。old 和 onlyForUser 同 edit */
+    remove(projectId: string, old: string, onlyForUser = false): Promise<ChangeMemoryResult> {
         return this.change(projectId, (opened) => {
             const before = findBotMemory(usable(opened), old)
-            return typeof before === 'string' ? before : { before, at: placeOf(opened, before) }
+            if (typeof before === 'string') return before
+            return before.shared && onlyForUser ? FOR_TEAM : { before, at: placeOf(opened, before) }
         })
     }
 
@@ -227,6 +233,8 @@ export class MemoryStore {
     }
 }
 
+/** 告诉 agent 的话 */
+const FOR_TEAM = 'This line is for the whole team, so it was left as it is. If what you want to save is only about the user, add a new line for them with add_memory instead.'
 const CHANGED = 'This memory has changed since then.'
 const NOT_SHARING = 'This project is not shared with a team any more.'
 

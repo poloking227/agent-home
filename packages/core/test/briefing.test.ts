@@ -351,7 +351,7 @@ test('memory, docs and skills that changed together go in one note', () => {
 })
 
 test('a project that is not shared hears word for word what it did before sharing', async () => {
-    const { tools } = new ProjectTools({ projectId: '', memory: {} as never, docs: {} as never, botName: async () => '', onSaved: () => {} })
+    const { tools } = new ProjectTools({ projectId: '', memory: {} as never, docs: {} as never, mainFolder: '', botName: async () => '', onSaved: () => {} })
     const expected = await readFile(path.join(import.meta.dirname, 'unsharedTexts.txt'), 'utf8')
     // Windows 上 git 可能把换行换成了 CRLF
     assert.equal(unsharedTexts(tools), expected.replaceAll('\r\n', '\n'))
@@ -360,7 +360,7 @@ test('a project that is not shared hears word for word what it did before sharin
 test('a shared project says that teammates write too, and how to choose the place', () => {
     const shared = chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER, true, true) ?? ''
     assert.match(shared, /The user or their teammates wrote them, except the lines marked with \[bot: a name\]/)
-    assert.match(shared, /Use "team" for [^\n]*conventions[^\n]*Use "me" for [^\n]*language to reply in[^\n]*only true on this computer\. If you are not sure, use "me"\.\n- A line with the place "team" goes into the code repository, and the bots of every teammate get it\. Never put passwords, keys or personal information there\./)
+    assert.match(shared, /Use "team" for [^\n]*conventions[^\n]*Use "me" for [^\n]*language to reply in[^\n]*only true on this computer\. If you are not sure, use "me"\.\n- [^\n]*only about them or this computer, never change or delete such a line[^\n]*add a new line with the place "me" instead\.\n- A line with the place "team" goes into the code repository, and the bots of every teammate get it\. Never put passwords, keys or personal information there\./)
     assert.match(shared, /You cannot change a line the user or a teammate wrote/)
     // 除了这几处，别的都和没有共享时一样
     const lines = (chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER, true) ?? '').split('\n')

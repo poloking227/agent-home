@@ -70,7 +70,7 @@ const ACTIONS: Record<string, Action> = {
         after: ['me: new mine', 'me: added', 'team: new ours', 'team: added too'],
         replaces: { mine: 'new mine', ours: 'new ours', 'mine by a bot': null, 'ours by a bot': null },
     },
-    'a bot adds for the team': { run: ({ store, projectId }) => store.add(projectId, 'new', 'Frontend', 'team'), after: [...START, 'team: new'] },
+    'a bot adds for the team': { run: ({ store, projectId, app }) => store.add(projectId, 'new', 'Frontend', { team: app }), after: [...START, 'team: new'] },
     'a bot adds for the user': { run: ({ store, projectId }) => store.add(projectId, 'new', 'Frontend', 'me'), after: [...START, 'me: new'] },
     'a bot changes one of the team': {
         run: ({ store, projectId }) => store.edit(projectId, 'ours by a bot', 'new', 'Frontend'),

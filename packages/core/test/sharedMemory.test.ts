@@ -175,7 +175,7 @@ test('when the shared memory cannot be read, your own still works and nothing is
     assert.deepEqual(await store.save(projectId, [MINE], []), { ok: true, items: [MINE] })
     assert.deepEqual(await store.forAgent(projectId), { text: '- 2026-12-24 15:30 Reply in Chinese.', sharing: true, sharedFailed: true })
     assert.ok((await store.add(projectId, 'Be brief.', 'Frontend', 'me')).ok)
-    assert.match(JSON.stringify(await store.add(projectId, 'Use pnpm.', 'Frontend', 'team')), /could not be read, so nothing was saved/)
+    assert.match(JSON.stringify(await store.add(projectId, 'Use pnpm.', 'Frontend', { team: app })), /could not be read, so nothing was saved/)
 
     const { items } = await store.read(projectId)
     const team: Memory = { text: 'Use pnpm.', updatedAt: TIME, shared: true }
@@ -222,7 +222,7 @@ test('a project that is not shared never touches the repository', async (t) => {
     ]
     for (const [next, previous] of attempts) assert.equal((await store.save(projectId, next, previous)).ok, false)
     assert.ok((await store.save(projectId, [MINE, { text: 'Use pnpm.' }], [MINE])).ok)
-    const added = await store.add(projectId, 'Be brief.', 'Frontend', 'team')
+    const added = await store.add(projectId, 'Be brief.', 'Frontend', { team: app })
     assert.ok(added.ok && !added.sharing && !added.change.after?.shared)
     assert.deepEqual(await readTeam(opened), { 'a.md': ANN, 'b.md': ANN_BOT, 'c.md': HAND })
     // 团队的那几条还在，重新打开就都回来了；删除项目也不动它们
@@ -236,7 +236,7 @@ test('a project that is not shared never touches the repository', async (t) => {
 test('a bot adds to the place it chose', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: TIME + 42_000 })
     const opened = await openFilled(t)
-    const { store, projectId, items } = opened
+    const { store, projectId, app, items } = opened
     const mine = await store.add(projectId, 'Be brief.', 'Frontend')
     assert.deepEqual(mine, {
         ok: true,
@@ -245,7 +245,7 @@ test('a bot adds to the place it chose', async (t) => {
         items: [MINE, { text: 'Be brief.', updatedAt: TIME, by: 'Frontend' }, ...items.slice(1)],
         sharing: true,
     })
-    const added = await store.add(projectId, 'Amounts are in cents.', 'Frontend', 'team')
+    const added = await store.add(projectId, 'Amounts are in cents.', 'Frontend', { team: app })
     assert.ok(added.ok)
     const { after } = added.change
     assert.deepEqual(after, { text: 'Amounts are in cents.', updatedAt: TIME, by: 'Frontend', shared: true, file: after?.file })
@@ -253,7 +253,7 @@ test('a bot adds to the place it chose', async (t) => {
     assert.deepEqual(added.items, (await store.read(projectId)).items)
     assert.match((await readTeam(opened))[after?.file ?? ''] ?? '', /by: poloking\nbot: Frontend\n---\nAmounts are in cents\.\n$/)
     // 两边一起看有没有重复
-    for (const [text, place] of [['Use pnpm.', 'me'], [MINE.text, 'team']] as const) assert.match(JSON.stringify(await store.add(projectId, text, 'Frontend', place)), /already says this/)
+    for (const [text, place] of [['Use pnpm.', 'me'], [MINE.text, { team: app }]] as const) assert.match(JSON.stringify(await store.add(projectId, text, 'Frontend', place)), /already says this/)
 })
 
 test('a bot changes what any bot wrote, on the side where it is, but nothing a person wrote', async (t) => {
@@ -277,7 +277,7 @@ test('undoing a change to the shared memory restores the file, the time and who 
     const opened = await openFilled(t)
     const { store, projectId, items, projects, app } = opened
     const changes = [
-        () => store.add(projectId, 'Amounts are in cents.', 'Frontend', 'team'),
+        () => store.add(projectId, 'Amounts are in cents.', 'Frontend', { team: app }),
         () => store.edit(projectId, 'Prices include tax.', 'Prices are net.', 'Frontend'),
         () => store.remove(projectId, 'Prices include tax.'),
     ]
@@ -298,8 +298,8 @@ test('undoing a change to the shared memory restores the file, the time and who 
 
 test('a shared memory that changed since is left alone', async (t) => {
     const opened = await openFilled(t)
-    const { store, projectId, team } = opened
-    const added = done(await store.add(projectId, 'One.', 'Frontend', 'team'))
+    const { store, projectId, app, team } = opened
+    const added = done(await store.add(projectId, 'One.', 'Frontend', { team: app }))
     const file = path.join(team, added.after?.file ?? '')
     const text = await readFile(file, 'utf8')
     for (const now of [text.replace('One', 'Two'), text.replace('bot: Frontend\n', ''), '<<<<<<< a\n>>>>>>> b\n']) {
@@ -385,7 +385,7 @@ test('nothing can be moved to a team that is not there any more, but out of it',
     const opened = await openFilled(t)
     const { store, projectId, projects, app } = opened
     const mine = done(await store.add(projectId, 'Be brief.', 'Frontend'))
-    const ours = done(await store.add(projectId, 'Amounts are in cents.', 'Frontend', 'team'))
+    const ours = done(await store.add(projectId, 'Amounts are in cents.', 'Frontend', { team: app }))
     const removed = done(await store.remove(projectId, 'Prices include tax.'))
     await projects.save({ id: projectId, name: 'Shop', folders: [app], shared: false })
     const refused = await store.move(projectId, mine)
@@ -423,15 +423,15 @@ test('the git name is asked in the main folder', async (t) => {
         asked.push(folder)
         return undefined
     })
-    const added = done(await store.add(projectId, 'Use pnpm.', 'Frontend', 'team'))
+    const added = done(await store.add(projectId, 'Use pnpm.', 'Frontend', { team: app }))
     assert.deepEqual(asked, [app])
     assert.equal(added.after?.person, undefined)
 })
 
 test('two bots that write to the team at the same moment both get through', async (t) => {
     const opened = await openShared(t)
-    const { store, projectId, team } = opened
-    await Promise.all(Array.from({ length: 20 }, (_, index) => store.add(projectId, `Fact ${index}.`, 'Frontend', index % 2 ? 'team' : 'me')))
+    const { store, projectId, team, app } = opened
+    await Promise.all(Array.from({ length: 20 }, (_, index) => store.add(projectId, `Fact ${index}.`, 'Frontend', index % 2 ? { team: app } : 'me')))
     assert.equal((await store.read(projectId)).items.length, 20)
     assert.equal((await readdir(team)).length, 10)
     await mkdir(path.join(team, 'folder.md'))
@@ -459,9 +459,9 @@ test('a project that only followed the team keeps sharing after its last shared 
 })
 
 test('the same when a bot deleted the last one', async (t) => {
-    const { store, projectId } = await openFollower(t)
+    const { store, projectId, app } = await openFollower(t)
     done(await store.remove(projectId, 'Prices include tax.'))
-    assert.equal(done(await store.add(projectId, 'Use pnpm.', 'Frontend', 'team')).after?.shared, true)
+    assert.equal(done(await store.add(projectId, 'Use pnpm.', 'Frontend', { team: app })).after?.shared, true)
 })
 
 test('reading, or changing only your own, does not count as choosing to share', async (t) => {

@@ -40,6 +40,7 @@ async function openTools(t: TestContext, botName = 'Frontend', sharing = false, 
         memory,
         docs: opened.store,
         sharing,
+        mainFolder: opened.app,
         botName: async () => botName,
         onSaved: (event, change) => {
             events.push(event)
@@ -87,7 +88,7 @@ test('a memory the agent adds is saved, shown and known to it', async (t) => {
 test('in a shared project the agent chooses who a new memory is for', async (t) => {
     const { call, ask, memory, projectId, events, written, app } = await openTools(t, 'Frontend', true)
     const { result } = (await ask('tools/list')) as { result: { tools: { name: string; inputSchema: { properties: object; required: string[] } }[] } }
-    assert.deepEqual(result.tools.map(({ inputSchema }) => inputSchema.required), [['text', 'place'], ['old_text', 'text'], ['text'], ['title', 'text', 'note'], ['title', 'old_text', 'new_text', 'note']])
+    assert.deepEqual(result.tools.map(({ inputSchema }) => inputSchema.required), [['text', 'place'], ['old_text', 'text', 'place'], ['text', 'place'], ['title', 'text', 'note'], ['title', 'old_text', 'new_text', 'note']])
     await memory.save(projectId, [{ text: 'b' }, { text: 'a' }], [])
 
     assert.match(await call('add_memory', { text: 'Use pnpm.', place: 'team' }), /^Saved for the team\. The project memory now has this line:\n- [^\n]*\[bot: Frontend\] Use pnpm\.$/)
@@ -100,12 +101,30 @@ test('in a shared project the agent chooses who a new memory is for', async (t) 
     assert.equal(items.length, 9)
     assert.equal((await readdir(path.join(app, '.agents', 'agent-home', 'memory'))).length, 1)
 
-    assert.match(await call('edit_memory', { old_text: 'Use pnpm.', text: 'Use pnpm 12.' }), /^Saved for the team\./)
+    assert.match(await call('edit_memory', { old_text: 'Use pnpm.', text: 'Use pnpm 12.', place: 'team' }), /^Saved for the team\./)
     assert.equal(await call('delete_memory', { text: 'Fact 0.' }), 'Deleted from the project memory.')
     assert.ok(events.every((event) => event.type === 'memory_saved' && event.sharing))
     // 前一次改完的就是后一次改之前的，最后的和发给 agent 的一字不差，否则它会收到多余的更新
     for (const [index, change] of written.entries()) assert.equal(change?.before, index === 0 ? '- a\n- b' : written[index - 1]?.after)
     assert.equal(written.at(-1)?.after, (await memory.forAgent(projectId)).text)
+})
+
+test('what is only about the user never changes or deletes a line of the team', async (t) => {
+    const { call, memory, projectId, events } = await openTools(t, 'Frontend', true)
+    await call('add_memory', { text: 'Write replies in English.', place: 'team' })
+    await call('add_memory', { text: 'Be brief.', place: 'me' })
+    const before = await memory.read(projectId)
+    // 没写的也不行：说不准时不动团队的
+    for (const place of ['me', undefined]) {
+        assert.match(await call('edit_memory', { old_text: 'Write replies in English.', text: 'Reply in Chinese.', place }), /^failed: This line is for the whole team[^]*add_memory/)
+        assert.match(await call('delete_memory', { text: 'Write replies in English.', place }), /^failed: This line is for the whole team[^]*add_memory/)
+    }
+    assert.deepEqual(await memory.read(projectId), before)
+    assert.equal(events.length, 2)
+    // 自己的怎么写都能改
+    assert.match(await call('edit_memory', { old_text: 'Be brief.', text: 'Be very brief.', place: 'team' }), /^Saved for this user only\./)
+    assert.equal(await call('delete_memory', { text: 'Be very brief.', place: 'me' }), 'Deleted from the project memory.')
+    assert.equal(await call('delete_memory', { text: 'Write replies in English.', place: 'team' }), 'Deleted from the project memory.')
 })
 
 test('a chat from before the project was shared saves for the user, and the chat still shows the place', async (t) => {
@@ -121,6 +140,21 @@ test('a chat in a project that is no longer shared saves for the user', async (t
     assert.match(await call('add_memory', { text: 'Use pnpm.', place: 'team' }), /^Saved for this user only\./)
     assert.deepEqual((await memory.read(projectId)).items.map(({ shared }) => shared), [undefined])
     assert.ok(events[0]?.type === 'memory_saved' && !('sharing' in events[0]))
+})
+
+test('a chat that still works in the old main folder does not write into the new one', async (t) => {
+    const { call, memory, projectId, projects, app, root } = await openTools(t, 'Frontend', true)
+    assert.match(await call('add_memory', { text: 'Use pnpm.', place: 'team' }), /^Saved for the team\./)
+    const other = path.join(root, 'other')
+    await mkdir(other)
+    // 旧的还在项目里也一样，团队的只看主文件夹
+    assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [other, app] })).ok)
+    assert.match(await call('add_memory', { text: 'A fact about the old repository.', place: 'team' }), /^Saved for this user only\./)
+    assert.deepEqual((await memory.read(projectId)).items.map(({ text, shared }) => [text, shared]), [['A fact about the old repository.', undefined]])
+    await assert.rejects(readdir(path.join(other, '.agents')))
+    // 换回来就又可以了
+    assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [app] })).ok)
+    assert.match(await call('add_memory', { text: 'Prices include tax.', place: 'team' }), /^Saved for the team\./)
 })
 
 test('the agent hears when the memory has grown too long', async (t) => {
@@ -242,6 +276,7 @@ test('a problem with showing it does not turn a saved change into a failed one',
         projectId,
         memory,
         docs: store,
+        mainFolder: opened.app,
         botName: async () => 'Frontend',
         onSaved: () => {
             throw new Error('The window is gone.')

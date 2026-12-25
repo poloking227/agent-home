@@ -54,6 +54,7 @@ const SHARED = ', shared'
 const PLACE_RULES = [
     '- The project memory has two places, and add_memory asks you for the place of each new line. Use "team" for rules and facts about the project itself: its code, conventions and workflow. ' +
         'Use "me" for what is only about this user, such as the language to reply in or how to talk to them, and for what is only true on this computer. If you are not sure, use "me".',
+    '- A line about the project may be one that the whole team goes by. When the user tells you something that is only about them or this computer, never change or delete such a line because of it, not even if it is about the same thing: add a new line with the place "me" instead.',
     '- A line with the place "team" goes into the code repository, and the bots of every teammate get it. Never put passwords, keys or personal information there.',
 ]
 
