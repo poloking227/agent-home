@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
-import { checkFolders, isInside } from '../src/folders.ts'
+import { checkFolders, isInside, isSameFolder } from '../src/folders.ts'
 import { createWorkspace } from './helpers.ts'
 
 test('isInside compares whole folder names, not text prefixes', () => {
@@ -62,4 +62,17 @@ test('folders must not overlap the data folder, even before it exists', async (t
     await mkdir(inside, { recursive: true })
     for (const problem of await checkFolders([dataDir, inside], dataDir)) assert.match(problem ?? '', /is where Agent Home keeps its own data/)
     assert.match((await checkFolders([root], dataDir))[0] ?? '', /contains the folder where Agent Home keeps its own data/)
+})
+
+test('two ways to write the same folder are the same folder', async (t) => {
+    const { root, app } = await createWorkspace(t)
+    const link = path.join(root, 'link')
+    await symlink(app, link, 'junction')
+    assert.equal(await isSameFolder(app, link), true)
+    assert.equal(await isSameFolder(link, app + path.sep), true)
+    assert.equal(await isSameFolder(app, root), false)
+    // 找不到的，只有写法一样才算
+    const gone = path.join(root, 'gone')
+    assert.equal(await isSameFolder(gone, gone), true)
+    for (const other of [app, path.join(root, 'also gone'), '', 'gone']) assert.equal(await isSameFolder(gone, other), false)
 })
