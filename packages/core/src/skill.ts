@@ -26,12 +26,15 @@ export type SaveSkillsResult = { ok: true; chosen: string[] } | { ok: false; err
 /** 说明太长时，只告诉 agent 前面这么多个字符。它每次对话都带着；规范里说明也最多这么长 */
 const MAX_DESCRIPTION_LENGTH = 1_024
 
-/** 把 skill 写成发给 agent 的列表，一行一个。file 是 SKILL.md 的完整路径，agent 从那里读 */
-export function formatSkills(skills: (Skill & { file: string })[]): string {
+/**
+ * 把 skill 写成发给 agent 的列表，一行一个。file 是 SKILL.md 的完整路径，agent 从那里读；scripts 是脚本所在的文件夹，没有就不写。
+ * 脚本的路径要直接写出来：只告诉 agent 怎么拼的话，gpt-5.6-luna（low）在有 AGENTS.md 的项目里，大约一半会去项目的文件夹里找
+ */
+export function formatSkills(skills: (Skill & { file: string; scripts?: string })[]): string {
     return skills
-        .map(({ name, description, file }) => {
+        .map(({ name, description, file, scripts }) => {
             const about = description.length > MAX_DESCRIPTION_LENGTH ? `${description.slice(0, MAX_DESCRIPTION_LENGTH)}…` : description
-            return `- ${name}: ${about} (file: ${file})`
+            return `- ${name}: ${about} (file: ${file}${scripts === undefined ? '' : `, scripts: ${scripts}`})`
         })
         .join('\n')
 }

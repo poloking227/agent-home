@@ -38,7 +38,7 @@ const SKILL_RULES =
 /**
  * 放在全部说明的最后，再说一遍 skill 的脚本在哪。gpt-5.6-luna（low）容易照着 SKILL.md 里写的 sh scripts/run.sh，
  * 去项目的文件夹里找。只在 SKILL_RULES 里说的话，后面还有记忆和职责时 8 次里错 3 次，最后再说一遍就都对；
- * 项目里有 AGENTS.md 时仍然会错一半左右，换过两种说法也没有更好
+ * 项目里有 AGENTS.md 时仍然会错一半左右，换过两种说法也没有更好，所以列表里还直接写出脚本的文件夹，见 formatSkills
  */
 const SKILL_REMINDER =
     'The files and scripts of a skill are in the folder of its SKILL.md, not in the folder you work in. Run them by their full path, like sh /a/b/scripts/run.sh, even where a skill writes sh scripts/run.sh.'

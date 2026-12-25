@@ -72,7 +72,18 @@ test('skills are found in the folder and one level below, hidden ones are left o
         from: '~/x',
         file: path.join(folder, 'one', 'SKILL.md'),
         realFile: path.join(folder, 'one', 'SKILL.md'),
+        scripts: undefined,
     })
+})
+
+test('a skill that comes with scripts says where they are', async (t) => {
+    const { root } = await createWorkspace(t)
+    const folder = path.join(root, 'skills')
+    for (const name of ['with', 'without', 'only-a-file']) await putFiles(path.join(folder, name), { 'SKILL.md': head(`name: ${name}`, 'description: Does it.') })
+    await putFiles(path.join(folder, 'with', 'scripts'), { 'run.sh': 'echo hi' })
+    await putFiles(path.join(folder, 'only-a-file'), { scripts: 'not a folder' })
+    const found = await findSkills(folder, 'x')
+    assert.deepEqual(Object.fromEntries(found.map(({ name, scripts }) => [name, scripts])), { with: path.join(folder, 'with', 'scripts'), without: undefined, 'only-a-file': undefined })
 })
 
 test('skills come in the order of their folders, whatever order the disk lists them in', async (t) => {

@@ -25,6 +25,8 @@ export type SkillFile = Skill & {
     file: string
     /** 同一个文件的真实路径。各家的目录里常常放着指向同一个 skill 的链接 */
     realFile: string
+    /** 它自带的脚本在哪个文件夹，完整路径。没有带就没有 */
+    scripts?: string
 }
 
 /**
@@ -71,6 +73,14 @@ async function isFile(file: string): Promise<boolean> {
     }
 }
 
+/** 打不开的也算没有：最多是 agent 要自己去找脚本 */
+async function isFolder(folder: string): Promise<boolean> {
+    return stat(folder).then(
+        (info) => info.isDirectory(),
+        () => false,
+    )
+}
+
 /** 没有说明的不算：agent 不知道什么时候该用它 */
 async function readSkill(file: string, from: string): Promise<SkillFile[]> {
     const text = toText(await readFile(file))
@@ -79,7 +89,9 @@ async function readSkill(file: string, from: string): Promise<SkillFile[]> {
         console.warn(`[skills] ${file} has no description, skipped`)
         return []
     }
-    return [{ name: name || path.basename(path.dirname(file)), description, from, file, realFile: await realpath(file) }]
+    const folder = path.dirname(file)
+    const scripts = path.join(folder, 'scripts')
+    return [{ name: name || path.basename(folder), description, from, file, realFile: await realpath(file), scripts: (await isFolder(scripts)) ? scripts : undefined }]
 }
 
 /**
