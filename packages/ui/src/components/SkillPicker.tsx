@@ -76,9 +76,11 @@ export function SkillPicker({ projectId, skills: { chosen, installed, searched }
                                 type="button"
                                 role="checkbox"
                                 aria-checked={checked}
+                                // 存的是点 Save 那时的，之后再打的勾不会存
+                                disabled={saving}
                                 title={description}
                                 onClick={() => setPicked((prev) => toggle(prev, name))}
-                                className="flex w-full items-start gap-2 rounded-lg p-2 text-left hover:bg-hover focus-visible:-outline-offset-2"
+                                className="flex w-full items-start gap-2 rounded-lg p-2 text-left enabled:hover:bg-hover focus-visible:-outline-offset-2"
                             >
                                 <span className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border ${checked ? 'border-transparent bg-link text-page' : 'border-ink/45'}`}>
                                     {checked && <CheckIcon className="size-3 stroke-2" />}

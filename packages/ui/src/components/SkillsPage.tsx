@@ -18,8 +18,8 @@ export function SkillsPage({ projectId, projectName }: SkillsPageProps) {
     const [loadFailed, setLoadFailed] = useState(false)
     const [picking, setPicking] = useState(false)
     const [removeFailed, setRemoveFailed] = useState(false)
-    /** 正在移除，连点时一个一个来：每次都是把整份名单存一遍，同时存两次的话，后一次会把前一次的盖掉 */
-    const removingRef = useRef(false)
+    /** 正在移除，或者正在为选择窗口重新找，这时不能再做另一件：每次都是把整份名单存一遍，拿着旧名单的后存，会把前一次的盖掉 */
+    const busyRef = useRef(false)
     /** Choose skills 按钮。列表下面和空页面上各有一个，不会同时出现 */
     const chooseRef = useRef<HTMLButtonElement>(null)
     /** 下次画面更新后，把焦点放到 Choose skills 上 */
@@ -57,8 +57,11 @@ export function SkillsPage({ projectId, projectName }: SkillsPageProps) {
     })
 
     async function choose() {
+        if (busyRef.current) return
+        busyRef.current = true
         setRemoveFailed(false)
         if (await load()) setPicking(true)
+        busyRef.current = false
     }
 
     function closePicker(chosen?: string[]) {
@@ -69,10 +72,10 @@ export function SkillsPage({ projectId, projectName }: SkillsPageProps) {
 
     /** 只是从项目里去掉，不动这台电脑上的，所以不用确认 */
     async function remove(name: string) {
-        if (!skills || removingRef.current) return
-        removingRef.current = true
+        if (!skills || busyRef.current) return
+        busyRef.current = true
         const result = await saveSkills(projectId, skills.chosen.filter((item) => item !== name)).catch((error: unknown): SaveSkillsResult => ({ ok: false, error: String(error) }))
-        removingRef.current = false
+        busyRef.current = false
         setRemoveFailed(!result.ok)
         if (!result.ok) {
             console.error('[skills] removing failed:', result.error)
