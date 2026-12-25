@@ -65,7 +65,7 @@ export async function listProjects(): Promise<Project[]> {
 /** 保存项目。在浏览器里预览时只记在内存里 */
 export async function saveProject(draft: ProjectDraft): Promise<SaveProjectResult> {
     if (window.agentHome) return window.agentHome.saveProject(draft)
-    const project = { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders, shared: draft.shared }
+    const project = { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders, shared: draft.shared ?? (previewProjects.find(({ id }) => id === draft.id)?.shared ?? (await hasSharedContent(draft.folders[0] ?? ''))) }
     const at = previewProjects.findIndex(({ id }) => id === project.id)
     previewProjects.splice(at < 0 ? previewProjects.length : at, 1, project)
     return { ok: true, project }

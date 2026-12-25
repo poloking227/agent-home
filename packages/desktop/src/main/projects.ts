@@ -62,5 +62,5 @@ function isStringArray(value: unknown): value is string[] {
 function isProjectDraft(value: unknown): value is ProjectDraft {
     if (typeof value !== 'object' || value === null) return false
     const { id, name, folders, shared } = value as Record<string, unknown>
-    return (id === undefined || typeof id === 'string') && typeof name === 'string' && isStringArray(folders) && typeof shared === 'boolean'
+    return (id === undefined || typeof id === 'string') && typeof name === 'string' && isStringArray(folders) && (shared === undefined || typeof shared === 'boolean')
 }

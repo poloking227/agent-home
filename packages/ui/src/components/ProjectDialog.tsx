@@ -56,8 +56,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
     const main = folders[0]
 
     // 主文件夹一变就重新问，旧的结果作废，和上面一样。
-    // 项目有没有共享也重新问，不用 project 里的：App 开着的时候，用户可能刚拉到队友共享的内容，已经自动用上了，
-    // 照旧的显示成没勾，用户只是改个名字，一保存就把它关掉了
+    // 项目有没有共享也重新问，不用 project 里的：App 开着的时候，用户可能刚拉到队友共享的内容，已经自动用上了
     useEffect(() => {
         if (main === undefined) return
         let ignore = false
@@ -102,7 +101,9 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
         savingRef.current = true
         setFailure(null)
         setSaving(true)
-        const result = await saveProject({ id: project?.id, name, folders, shared }).catch((error: unknown): SaveProjectResult => {
+        // 没点过勾就不给，保持原来的设定，见 ProjectDraft.shared。换了主文件夹的例外：显示着勾上的话，在新的文件夹里也要算数
+        const isMoved = project !== undefined && main !== project.folders[0]
+        const result = await saveProject({ id: project?.id, name, folders, shared: chosen ?? (isMoved && shared ? true : undefined) }).catch((error: unknown): SaveProjectResult => {
             console.error('[projects] saving failed:', error)
             return { ok: false, error: 'The project could not be saved. Try again.' }
         })

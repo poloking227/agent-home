@@ -71,25 +71,21 @@ export class ProjectStore {
         const problem = (await this.checkFolders(draft.folders)).find((item) => item !== null)
         if (problem) return { ok: false, error: problem }
 
-        const { id, folders, shared } = draft
+        const { id, folders } = draft
         const name = draft.name.trim() || path.basename(main) || main
-        // 没有勾、本来就没有共享、也没有团队的内容时，不算用户选过不用，以后队友共享了照样自动用上。以前明确选过不用的，仍然不用
-        const toChoice = async (existing?: StoredProject): Promise<boolean | undefined> => {
-            if (shared) return true
-            return existing?.shared !== undefined || (existing && (await isShared(existing))) || (await followsTeam(main)) ? false : undefined
-        }
         if (id === undefined) {
-            const newId = randomUUID()
+            const project: StoredProject = { id: randomUUID(), name, folders, shared: draft.shared, createdAt: new Date().toISOString() }
             // 0o700：只有当前用户能打开。以后这里会有聊天记录，不该让电脑上的其他用户看到。Windows 上没有作用
-            await mkdir(path.join(this.dir, newId), { recursive: true, mode: 0o700 })
-            await this.write({ id: newId, name, folders, shared: await toChoice(), createdAt: new Date().toISOString() })
-            return { ok: true, project: { id: newId, name, folders, shared } }
+            await mkdir(path.join(this.dir, project.id), { recursive: true, mode: 0o700 })
+            await this.write(project)
+            return { ok: true, project: await toProject(project) }
         }
         return this.exclusive(id, async (): Promise<SaveProjectResult> => {
             const existing = await this.read(id)
             if (!existing) return { ok: false, error: 'This project no longer exists.' }
-            await this.write({ id: existing.id, name, folders, shared: await toChoice(existing), createdAt: existing.createdAt })
-            return { ok: true, project: { id: existing.id, name, folders, shared } }
+            const project: StoredProject = { id: existing.id, name, folders, shared: draft.shared ?? existing.shared, createdAt: existing.createdAt }
+            await this.write(project)
+            return { ok: true, project: await toProject(project) }
         })
     }
 

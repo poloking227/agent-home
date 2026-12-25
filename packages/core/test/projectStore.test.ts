@@ -92,33 +92,44 @@ test('a project shares when the user chose so, or when the team already does', a
         return stored()
     }
 
-    // 没有勾，也没有团队的内容：不算选过，队友共享以后自动用上
+    /** 在设置窗口里只改名字，没有点过勾，返回存下来的 */
+    const rename = async (name: string): Promise<unknown> => {
+        const shared = await isShared()
+        assert.deepEqual(await projects.save({ id, name, folders: [app] }), { ok: true, project: { id, name, folders: [app], shared } })
+        return stored()
+    }
+
+    // 没有点过：队友共享以后自动用上
     assert.deepEqual(Object.keys(JSON.parse(await readFile(file, 'utf8')) as object), ['id', 'name', 'folders', 'createdAt'])
     assert.equal(await isShared(), false)
+    assert.equal(await rename('Store'), undefined)
     await putFiles(team, { 'a.md': 'Use pnpm.' })
+    assert.equal(await isShared(), true)
+    // 窗口开着时内容刚好拉下来了，或者又没有了，只改了名字的话都不算选过
+    assert.equal(await rename('Shop'), undefined)
     assert.equal(await isShared(), true)
 
     // 有内容还是不要，就记下来，以后内容没了又有了也一样
     assert.equal(await choose(false), false)
     await rm(team, { recursive: true })
-    assert.equal(await choose(false), false)
+    assert.equal(await rename('Shop'), false)
     await putFiles(team, { 'a.md': 'Use pnpm.' })
     assert.equal(await isShared(), false)
 
     // 勾上以后，还没有内容时也是共享着的
     assert.equal(await choose(true), true)
     await rm(team, { recursive: true })
-    assert.equal(await isShared(), true)
+    assert.equal(await rename('Shop'), true)
     // 又去掉了，是明确选过不用的：还没有内容也要记下来，否则队友一共享就又自动打开了
     assert.equal(await choose(false), false)
     await putFiles(team, { 'a.md': 'Use pnpm.' })
     assert.equal(await isShared(), false)
 
-    // 新建时也一样
-    for (const shared of [true, false]) {
+    // 新建时也一样，没点过的跟着团队
+    for (const shared of [true, false, undefined]) {
         const saved = await projects.save({ name: 'New', folders: [app], shared })
-        assert.ok(saved.ok && saved.project.shared === shared)
-        assert.equal((await projects.get(saved.project.id))?.shared, shared)
+        assert.ok(saved.ok && saved.project.shared === (shared ?? true))
+        assert.equal((await projects.get(saved.project.id))?.shared, shared ?? true)
     }
     // 改设定从不动团队的文件
     assert.deepEqual(await readdir(team), ['a.md'])

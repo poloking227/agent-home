@@ -31,8 +31,8 @@ export async function createWorkspace(t: TestContext): Promise<Workspace> {
     return { root, dataDir, app, projects: new ProjectStore(dataDir) }
 }
 
-/** 新建一个项目，返回它的 id */
-export async function createProject({ projects, app }: Workspace, name = 'Shop', shared = false): Promise<string> {
+/** 新建一个项目，返回它的 id。没有给 shared 就是没点过那个勾 */
+export async function createProject({ projects, app }: Workspace, name = 'Shop', shared?: boolean): Promise<string> {
     const saved = await projects.save({ name, folders: [app], shared })
     if (!saved.ok) throw new Error(`Could not create the test project: ${saved.error}`)
     return saved.project.id
