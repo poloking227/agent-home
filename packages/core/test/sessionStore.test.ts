@@ -218,10 +218,24 @@ test('what a bot saved, and that it was undone, comes back with the chat', async
         { type: 'doc_saved', title: 'Plan', created: true },
         { type: 'turn_end', reason: 'end_turn' },
         { type: 'memory_undone', changeId: 'a' },
+        // 和团队共享着的，后来挪到了自己的那边
+        { type: 'memory_saved', changeId: 'c', change: { after: { text: 'Use pnpm.', updatedAt: 60_000, by: 'Frontend', shared: true, file: '2026-12-25-3fa91c.md' }, at: 1 }, sharing: true },
+        { type: 'memory_moved', changeId: 'c', change: { after: { text: 'Use pnpm.', updatedAt: 60_000, by: 'Frontend' }, at: 1 } },
     ]
     for (const entry of entries) recorder.add(entry)
     // 被手动改坏的，跳过
-    for (const bad of [{ type: 'memory_saved', changeId: 'b', change: {} }, { type: 'memory_undone' }, { type: 'doc_saved', title: 'x' }, { type: 'doc_saved', title: 'x', created: true, lines: 3 }]) {
+    const change = { after: { text: 'Use pnpm.' }, at: 0 }
+    const broken = [
+        { type: 'memory_saved', changeId: 'b', change: {} },
+        { type: 'memory_saved', changeId: 'b', change, sharing: 'yes' },
+        { type: 'memory_saved', changeId: 'b', change: { after: { text: 'x', shared: true, file: '../../x.md' }, at: 0 } },
+        { type: 'memory_moved', changeId: 'b' },
+        { type: 'memory_moved', change },
+        { type: 'memory_undone' },
+        { type: 'doc_saved', title: 'x' },
+        { type: 'doc_saved', title: 'x', created: true, lines: 3 },
+    ]
+    for (const bad of broken) {
         await appendFile(path.join(folder, 'events.jsonl'), `\n${JSON.stringify(bad)}`)
     }
     assert.deepEqual(await store.readHistory(projectId, ID), [{ type: 'user', text: 'hi' }, ...entries])

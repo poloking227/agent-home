@@ -1,4 +1,5 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, ProjectDraft, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import { moveAt } from './memory/memoryEdit.ts'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -50,12 +51,29 @@ export async function resumeSession(projectId: string, sessionId: string, choice
     return window.agentHome?.resumeSession(projectId, sessionId, choice) ?? { ok: false, error: 'The browser preview cannot connect to an agent.' }
 }
 
-/** 保存项目。在浏览器里预览时不真的保存，直接当作成功，方便调界面 */
+/** 在浏览器里预览时的项目，第一个和团队共享，第二个没有。新建和改过的也放进来，关掉页面就没了 */
+const previewProjects: Project[] = [
+    { id: 'preview-shared', name: 'Shop', folders: ['/Users/demo/Projects/shop-web', '/Users/demo/Projects/shop-api'], shared: true },
+    { id: 'preview-own', name: 'Blog', folders: ['/Users/demo/Projects/blog'], shared: false },
+]
+
+/** 全部项目。在浏览器里预览时有两个假的 */
+export async function listProjects(): Promise<Project[]> {
+    return window.agentHome?.listProjects() ?? [...previewProjects]
+}
+
+/** 保存项目。在浏览器里预览时只记在内存里 */
 export async function saveProject(draft: ProjectDraft): Promise<SaveProjectResult> {
-    if (!window.agentHome) {
-        return { ok: true, project: { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders } }
-    }
-    return window.agentHome.saveProject(draft)
+    if (window.agentHome) return window.agentHome.saveProject(draft)
+    const project = { id: draft.id ?? `preview-${Date.now()}`, name: draft.name || 'Preview', folders: draft.folders, shared: draft.shared }
+    const at = previewProjects.findIndex(({ id }) => id === project.id)
+    previewProjects.splice(at < 0 ? previewProjects.length : at, 1, project)
+    return { ok: true, project }
+}
+
+/** 主文件夹里有没有团队共享的内容。在浏览器里预览时，只有上面那个共享的项目的主文件夹里有 */
+export async function hasSharedContent(folder: string): Promise<boolean> {
+    return window.agentHome?.hasSharedContent(folder) ?? folder === '/Users/demo/Projects/shop-web'
 }
 
 /** 本机的 agent。在浏览器里预览时返回假的，方便调界面 */
@@ -73,19 +91,38 @@ export async function saveBot(projectId: string, draft: BotDraft): Promise<SaveB
     return window.agentHome?.saveBot(projectId, draft) ?? { ok: true, bot: { ...draft, id: draft.id ?? `preview-${Date.now()}` } }
 }
 
-/** 项目的全部记忆。在浏览器里预览时没有 */
-export async function readMemory(projectId: string): Promise<Memory[]> {
-    return window.agentHome?.readMemory(projectId) ?? []
+/** 在浏览器里预览时，上面两个项目的记忆。没有共享的那个只看得到后面两条自己的，新建的项目里没有记忆 */
+const PREVIEW_MEMORY: Memory[] = [
+    { text: 'Amounts are stored in cents.', updatedAt: Date.UTC(2026, 11, 2), person: 'Li Wei', shared: true, file: '2026-12-02-7c0d.md' },
+    { text: 'Use pnpm, not npm.', updatedAt: Date.UTC(2026, 11, 2), shared: true, file: '2026-12-02-a41f.md' },
+    { text: '', shared: true, file: '2026-12-02-4e1b.md', problem: 'conflict' },
+    { text: 'Keep existing endpoints working, and add a new version when a response has to change.', updatedAt: Date.UTC(2026, 11, 15), person: 'Li Wei', by: 'Reviewer', shared: true, file: '2026-12-15-90b2.md' },
+    { text: 'Reply to me in Chinese.', updatedAt: Date.UTC(2026, 11, 21), by: 'Frontend' },
+    { text: 'The test shop on this computer runs on port 4100.', updatedAt: Date.UTC(2026, 11, 22) },
+]
+
+/** 项目的全部记忆。在浏览器里预览时是假的 */
+export async function readMemory(projectId: string): Promise<ProjectMemory> {
+    if (window.agentHome) return window.agentHome.readMemory(projectId)
+    const sharing = previewProjects.some(({ id, shared }) => id === projectId && shared)
+    const items = ['preview-shared', 'preview-own'].includes(projectId) ? PREVIEW_MEMORY : []
+    return { items: items.filter(({ shared }) => sharing || !shared), sharing }
 }
 
-/** 保存项目的记忆，previous 是改之前的。在浏览器里预览时不真的保存，直接当作成功 */
+/** 保存项目的记忆，previous 是改之前的。在浏览器里预览时不真的保存，直接当作成功，只给团队新加的起个文件名 */
 export async function saveMemory(projectId: string, items: Memory[], previous: Memory[]): Promise<SaveMemoryResult> {
-    return window.agentHome?.saveMemory(projectId, items, previous) ?? { ok: true, items }
+    return window.agentHome?.saveMemory(projectId, items, previous) ?? { ok: true, items: items.map((item, index) => (item.shared && !item.file ? { ...item, file: `preview-${Date.now()}-${index}.md` } : item)) }
 }
 
 /** 撤销 bot 在某个会话里对记忆的一次修改。在浏览器里预览时不真的撤销，直接当作成功 */
 export async function undoMemory(projectId: string, sessionId: string, saved: MemorySavedEvent): Promise<UndoMemoryResult> {
     return window.agentHome?.undoMemory(projectId, sessionId, saved) ?? { ok: true }
+}
+
+/** 把 bot 在某个会话里存的一条记忆挪到另一边。在浏览器里预览时不真的挪，直接当作成功 */
+export async function moveMemory(projectId: string, sessionId: string, saved: MemorySavedEvent): Promise<MoveMemoryResult> {
+    const { change } = saved
+    return window.agentHome?.moveMemory(projectId, sessionId, saved) ?? { ok: true, change: { ...change, after: change.after && moveAt([change.after], 0)[0] } }
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { Bot, MemoryChange, PermissionMode, PermissionOption } from '@agent-home/core'
+import type { Bot, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
@@ -31,7 +31,9 @@ type ChatViewProps = {
     onReload: () => void
     onChoosePermission: (requestId: string, option: PermissionOption) => void
     /** 撤销 bot 对记忆的一次修改 */
-    onUndoMemory: (changeId: string, change: MemoryChange) => Promise<void>
+    onUndoMemory: (changeId: string) => Promise<void>
+    /** 把 bot 存的一条记忆挪到另一边：团队的变成自己的，自己的变成团队的 */
+    onMoveMemory: (changeId: string) => Promise<void>
     /** 去看 bot 改过的文档，打不开时返回原因 */
     onOpenDoc: (doc: SavedDoc) => Promise<string | undefined>
     onChangePermissionMode: (mode: PermissionMode) => void
@@ -43,7 +45,7 @@ type ChatViewProps = {
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onOpenDoc, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onMoveMemory, onOpenDoc, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     // bot 的页面要从头看起，职责可能很长，所以一开始不跟；发出消息后下面会改成 true
@@ -115,7 +117,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                             group.kind === 'tools' ? (
                                 <ToolCallGroup key={group.items[0]?.id} items={group.items} active={group.active} paused={waitingForUser} />
                             ) : group.kind === 'saved' ? (
-                                <SavedRows key={group.items[0]?.id} items={group.items} onUndo={({ id, change }) => onUndoMemory(id, change)} onOpenDoc={({ doc }) => onOpenDoc(doc)} />
+                                <SavedRows key={group.items[0]?.id} items={group.items} onUndo={({ id }) => onUndoMemory(id)} onMove={({ id }) => onMoveMemory(id)} onOpenDoc={({ doc }) => onOpenDoc(doc)} />
                             ) : (
                                 <ChatItemView
                                     key={group.item.id}

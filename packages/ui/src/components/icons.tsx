@@ -124,6 +124,26 @@ export function SkillIcon(props: IconProps) {
     )
 }
 
+/** 团队：和团队共享 */
+export function PeopleIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="6" cy="5.3" r="2.5" />
+            <path d="M1.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2M10.7 3a2.5 2.5 0 0 1 0 4.6M12.2 9.7c1.5.6 2.3 1.9 2.3 3.8" />
+        </Svg>
+    )
+}
+
+/** 一个人：只有自己有 */
+export function PersonIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="8" cy="5.3" r="2.5" />
+            <path d="M3.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2" />
+        </Svg>
+    )
+}
+
 export function TrashIcon(props: IconProps) {
     return (
         <Svg {...props}>

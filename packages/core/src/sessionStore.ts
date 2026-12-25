@@ -238,6 +238,8 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
         case 'skills_updated':
             return true
         case 'memory_saved':
+            return isText(data.changeId) && isMemoryChange(data.change) && (data.sharing === undefined || data.sharing === true)
+        case 'memory_moved':
             return isText(data.changeId) && isMemoryChange(data.change)
         case 'memory_undone':
             return isText(data.changeId)

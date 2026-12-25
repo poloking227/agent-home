@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentEvent, DocSavedEvent, HistoryEntry, MemorySavedEvent, ModelSettings, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, DocSavedEvent, HistoryEntry, MemoryChange, MemorySavedEvent, ModelSettings, SessionEvent } from '@agent-home/core'
 import {
     addUserMessage,
     applyEvent,
@@ -9,6 +9,7 @@ import {
     choosePermission,
     endTurnLocally,
     failSwitch,
+    finishMove,
     finishStarting,
     finishUndo,
     hasUnsentMessage,
@@ -20,7 +21,7 @@ import {
     type SessionView,
 } from '../src/chat/chatState.ts'
 
-const PROJECT = { id: 'p', name: 'Shop', folders: ['/work/app'] }
+const PROJECT = { id: 'p', name: 'Shop', folders: ['/work/app'], shared: false }
 const SESSION_ID = 'from-main'
 const MODEL: ModelSettings = { models: [], modelId: 'm1', efforts: [], effortId: 'low' }
 
@@ -237,4 +238,50 @@ test('what a bot saved comes back with the history, also what was undone later',
     const restored = only(restoreHistory([saved], saved.id, entries))
     const { type: _, ...doc } = docSaved({ note: 'Last' })
     assert.deepEqual(withoutIds(restored), [{ kind: 'user', text: 'hi' }, { kind: 'saved-memory', change: REMEMBERED.change, undone: true, problem: undefined }, { kind: 'saved-doc', doc }])
+})
+
+const SHARED: MemorySavedEvent = { type: 'memory_saved', changeId: 's', sharing: true, change: { after: { text: 'Use pnpm.', by: 'Frontend', shared: true, file: '1.md' }, at: 0 } }
+const MOVED: MemoryChange = { after: { text: 'Use pnpm.', by: 'Frontend' }, at: 2 }
+const memoryItems = ({ items }: SessionView) => items.flatMap((item) => (item.kind === 'saved-memory' ? [item] : []))
+
+test('only memories saved while sharing say where they are', () => {
+    const [shared, own] = memoryItems(receive(say(ready(), 'hi'), SHARED, REMEMBERED))
+    assert.equal(shared?.sharing, true)
+    // 没有共享时，和以前完全一样，连这一项都没有
+    assert.equal(own && 'sharing' in own, false)
+})
+
+test('a saved memory can be moved to the other side, and undone or moved again from there', () => {
+    const session = receive(say(ready(), 'hi'), SHARED, REMEMBERED)
+    const move = (result: Parameters<typeof finishMove>[3], from = session): SessionView => only(finishMove([from], from.id, 's', result))
+    const problem = (from: SessionView) => memoryItems(from)[0]?.problem
+
+    assert.equal(problem(move({ ok: false, error: 'x' })), 'moveFailed')
+    assert.equal(problem(move({ ok: false, error: 'x', changed: true })), 'moveChanged')
+    const failed = move({ ok: false, error: 'x', notSharing: true })
+    assert.equal(problem(failed), 'notSharing')
+    // 没挪成的，还是原来的样子
+    assert.deepEqual(memoryItems(failed)[0]?.change, SHARED.change)
+
+    // 再试一次成功了：换成新的 change，原来的说明去掉，别的不受影响
+    const moved = move({ ok: true, change: MOVED }, failed)
+    assert.deepEqual(memoryItems(moved)[0], { kind: 'saved-memory', id: 's', sharing: true, change: MOVED, problem: undefined })
+    assert.deepEqual(memoryItems(moved)[1], memoryItems(session)[1])
+
+    // 挪过以后撤销没成，再撤销成功
+    const notUndone = only(finishUndo([moved], moved.id, 's', { ok: false, error: 'x', changed: true }))
+    assert.equal(problem(notUndone), 'changed')
+    const undone = only(finishUndo([notUndone], moved.id, 's', { ok: true }))
+    assert.deepEqual(memoryItems(undone)[0], { kind: 'saved-memory', id: 's', sharing: true, change: MOVED, undone: true, problem: undefined })
+})
+
+test('a memory moved earlier comes back where it was moved to', () => {
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
+    const back: MemoryChange = { after: { text: 'Use pnpm.', by: 'Frontend', shared: true, file: '2.md' }, at: 0 }
+    const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, SHARED, REMEMBERED, { type: 'turn_end', reason: 'end_turn' }, { type: 'memory_moved', changeId: 's', change: MOVED }]
+    const restore = (...more: HistoryEntry[]) => memoryItems(only(restoreHistory([saved], saved.id, [...entries, ...more])))
+    assert.deepEqual(restore().map(({ change }) => change), [MOVED, REMEMBERED.change])
+    // 挪了几次，以最后一次为准；之后撤销了也看得出
+    const [item] = restore({ type: 'memory_moved', changeId: 's', change: back }, { type: 'memory_undone', changeId: 's' })
+    assert.deepEqual([item?.change, item?.undone, item?.sharing], [back, true, true])
 })

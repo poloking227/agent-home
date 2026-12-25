@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { Bot, CreateSessionResult, HistoryEntry, ModelSettings, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoMemoryResult } from '@agent-home/core'
+import type { Bot, CreateSessionResult, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoMemoryResult } from '@agent-home/core'
 import {
     AgentSession,
     Briefing,
     chatInstructions,
+    describeMissing,
     isMemoryChange,
     isPermissionMode,
     ProjectTools,
@@ -183,7 +184,9 @@ export function registerSessionHandlers(): void {
             return
         }
         // 命令不能带，留到下一条消息。读不出来时照常发，agent 仍然用它知道的那份
-        const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update({ memory, docs, skills: skills?.list }))
+        // 只有团队的记忆读不出来也算：只发自己的话，agent 会以为团队的都没有了
+        const latest = { memory: memory.sharedFailed ? undefined : memory.text, docs, skills: skills?.list }
+        const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update(latest))
         for (const event of update?.events ?? []) open.send(event)
         if (skills) open.session.namedFolders = namedFoldersOf(docsFolder, skills.folders)
         open.tools.startTurn()
@@ -206,6 +209,21 @@ export function registerSessionHandlers(): void {
         } catch (error) {
             console.error('[sessions] undoing a memory change failed:', error)
             return { ok: false, error: 'The memory could not be changed.' }
+        }
+    })
+
+    ipcMain.handle('agent-home:move-memory', async (_event, projectId: unknown, sessionId: unknown, saved: unknown): Promise<MoveMemoryResult> => {
+        const { changeId, change } = (saved ?? {}) as Record<string, unknown>
+        if (typeof projectId !== 'string' || typeof sessionId !== 'string' || typeof changeId !== 'string' || !isMemoryChange(change)) return { ok: false, error: 'Invalid memory change' }
+        try {
+            // 会话没有开着也要记下来，和撤销时一样
+            const recorder = sessions.get(sessionId)?.recorder ?? sessionStore.recorder(projectId, sessionId)
+            const result = await memoryStore.move(projectId, change)
+            if (result.ok) recorder.add({ type: 'memory_moved', changeId, change: result.change })
+            return result
+        } catch (error) {
+            console.error('[sessions] moving a memory failed:', error)
+            return { ok: false, error: 'The memory could not be moved.' }
         }
     })
 
@@ -302,11 +320,14 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         ])
         starting.signal.throwIfAborted()
         // 恢复的会话也用现在的：agent 暂时还是照以前的做，但压缩聊天内容以后，会用这里的重新开头
-        const atStart: ProjectNotes = { memory: memory ?? known?.memory ?? '', docs: docs ?? known?.docs ?? '', skills: skills?.list ?? known?.skills ?? '' }
+        // 团队的记忆读不出来时，新会话只带自己的；恢复的还是用它知道的那份，说不准它知道哪份时才只带自己的
+        const memoryAtStart = (known && memory.sharedFailed ? known.memory : undefined) ?? memory.text ?? known?.memory ?? ''
+        const atStart: ProjectNotes = { memory: memoryAtStart, docs: docs ?? known?.docs ?? '', skills: skills?.list ?? known?.skills ?? '' }
         const tools = new ProjectTools({
             projectId: info.projectId,
             memory: memoryStore,
             docs: docStore,
+            sharing: memory.sharing,
             botName: async () => (await botStore.get(info.projectId, info.botId))?.name ?? '',
             onSaved: (event, written) => {
                 const open = sessions.get(id)
@@ -314,17 +335,17 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
                 send(event)
             },
         })
-        const instructions = (hasTools: boolean): string | undefined => chatInstructions(role, atStart, docsFolder, hasTools)
+        const instructions = (hasTools: boolean): string | undefined => chatInstructions(role, atStart, docsFolder, hasTools, memory.sharing)
         const session = await AgentSession.start({ ...options, instructions, tools: tools.tools, namedFolders: namedFoldersOf(docsFolder, skills?.folders) }, send, starting.signal)
         const { permissionMode } = options
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
         const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
-        const open: OpenSession = { ...info, session, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known), permissionMode, send, recorder }
+        const open: OpenSession = { ...info, session, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder }
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
-        const missing = known ? undefined : describeMissing({ memory, docs, skills })
+        const missing = known ? undefined : describeMissing({ memory: memory.text, 'shared memory': !memory.sharedFailed, docs, skills })
         const notice = [missing, session.notice].filter(Boolean).join(' ') || undefined
         return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice }
     } catch (error) {
@@ -333,14 +354,6 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     } finally {
         startingSessions.delete(starting)
     }
-}
-
-/** 新会话没能带上什么，可以直接显示给用户。读不出来的是 undefined，都读出来了就没有说明 */
-function describeMissing(read: Record<'memory' | 'docs' | 'skills', unknown>): string | undefined {
-    const names = Object.entries(read).flatMap(([name, value]) => (value === undefined ? [name] : []))
-    if (names.length === 0) return undefined
-    const text = names.length === 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-    return `${text.charAt(0).toUpperCase()}${text.slice(1)} could not be loaded, so this chat started without ${text === 'memory' ? 'it' : 'them'}.`
 }
 
 /** 步骤里要换成名字的文件夹：项目的文档，和选用的 skill */

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { TestContext } from 'node:test'
 import { DocStore } from '../src/docStore.ts'
+import { MemoryStore } from '../src/memoryStore.ts'
 import { ProjectStore } from '../src/projectStore.ts'
 
 /** 几个测试文件共用的准备工作。文件名不带 .test，所以不会被当成测试运行 */
@@ -31,8 +32,8 @@ export async function createWorkspace(t: TestContext): Promise<Workspace> {
 }
 
 /** 新建一个项目，返回它的 id */
-export async function createProject({ projects, app }: Workspace, name = 'Shop'): Promise<string> {
-    const saved = await projects.save({ name, folders: [app] })
+export async function createProject({ projects, app }: Workspace, name = 'Shop', shared = false): Promise<string> {
+    const saved = await projects.save({ name, folders: [app], shared })
     if (!saved.ok) throw new Error(`Could not create the test project: ${saved.error}`)
     return saved.project.id
 }
@@ -66,6 +67,31 @@ export async function openProject(t: TestContext): Promise<DocWorkspace> {
         folder: path.join(projectFolder, 'docs'),
         historyFolder: path.join(projectFolder, 'doc-history'),
         titles: async () => (await store.list(projectId)).map((doc) => doc.title),
+    }
+}
+
+/** 测试里用户的 git 名字。不能用真的去问 git，每台电脑上的设置不一样 */
+export const YOU = 'poloking'
+
+export type SharedWorkspace = Workspace & {
+    projectId: string
+    store: MemoryStore
+    /** 自己的记忆，一开始不存在 */
+    own: string
+    /** 团队的记忆所在的文件夹，一开始也不存在 */
+    team: string
+}
+
+/** 测试共享的记忆用的，已经建好了一个打开了共享的项目 */
+export async function openShared(t: TestContext): Promise<SharedWorkspace> {
+    const workspace = await createWorkspace(t)
+    const projectId = await createProject(workspace, 'Shop', true)
+    return {
+        ...workspace,
+        projectId,
+        store: new MemoryStore(workspace.projects, async () => YOU),
+        own: path.join(workspace.dataDir, 'projects', projectId, 'memory.md'),
+        team: path.join(workspace.app, '.agents', 'agent-home', 'memory'),
     }
 }
 

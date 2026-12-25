@@ -18,6 +18,7 @@ const api: AgentHomeApi = {
     /** 项目相关的方法，主进程那边在 main/projects.ts 里登记 */
     listProjects: () => ipcRenderer.invoke('agent-home:list-projects'),
     checkFolders: (folders) => ipcRenderer.invoke('agent-home:check-folders', folders),
+    hasSharedContent: (folder) => ipcRenderer.invoke('agent-home:has-shared-content', folder),
     saveProject: (draft) => ipcRenderer.invoke('agent-home:save-project', draft),
     deleteProject: (projectId) => ipcRenderer.invoke('agent-home:delete-project', projectId),
 
@@ -33,6 +34,7 @@ const api: AgentHomeApi = {
     readMemory: (projectId) => ipcRenderer.invoke('agent-home:read-memory', projectId),
     saveMemory: (projectId, items, previous) => ipcRenderer.invoke('agent-home:save-memory', projectId, items, previous),
     undoMemory: (projectId, sessionId, saved) => ipcRenderer.invoke('agent-home:undo-memory', projectId, sessionId, saved),
+    moveMemory: (projectId, sessionId, saved) => ipcRenderer.invoke('agent-home:move-memory', projectId, sessionId, saved),
 
     /** 项目的文档，主进程那边在 main/docs.ts 里登记 */
     listDocs: (projectId) => ipcRenderer.invoke('agent-home:list-docs', projectId),

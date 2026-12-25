@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ipcMain } from 'electron'
 import type { Project, ProjectDraft, SaveProjectResult } from '@agent-home/core'
-import { ProjectStore } from '@agent-home/core/node'
+import { hasSharedContent, ProjectStore } from '@agent-home/core/node'
 
 /**
  * 主进程里的项目管理：把 core 的 ProjectStore 接到 IPC 上。
@@ -27,6 +27,11 @@ export function registerProjectHandlers(closeProjectSessions: (projectId: string
     ipcMain.handle('agent-home:check-folders', (_event, folders: unknown): Promise<(string | null)[]> => {
         if (!isStringArray(folders)) throw new Error('Invalid folders')
         return projectStore.checkFolders(folders)
+    })
+
+    ipcMain.handle('agent-home:has-shared-content', (_event, folder: unknown): Promise<boolean> => {
+        if (typeof folder !== 'string') throw new Error('Invalid folder')
+        return hasSharedContent(folder)
     })
 
     ipcMain.handle('agent-home:save-project', async (_event, draft: unknown): Promise<SaveProjectResult> => {
@@ -56,6 +61,6 @@ function isStringArray(value: unknown): value is string[] {
 /** 参数来自网页，类型不可信，要检查 */
 function isProjectDraft(value: unknown): value is ProjectDraft {
     if (typeof value !== 'object' || value === null) return false
-    const { id, name, folders } = value as Record<string, unknown>
-    return (id === undefined || typeof id === 'string') && typeof name === 'string' && isStringArray(folders)
+    const { id, name, folders, shared } = value as Record<string, unknown>
+    return (id === undefined || typeof id === 'string') && typeof name === 'string' && isStringArray(folders) && typeof shared === 'boolean'
 }
