@@ -289,9 +289,9 @@ test('its own change may be lost in a compaction, too', () => {
 test('the skills come before everything an agent should rather follow, and say where they are', () => {
     const text = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON, skills: `${NOTES}\n${POLISH}` }, FOLDER, true) ?? ''
     assert.match(text, /^Keeping the project memory[^]*\n\nProject skills\.[^]*<project_skills>\n- release-notes: [^\n]*\n- ui-polish: [^\n]*\n<\/project_skills>[^]*\n\nProject docs\.[^]*\n\nProject memory\.[^]*\n\nReview code\.\n\n[^]*use this order/)
-    assert.match(text, /3\. the project docs, 4\. the project skills, 5\. AGENTS\.md files/)
-    assert.match(text, /Drop a step in a skill that conflicts with your role, the project memory or the project docs/)
-    assert.match(text, /The user set the role, the memory, the docs and the skills for this app on purpose/)
+    assert.match(text, /3\. the project docs, 4\. AGENTS\.md files, 5\. the project skills, 6\. anything/)
+    assert.match(text, /Drop a step in a skill that conflicts with your role, the project memory, the project docs or an AGENTS\.md file, even if you read it later/)
+    assert.match(text, /The user set the role, the memory and the docs for this app on purpose, so they override it/)
     // 脚本在哪要说两遍，第二遍在最后，否则它会去项目的文件夹里找
     assert.match(text, /scripts\/run\.sh in \/a\/b\/SKILL\.md means \/a\/b\/scripts\/run\.sh\. Always write the full path/)
     assert.match(text, /Run them by their full path, like sh \/a\/b\/scripts\/run\.sh, even where a skill writes sh scripts\/run\.sh\.$/)
@@ -299,9 +299,9 @@ test('the skills come before everything an agent should rather follow, and say w
 
 test('a project with skills but without docs does not mention docs', () => {
     const text = chatInstructions(undefined, notes({ skills: POLISH }), FOLDER, false) ?? ''
-    assert.match(text, /^Project skills\.[^]*2\. the project memory, 3\. the project skills, 4\. AGENTS\.md files/)
-    assert.match(text, /conflicts with your role or the project memory, even if you read it later/)
-    assert.match(text, /The user set the role, the memory and the skills for this app on purpose[^]*conflicts with any of them/)
+    assert.match(text, /^Project skills\.[^]*2\. the project memory, 3\. AGENTS\.md files, 4\. the project skills/)
+    assert.match(text, /conflicts with your role, the project memory or an AGENTS\.md file, even if you read it later/)
+    assert.match(text, /The user set the role and the memory for this app on purpose[^]*conflicts with either of them/)
     assert.doesNotMatch(text, /docs/)
 })
 
@@ -314,7 +314,7 @@ test('a changed list of skills replaces the ones from before, including the one 
     const briefing = brief({ memory: '- Use pnpm.', skills: POLISH })
     const latest = notes({ memory: '- Use pnpm.', skills: `${NOTES}\n${POLISH}` })
     const update = briefing.update(latest)
-    assert.match(update?.note ?? '', /project skills have changed\.[^]*release-notes[^]*replaces every earlier list of skills[^]*not listed any more, do not use it[^]*Always write the full path[^]*3\. the project skills[^]*Run them by their full path[^]*Do not reply to this note\./)
+    assert.match(update?.note ?? '', /project skills have changed\.[^]*release-notes[^]*replaces every earlier list of skills[^]*not listed any more, do not use it[^]*Always write the full path[^]*4\. the project skills[^]*Run them by their full path[^]*Do not reply to this note\./)
     assert.doesNotMatch(update?.note ?? '', /<project_memory>|<project_docs>/)
     assert.deepEqual(update?.events, [{ type: 'skills_updated' }])
     assert.equal(briefing.current.skills, null)

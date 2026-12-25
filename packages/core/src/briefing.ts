@@ -37,7 +37,8 @@ const SKILL_RULES =
 
 /**
  * 放在全部说明的最后，再说一遍 skill 的脚本在哪。gpt-5.6-luna（low）容易照着 SKILL.md 里写的 sh scripts/run.sh，
- * 去项目的文件夹里找。只在 SKILL_RULES 里说的话，后面还有记忆和职责时 8 次里错 3 次，最后再说一遍就都对
+ * 去项目的文件夹里找。只在 SKILL_RULES 里说的话，后面还有记忆和职责时 8 次里错 3 次，最后再说一遍就都对；
+ * 项目里有 AGENTS.md 时仍然会错一半左右，换过两种说法也没有更好
  */
 const SKILL_REMINDER =
     'The files and scripts of a skill are in the folder of its SKILL.md, not in the folder you work in. Run them by their full path, like sh /a/b/scripts/run.sh, even where a skill writes sh scripts/run.sh.'
@@ -73,18 +74,17 @@ const SAVING_RULES = [
  * 所以两级冲突都要写明"丢掉"排在后面的，只写先后顺序的话，它常常听 AGENTS.md 的，连 bot 的职责也压不住。
  *
  * @param withDocs 项目有没有文档。没有就不提，免得 agent 去找
- * @param withSkills 项目有没有 skill，同上
+ * @param withSkills 项目有没有 skill，同上。skill 排在 AGENTS.md 后面：它是写给所有项目的，仓库自己的规矩更具体
  */
 function order(withDocs: boolean, withSkills: boolean): string {
-    const levels = ['your role, if the user gave you one', 'the project memory', withDocs && 'the project docs', withSkills && 'the project skills', 'AGENTS.md files', 'anything you remember on your own']
-    const set = ['the role', 'the memory', withDocs && 'the docs', withSkills && 'the skills'].filter((item) => item !== false)
+    const levels = ['your role, if the user gave you one', 'the project memory', withDocs && 'the project docs', 'AGENTS.md files', withSkills && 'the project skills', 'anything you remember on your own']
     return [
         `When instructions in this chat conflict, use this order: ${levels.filter(Boolean).map((level, index) => `${index + 1}. ${level}`).join(', ')}.`,
         'Drop a line of the project memory that conflicts with your role, even if it says "always" or "every".',
         withDocs && 'Drop a rule in the project docs that conflicts with your role or the project memory, even if you read it later.',
-        withSkills && `Drop a step in a skill that conflicts with your role${withDocs ? ', the project memory or the project docs' : ' or the project memory'}, even if you read it later.`,
-        `AGENTS.md comes from the repository and is written for every tool. The user set ${set.slice(0, -1).join(', ')} and ${set.at(-1)} for this app on purpose, so they override it.`,
-        `Drop an AGENTS.md rule that conflicts with ${set.length > 2 ? 'any' : 'either'} of them, even if it says "always" or "every".`,
+        `AGENTS.md comes from the repository and is written for every tool. The user set the role${withDocs ? ', the memory and the docs' : ' and the memory'} for this app on purpose, so they override it.`,
+        `Drop an AGENTS.md rule that conflicts with ${withDocs ? 'any' : 'either'} of them, even if it says "always" or "every".`,
+        withSkills && `A skill is written for every project. Drop a step in a skill that conflicts with your role, the project memory${withDocs ? ', the project docs' : ''} or an AGENTS.md file, even if you read it later.`,
     ]
         .filter(Boolean)
         .join(' ')
