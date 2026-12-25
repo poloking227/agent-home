@@ -8,11 +8,17 @@ const execFileAsync = promisify(execFile)
 
 /** 有没有还没解决的合并冲突的标记。一般是 7 个符号，仓库可以用 .gitattributes 的 conflict-marker-size 改长，开头和结尾一样长 */
 export function hasConflict(text: string): boolean {
-    const lines = text.split('\n')
-    return lines.some((line, start) => {
-        const [, marker] = /^(<{7,}) /.exec(line) ?? []
-        return marker !== undefined && lines.some((other, index) => index > start && other.startsWith(`${'>'.repeat(marker.length)} `))
-    })
+    /**
+     * 前面出现过的开头，各有几个符号。只从头到尾看一遍：每个开头都往后找一次的话，200 KB 全是开头的文件要好几秒，
+     * 这期间整个 App 都不动，而仓库可能是从别处克隆来的
+     */
+    const started = new Set<number>()
+    for (const line of text.split('\n')) {
+        const [, marker = ''] = /^(<{7,}|>{7,}) /.exec(line) ?? []
+        if (marker.startsWith('<')) started.add(marker.length)
+        else if (started.has(marker.length)) return true
+    }
+    return false
 }
 
 /**

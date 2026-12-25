@@ -11,8 +11,15 @@ import { createWorkspace, putFiles } from './helpers.ts'
 
 test('only a start and an end of the same length are a conflict', () => {
     const marked = (start: number, end = start): string => `a\n${'<'.repeat(start)} HEAD\none\n${'='.repeat(start)}\ntwo\n${'>'.repeat(end)} main\nb`
-    for (const text of [marked(7), marked(7).replaceAll('\n', '\r\n'), marked(12)]) assert.equal(hasConflict(text), true, text)
+    for (const text of [marked(7), marked(7).replaceAll('\n', '\r\n'), marked(12), `<<<<<<<<< HEAD\n${marked(7)}`]) assert.equal(hasConflict(text), true, text)
     for (const text of ['', marked(6), marked(8, 7), '>>>>>>> main\n<<<<<<< HEAD', '<<<<<<<\n>>>>>>>', 'The marks are <<<<<<< HEAD and >>>>>>> main.']) assert.equal(hasConflict(text), false, text)
+})
+
+test('a file full of marks does not hold up the app', () => {
+    const startedAt = performance.now()
+    assert.equal(hasConflict('<<<<<<< HEAD\n'.repeat(40_000)), false)
+    // 每个开头都从头往后找一遍的话，要十几秒
+    assert.ok(performance.now() - startedAt < 2_000)
 })
 
 test('git says which files are not merged yet, until they are added', async (t) => {
