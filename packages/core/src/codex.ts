@@ -8,7 +8,7 @@
  * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
  * 由 session.ts 在启动会话时调用。
  *
- * 另外还有权限模式的翻译表 CODEX_MODE_IDS、让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote，怎么认命令 matchesCommand，以及怎么认 App 自己的工具 toOwnToolCall。
+ * 另外还有权限模式的翻译表 CODEX_MODE_IDS、让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote，关掉它自带的 skill 列表的 codexConfig，怎么认命令 matchesCommand，以及怎么认 App 自己的工具 toOwnToolCall。
  */
 import { execFile } from 'node:child_process'
 import { access, constants, readFile, stat } from 'node:fs/promises'
@@ -81,6 +81,19 @@ export function codexAcpEntry(): string {
     const packageJsonPath = require.resolve('@agentclientprotocol/codex-acp/package.json')
     const packageJson = require(packageJsonPath) as { bin: Record<string, string> }
     return path.join(path.dirname(packageJsonPath), packageJson.bin['codex-acp'] ?? 'dist/index.js')
+}
+
+/**
+ * 给 codex-acp 的环境变量 CODEX_CONFIG：只对我们启动的会话有效的 Codex 设置，不动用户的 config.toml。
+ *
+ * Codex 会把这台电脑上的全部 skill 都告诉模型，关掉它：项目选用了哪些由我们自己告诉它，见 briefing.ts。
+ * 用户在消息里写 $名字 点名的，它仍然会带上。Codex 在后台给会话起标题时照样会列，不影响聊天。在 0.172.0 上确认过。
+ *
+ * @param own 用户自己设的 CODEX_CONFIG，里面别的设置要留着
+ */
+export function codexConfig(own = process.env.CODEX_CONFIG): string {
+    const config = (own ? JSON.parse(own) : {}) as { skills?: object }
+    return JSON.stringify({ ...config, skills: { ...config.skills, include_instructions: false } })
 }
 
 /**

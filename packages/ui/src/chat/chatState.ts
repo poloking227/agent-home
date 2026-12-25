@@ -42,6 +42,8 @@ export type ChatItem =
     | { kind: 'memory'; id: string }
     /** 上面那条用户消息带上了新的文档列表 */
     | { kind: 'docs'; id: string }
+    /** 上面那条用户消息带上了新的 skill 列表 */
+    | { kind: 'skills'; id: string }
     /**
      * bot 改了一条记忆，id 就是 changeId。undone 表示用户已经撤销了；
      * problem 是刚才没撤销成的原因：changed 是它后来又变过，failed 是写不进去
@@ -162,6 +164,8 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
             return { ...session, items: [...session.items, { kind: 'memory', id: makeId('memory') }] }
         case 'docs_updated':
             return { ...session, items: [...session.items, { kind: 'docs', id: makeId('docs') }] }
+        case 'skills_updated':
+            return { ...session, items: [...session.items, { kind: 'skills', id: makeId('skills') }] }
         case 'memory_saved':
             return { ...session, items: [...session.items, { kind: 'saved-memory', id: event.changeId, change: event.change }] }
         case 'memory_undone':

@@ -19,6 +19,8 @@ export type StoredSession = SavedSession & {
     memory?: string | null
     /** agent 知道的文档列表，格式见 formatDocs，规则和 memory 一样 */
     docs?: string | null
+    /** agent 知道的 skill 列表，格式见 formatSkills，规则和 memory 一样 */
+    skills?: string | null
     /** agent 知道的存东西的规则是第几版，见 KnownNotes，规则和 memory 一样 */
     saving?: string | null
 }
@@ -76,7 +78,7 @@ export class SessionStore {
     }
 
     /** 更新会话的一部分设定。会话不存在时忽略 */
-    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs' | 'saving'>>): Promise<void> {
+    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs' | 'skills' | 'saving'>>): Promise<void> {
         const folder = this.folder(projectId, id)
         if (!folder) return
         await this.projects.withProject(projectId, async () => {
@@ -233,6 +235,7 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
             return isText(data.requestId) && isText(data.optionId)
         case 'memory_updated':
         case 'docs_updated':
+        case 'skills_updated':
             return true
         case 'memory_saved':
             return isText(data.changeId) && isMemoryChange(data.change)
@@ -257,12 +260,12 @@ function isPermissionOption(value: unknown): boolean {
 /** 不检查 modelSettings，由调用方单独处理 */
 function isStoredSession(data: unknown): data is StoredSession {
     if (!isObject(data)) return false
-    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, saving } = data
+    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, skills, saving } = data
     return (
         [id, botId, title, agentSessionId].every(isText) &&
         typeof updatedAt === 'number' &&
         isOptionalText(instructions) &&
-        [memory, docs, saving].every((known) => known === null || isOptionalText(known)) &&
+        [memory, docs, skills, saving].every((known) => known === null || isOptionalText(known)) &&
         isPermissionMode(permissionMode) &&
         Array.isArray(folders) &&
         folders.length > 0 &&

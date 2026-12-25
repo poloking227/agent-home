@@ -49,10 +49,10 @@ test('changing a session keeps the rest of it', async (t) => {
 
 test('what the agent knows of the memory and the docs is saved, but not listed', async (t) => {
     const { store, projectId, session } = await createSession(t)
-    const known = { memory: '- Use pnpm.', docs: '- 2026-12-24 15:30:07 Coupon rules.md', saving: '1' }
+    const known = { memory: '- Use pnpm.', docs: '- 2026-12-24 15:30:07 Coupon rules.md', skills: '- polish: Clean up a page. (file: /a/SKILL.md)', saving: '1' }
     await store.update(projectId, ID, known)
     const [listed] = await store.list(projectId)
-    assert.ok(listed && !('memory' in listed) && !('docs' in listed) && !('saving' in listed))
+    assert.ok(listed && !('memory' in listed) && !('docs' in listed) && !('skills' in listed) && !('saving' in listed))
     // 存过以后，别的改动不能把它弄丢
     await store.update(projectId, ID, { updatedAt: 2 })
     assert.deepEqual(await store.get(projectId, ID), { ...session, ...known, updatedAt: 2, modelSettings: undefined })
@@ -66,11 +66,11 @@ test('what the agent knows of the memory and the docs is saved, but not listed',
 test('a chat whose notes are not text is skipped', async (t) => {
     const { store, projectId, session, folder } = await createSession(t)
     const warnings = muteConsole(t, 'warn')
-    for (const wrong of [{ memory: 1 }, { docs: ['Coupon rules.md'] }, { saving: 1 }]) {
+    for (const wrong of [{ memory: 1 }, { docs: ['Coupon rules.md'] }, { skills: ['polish'] }, { saving: 1 }]) {
         await writeFile(path.join(folder, 'meta.json'), JSON.stringify({ ...session, ...wrong }))
         assert.equal(await store.get(projectId, ID), undefined)
     }
-    assert.equal(warnings(), 3)
+    assert.equal(warnings(), 4)
 })
 
 test('changing a deleted session does not bring it back', async (t) => {
@@ -140,6 +140,7 @@ test('pieces of one reply are saved as one entry, in order', async (t) => {
         { type: 'user', text: 'Go on' },
         { type: 'memory_updated' },
         { type: 'docs_updated' },
+        { type: 'skills_updated' },
         { type: 'turn_end', reason: 'end_turn' },
     ]
     for (const entry of entries) recorder.add(entry)
@@ -154,6 +155,7 @@ test('pieces of one reply are saved as one entry, in order', async (t) => {
         { type: 'user', text: 'Go on' },
         { type: 'memory_updated' },
         { type: 'docs_updated' },
+        { type: 'skills_updated' },
         { type: 'turn_end', reason: 'end_turn' },
     ])
 })

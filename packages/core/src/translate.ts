@@ -6,6 +6,12 @@ import type { ModelChoice, ModelSettings } from './model'
 import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReason, ToolCall, ToolCallUpdate } from '@agentclientprotocol/sdk/unstable'
 
 /**
+ * 项目用到的、不在它自己文件夹里的文件夹，路径很长，步骤里换成 name，比如 Project docs。
+ * folder 要是 agent 报告的那种路径，也就是真实路径
+ */
+export type NamedFolder = { folder: string; name: string }
+
+/**
  * 把 ACP 的 SessionUpdate 翻译成界面认识的 AgentEvent。
  * 由会话类在收到 session.nextUpdate() 的每条 update 时调用（任务 2），结果非 null 才发给界面。
  *
@@ -17,9 +23,9 @@ import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReaso
  * 界面用展开语法合并时要先去掉 undefined，否则会把旧值覆盖掉。
  *
  * @param folders 会话能用的文件夹，第一个是主文件夹。用来把步骤里的完整路径缩短
- * @param docsFolder 项目的文档所在的文件夹，同样用来缩短路径
+ * @param named 项目的文档、选用的 skill 所在的文件夹，同样用来缩短路径
  */
-export function toAgentEvent(update: SessionUpdate, folders: string[], docsFolder?: string): AgentEvent | null {
+export function toAgentEvent(update: SessionUpdate, folders: string[], named: NamedFolder[] = []): AgentEvent | null {
     switch (update.sessionUpdate) {
         case 'agent_message_chunk':
             /** 只处理文字；图片、音频等内容块目前界面显示不了，直接丢掉 */
@@ -43,7 +49,7 @@ export function toAgentEvent(update: SessionUpdate, folders: string[], docsFolde
         case 'tool_call':
             return {
                 type: 'tool_call',
-                ...describeStep(update, update.title, folders, docsFolder),
+                ...describeStep(update, update.title, folders, named),
                 toolCallId: update.toolCallId,
                 /** 新的工具调用没给状态，就是还没开始执行（ACP v2 的文档写明了新调用从 pending 开始） */
                 status: update.status ?? 'pending',
@@ -56,7 +62,7 @@ export function toAgentEvent(update: SessionUpdate, folders: string[], docsFolde
                  * ACP v1 里 null 和不给都当作"没变"。
                  * 注意 ACP v2 规定 status 为 null 表示重置回 pending，升级 v2 时这里要改。
                  */
-                ...(update.title ? describeStep(update, update.title, folders, docsFolder) : {}),
+                ...(update.title ? describeStep(update, update.title, folders, named) : {}),
                 status: update.status ?? undefined,
             }
         case 'compaction_update':
@@ -73,30 +79,28 @@ export function toAgentEvent(update: SessionUpdate, folders: string[], docsFolde
  * 改文件时只有 "Editing files"，看不出改了哪个。所以能从 ACP 的标准字段里确定操作对象时，换成"类型 + 对象"；
  * 确定不了就保留原话，不去解析标题里的文字：各家 agent 的说法不同，猜错比啰嗦更糟。
  */
-function describeStep(step: ToolCall | ToolCallUpdate, title: string, folders: string[], docsFolder?: string): { kind?: ToolCallKind; title: string } {
+function describeStep(step: ToolCall | ToolCallUpdate, title: string, folders: string[], named: NamedFolder[]): { kind?: ToolCallKind; title: string } {
     // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，靠这个区分
-    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title: nameDocs(title, docsFolder) }
+    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title: nameFolders(title, named) }
     const names = stepFiles(step)
-        .map((file) => shortenPath(file, folders, docsFolder))
+        .map((file) => shortenPath(file, folders, named))
         .join(', ')
     if (names && step.kind === 'read') return { kind: 'read', title: names }
     // 删除（delete）不能算成改文件，会误导用户，保留 agent 的原话
     if (names && step.kind === 'edit') return { kind: 'edit', title: names }
-    return { title: nameDocs(title, docsFolder) }
+    return { title: nameFolders(title, named) }
 }
 
-/** 步骤里项目的文档写在这个名字下面，比如 Project docs/Coupon rules.md。只写 docs 的话，会和用户代码里的 docs 文件夹分不清 */
-const DOCS_NAME = 'Project docs'
-
 /**
- * 命令或者 agent 的原话里提到文档的文件夹时，同样写成 Project docs。Codex 常把读文档和别的命令拼成一条，
+ * 命令或者 agent 的原话里提到有名字的文件夹时，同样换成名字。Codex 常把读文档和别的命令拼成一条，
  * 那段路径又很长，不换的话看不出读了哪篇。只换显示的文字，执行的还是原来的命令。
  * 后面紧跟着字母、数字或 - 的是名字相近的别的文件夹，不换。
  */
-function nameDocs(title: string, docsFolder: string | undefined): string {
-    if (docsFolder === undefined) return title
-    const [first = '', ...rest] = title.split(docsFolder)
-    return rest.reduce((text, part) => `${text}${/^[\w-]/.test(part) ? docsFolder : DOCS_NAME}${part}`, first)
+function nameFolders(title: string, named: NamedFolder[]): string {
+    return named.reduce((current, { folder, name }) => {
+        const [first = '', ...rest] = current.split(folder)
+        return rest.reduce((text, part) => `${text}${/^[\w-]/.test(part) ? folder : name}${part}`, first)
+    }, title)
 }
 
 /** 一个步骤涉及的文件，完整路径，去掉重复的 */
@@ -125,10 +129,11 @@ export function toPermissionTitle(step: ToolCallUpdate): string {
 /**
  * 缩短文件路径。主文件夹里的显示成相对路径（src/app.ts）；其他文件夹里的前面加上文件夹名（shop-api/config.ts），
  * 否则分不清是哪个文件夹的；都不在的保持完整路径，让用户看得出它在项目外面。
- * 项目的文档存在 App 自己的文件夹里，路径很长，写成 Project docs/Coupon rules.md。
+ * 有名字的文件夹里的写成 Project docs/Coupon rules.md 这样。
  */
-function shortenPath(file: string, folders: string[], docsFolder?: string): string {
-    if (docsFolder !== undefined && isInside(file, docsFolder)) return path.join(DOCS_NAME, path.relative(docsFolder, file))
+function shortenPath(file: string, folders: string[], named: NamedFolder[]): string {
+    const place = named.find((item) => isInside(file, item.folder))
+    if (place) return path.join(place.name, path.relative(place.folder, file))
     const folder = folders.find((item) => isInside(file, item))
     if (!folder) return file
     const relative = path.relative(folder, file)

@@ -267,6 +267,8 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
             return <div className="text-center text-xs text-ink-3">Memory updated</div>
         case 'docs':
             return <div className="text-center text-xs text-ink-3">Docs updated</div>
+        case 'skills':
+            return <div className="text-center text-xs text-ink-3">Skills updated</div>
         default: {
             const unreachable: never = item
             return unreachable

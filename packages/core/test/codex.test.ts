@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { globalAgentsMdNote, matchesCommand } from '../src/codex.ts'
+import { codexConfig, globalAgentsMdNote, matchesCommand } from '../src/codex.ts'
 import { createWorkspace } from './helpers.ts'
 
 test('without a global AGENTS.md there is no note, or Codex would ignore the one in the project', async (t) => {
@@ -52,6 +52,12 @@ test('a named pipe is skipped instead of waiting for it forever', { skip: proces
     const { root, app } = await createWorkspace(t)
     await promisify(execFile)('mkfifo', [path.join(root, 'AGENTS.md')])
     assert.equal(await globalAgentsMdNote(app, root), undefined)
+})
+
+test('Codex is told not to list the skills itself, whatever else the user has set', () => {
+    assert.deepEqual(JSON.parse(codexConfig('')), { skills: { include_instructions: false } })
+    const own = { model: 'x', skills: { include_instructions: true, bundled: { enabled: false } } }
+    assert.deepEqual(JSON.parse(codexConfig(JSON.stringify(own))), { model: 'x', skills: { include_instructions: false, bundled: { enabled: false } } })
 })
 
 test('only the commands the agent reported count, whatever their case', () => {

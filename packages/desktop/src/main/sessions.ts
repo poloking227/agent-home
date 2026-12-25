@@ -10,6 +10,7 @@ import {
     ProjectTools,
     SessionGoneError,
     type KnownNotes,
+    type NamedFolder,
     type ProjectNotes,
     type SessionOptions,
     type SessionRecorder,
@@ -20,6 +21,7 @@ import { docsForAgent, docStore } from './docs'
 import { memoryForAgent, memoryStore } from './memory'
 import { projectStore } from './projects'
 import { sessionStore } from './sessionStore'
+import { skillsForAgent } from './skills'
 
 /**
  * 主进程里的会话管理：把 core 的 AgentSession 接到 IPC 上。
@@ -47,7 +49,7 @@ type OpenSession = SessionInfo & {
     role?: string
     /** agent 改记忆和文档用的工具，每一轮开始时要告诉它 */
     tools: ProjectTools
-    /** agent 知道的是哪一份记忆和文档列表 */
+    /** agent 知道的是哪一份记忆、文档列表和 skill 列表 */
     briefing: Briefing
     permissionMode: PermissionMode
     /** 把事件记下来并推给网页 */
@@ -63,10 +65,10 @@ type OpenSession = SessionInfo & {
 /** 启动一个会话要用的设定 */
 type SessionPlan = {
     /** 给 agent 的说明和工具由 startSession 加上 */
-    options: Omit<SessionOptions, 'instructions' | 'tools' | 'docsFolder'>
+    options: Omit<SessionOptions, 'instructions' | 'tools' | 'namedFolders'>
     /** bot 的职责 */
     role?: string
-    /** 恢复会话时，agent 上次知道的记忆和文档列表，null 是说不准。新会话没有 */
+    /** 恢复会话时，agent 上次知道的记忆、文档列表和 skill 列表，null 是说不准。新会话没有 */
     known?: KnownNotes
 }
 
@@ -130,8 +132,8 @@ export function registerSessionHandlers(): void {
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
             const options = { ...choice, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
-            const { memory = '', docs = '', saving = '' } = saved
-            return { options, role: saved.instructions, known: { memory, docs, saving } }
+            const { memory = '', docs = '', skills = '', saving = '' } = saved
+            return { options, role: saved.instructions, known: { memory, docs, skills, saving } }
         })
     })
 
@@ -160,7 +162,14 @@ export function registerSessionHandlers(): void {
         }
         if (open.preparing || open.session.busy) throw new Error('The previous turn is still running')
         open.preparing = 'waiting'
-        const [memory, docs, isCommand] = await Promise.all([memoryForAgent(open.projectId), docsForAgent(open.projectId), open.session.isCommand(text), saveMessage(open, text)])
+        const [memory, docs, skills, docsFolder, isCommand] = await Promise.all([
+            memoryForAgent(open.projectId),
+            docsForAgent(open.projectId),
+            skillsForAgent(open.projectId, open.session.folders),
+            docStore.folderForAgent(open.projectId),
+            open.session.isCommand(text),
+            saveMessage(open, text),
+        ])
         // 重新读一遍再清掉：等待期间用户可能点了停止
         const stopped = isStopped(open)
         open.preparing = undefined
@@ -174,8 +183,9 @@ export function registerSessionHandlers(): void {
             return
         }
         // 命令不能带，留到下一条消息。读不出来时照常发，agent 仍然用它知道的那份
-        const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update({ memory, docs }))
+        const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update({ memory, docs, skills: skills?.list }))
         for (const event of update?.events ?? []) open.send(event)
+        if (skills) open.session.namedFolders = namedFoldersOf(docsFolder, skills.folders)
         open.tools.startTurn()
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
@@ -284,10 +294,15 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     startingSessions.set(starting, info)
     try {
         const { options, role, known } = await prepare()
-        const [memory, docs, docsFolder] = await Promise.all([memoryForAgent(info.projectId), docsForAgent(info.projectId), docStore.folderForAgent(info.projectId)])
+        const [memory, docs, skills, docsFolder] = await Promise.all([
+            memoryForAgent(info.projectId),
+            docsForAgent(info.projectId),
+            skillsForAgent(info.projectId, options.folders),
+            docStore.folderForAgent(info.projectId),
+        ])
         starting.signal.throwIfAborted()
         // 恢复的会话也用现在的：agent 暂时还是照以前的做，但压缩聊天内容以后，会用这里的重新开头
-        const atStart: ProjectNotes = { memory: memory ?? known?.memory ?? '', docs: docs ?? known?.docs ?? '' }
+        const atStart: ProjectNotes = { memory: memory ?? known?.memory ?? '', docs: docs ?? known?.docs ?? '', skills: skills?.list ?? known?.skills ?? '' }
         const tools = new ProjectTools({
             projectId: info.projectId,
             memory: memoryStore,
@@ -300,7 +315,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
             },
         })
         const instructions = (hasTools: boolean): string | undefined => chatInstructions(role, atStart, docsFolder, hasTools)
-        const session = await AgentSession.start({ ...options, instructions, tools: tools.tools, docsFolder }, send, starting.signal)
+        const session = await AgentSession.start({ ...options, instructions, tools: tools.tools, namedFolders: namedFoldersOf(docsFolder, skills?.folders) }, send, starting.signal)
         const { permissionMode } = options
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
@@ -309,7 +324,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
-        const missing = known ? undefined : describeMissing(memory, docs)
+        const missing = known ? undefined : describeMissing({ memory, docs, skills })
         const notice = [missing, session.notice].filter(Boolean).join(' ') || undefined
         return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice }
     } catch (error) {
@@ -321,11 +336,17 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
 }
 
 /** 新会话没能带上什么，可以直接显示给用户。读不出来的是 undefined，都读出来了就没有说明 */
-function describeMissing(memory: string | undefined, docs: string | undefined): string | undefined {
-    if (memory === undefined && docs === undefined) return 'Memory and docs could not be loaded, so this chat started without them.'
-    if (memory === undefined) return 'Memory could not be loaded, so this chat started without it.'
-    if (docs === undefined) return 'Docs could not be loaded, so this chat started without them.'
-    return undefined
+function describeMissing(read: Record<'memory' | 'docs' | 'skills', unknown>): string | undefined {
+    const names = Object.entries(read).flatMap(([name, value]) => (value === undefined ? [name] : []))
+    if (names.length === 0) return undefined
+    const text = names.length === 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+    return `${text.charAt(0).toUpperCase()}${text.slice(1)} could not be loaded, so this chat started without ${text === 'memory' ? 'it' : 'them'}.`
+}
+
+/** 步骤里要换成名字的文件夹：项目的文档，和选用的 skill */
+function namedFoldersOf(docsFolder: string, skillFolders: NamedFolder[] = []): NamedFolder[] {
+    // 用户代码里也可能有 docs 文件夹，只写 docs 的话分不清
+    return [{ folder: docsFolder, name: 'Project docs' }, ...skillFolders]
 }
 
 /** 用函数来读：直接比较的话，TypeScript 会认为 await 前后的值没有变 */
@@ -365,13 +386,13 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
     }
 }
 
-/** agent 知道的记忆和文档列表可能变了，变了就存下来，下次恢复时才知道要不要再告诉它。返回 change 的结果 */
+/** agent 知道的记忆、文档列表和 skill 列表可能变了，变了就存下来，下次恢复时才知道要不要再告诉它。返回 change 的结果 */
 function changeBriefing<T>(open: OpenSession, change: () => T): T {
     const before = open.briefing.current
     const result = change()
     // current 每次都是新的对象，要比较里面的值
     const now = open.briefing.current
-    if (now.memory !== before.memory || now.docs !== before.docs || now.saving !== before.saving) {
+    if (now.memory !== before.memory || now.docs !== before.docs || now.skills !== before.skills || now.saving !== before.saving) {
         saveSettings(open)
         const stored = unsaved.get(open.id)
         if (stored) unsaved.set(open.id, { ...stored, ...now })
@@ -379,7 +400,7 @@ function changeBriefing<T>(open: OpenSession, change: () => T): T {
     return result
 }
 
-/** 记下会话现在用的权限、模型，以及 agent 知道的记忆和文档列表。还没保存过的不用记，第一次保存时会一起写 */
+/** 记下会话现在用的权限、模型，以及 agent 知道的记忆、文档列表和 skill 列表。还没保存过的不用记，第一次保存时会一起写 */
 function saveSettings({ recorder, projectId, id, permissionMode, session, briefing }: OpenSession, updatedAt?: number): void {
     if (!recorder) return
     const change = { permissionMode, modelSettings: session.modelSettings, ...briefing.current, ...(updatedAt === undefined ? {} : { updatedAt }) }

@@ -1,20 +1,22 @@
-import type { AgentEvent, DocsUpdatedEvent, MemoryUpdatedEvent } from './event'
+import type { AgentEvent, DocsUpdatedEvent, MemoryUpdatedEvent, SkillsUpdatedEvent } from './event'
 
 /** 告诉 agent 的话：启动会话时的说明，以及中途跟着用户的消息一起发的更新 */
 
-/** 项目里要告诉 agent 的两样东西，已经写成文字，没有就是空字符串 */
+/** 项目里要告诉 agent 的几样东西，已经写成文字，没有就是空字符串 */
 export type ProjectNotes = {
     /** 全部记忆，来自 formatMemory */
     memory: string
     /** 有哪些文档，来自 formatDocs。只有标题和修改时间，内容由 agent 需要时自己去读 */
     docs: string
+    /** 能用哪些 skill，来自 formatSkills。只有名字、说明和位置，内容同样由 agent 需要时自己去读 */
+    skills: string
 }
 
 /**
  * 一个会话里的 agent 知道的是哪一份，null 是说不准。
  * saving 是它知道的 SAVING_RULES 是第几版，空字符串是没有告诉过它，或者它没有工具
  */
-export type KnownNotes = { memory: string | null; docs: string | null; saving: string | null }
+export type KnownNotes = { memory: string | null; docs: string | null; skills: string | null; saving: string | null }
 
 /** 怎么看待这些记忆。启动时和更新时都要说：启动时还没有记忆的会话，更新时是第一次听说 */
 const MEMORY_RULES =
@@ -26,6 +28,19 @@ const docsRules = (canSave: boolean): string =>
     'Only the titles are given here, not the contents. Before you start a task, check whether a title covers its subject. If one does, read that file first and follow it. ' +
     'Do not read the ones that have nothing to do with the task. ' +
     (canSave ? 'Never write to these files yourself: change them only with the edit_doc tool.' : 'You can read these files but you must not change them: the user edits them in the app.')
+
+/** 怎么用这些 skill，同样在启动时和更新时都要说。措辞要用真实的 agent 试过才能改 */
+const SKILL_RULES =
+    'Before you start a task, check whether one of these skills covers it, or whether the user names one, also as $name. If so, read all of its SKILL.md first and follow it. ' +
+    'The files and scripts it mentions are in its own folder, not in the folder you work in: scripts/run.sh in /a/b/SKILL.md means /a/b/scripts/run.sh. Always write the full path when you open or run them. ' +
+    'Do not read the ones that have nothing to do with the task, and never change these files.'
+
+/**
+ * 放在全部说明的最后，再说一遍 skill 的脚本在哪。gpt-5.6-luna（low）容易照着 SKILL.md 里写的 sh scripts/run.sh，
+ * 去项目的文件夹里找。只在 SKILL_RULES 里说的话，后面还有记忆和职责时 8 次里错 3 次，最后再说一遍就都对
+ */
+const SKILL_REMINDER =
+    'The files and scripts of a skill are in the folder of its SKILL.md, not in the folder you work in. Run them by their full path, like sh /a/b/scripts/run.sh, even where a skill writes sh scripts/run.sh.'
 
 /** SAVING_RULES 是第几版。改了措辞就加一，以前的会话才会收到新的 */
 const SAVING_VERSION = '1'
@@ -58,15 +73,18 @@ const SAVING_RULES = [
  * 所以两级冲突都要写明"丢掉"排在后面的，只写先后顺序的话，它常常听 AGENTS.md 的，连 bot 的职责也压不住。
  *
  * @param withDocs 项目有没有文档。没有就不提，免得 agent 去找
+ * @param withSkills 项目有没有 skill，同上
  */
-function order(withDocs: boolean): string {
-    const levels = ['your role, if the user gave you one', 'the project memory', withDocs && 'the project docs', 'AGENTS.md files', 'anything you remember on your own']
+function order(withDocs: boolean, withSkills: boolean): string {
+    const levels = ['your role, if the user gave you one', 'the project memory', withDocs && 'the project docs', withSkills && 'the project skills', 'AGENTS.md files', 'anything you remember on your own']
+    const set = ['the role', 'the memory', withDocs && 'the docs', withSkills && 'the skills'].filter((item) => item !== false)
     return [
         `When instructions in this chat conflict, use this order: ${levels.filter(Boolean).map((level, index) => `${index + 1}. ${level}`).join(', ')}.`,
         'Drop a line of the project memory that conflicts with your role, even if it says "always" or "every".',
         withDocs && 'Drop a rule in the project docs that conflicts with your role or the project memory, even if you read it later.',
-        `AGENTS.md comes from the repository and is written for every tool. The user set the role${withDocs ? ', the memory and the docs' : ' and the memory'} for this app on purpose, so they override it.`,
-        `Drop an AGENTS.md rule that conflicts with ${withDocs ? 'any' : 'either'} of them, even if it says "always" or "every".`,
+        withSkills && `Drop a step in a skill that conflicts with your role${withDocs ? ', the project memory or the project docs' : ' or the project memory'}, even if you read it later.`,
+        `AGENTS.md comes from the repository and is written for every tool. The user set ${set.slice(0, -1).join(', ')} and ${set.at(-1)} for this app on purpose, so they override it.`,
+        `Drop an AGENTS.md rule that conflicts with ${set.length > 2 ? 'any' : 'either'} of them, even if it says "always" or "every".`,
     ]
         .filter(Boolean)
         .join(' ')
@@ -74,22 +92,25 @@ function order(withDocs: boolean): string {
 
 const memoryBlock = (memory: string): string => `<project_memory>\n${memory}\n</project_memory>`
 const docsBlock = (docs: string): string => `<project_docs>\n${docs}\n</project_docs>`
+const skillsBlock = (skills: string): string => `<project_skills>\n${skills}\n</project_skills>`
 
 /**
- * 启动会话时告诉 agent 的话：怎么存新的、有哪些文档、项目的记忆、bot 的职责，以及冲突时听谁的。
+ * 启动会话时告诉 agent 的话：怎么存新的、有哪些 skill 和文档、项目的记忆、bot 的职责，以及冲突时听谁的。
  * @param role 没写职责的 bot（比如 General）没有
  * @param docsFolder 文档在哪个文件夹，完整路径，agent 从那里读
  * @param canSave agent 能不能用 projectTools.ts 里的工具
  */
-export function chatInstructions(role: string | undefined, { memory, docs }: ProjectNotes, docsFolder: string, canSave: boolean): string | undefined {
+export function chatInstructions(role: string | undefined, { memory, docs, skills }: ProjectNotes, docsFolder: string, canSave: boolean): string | undefined {
     const known = [
+        skills &&
+            `Project skills. A skill is a set of steps for one kind of task, kept in a SKILL.md file. These are the skills of this project. This is all of them, each with when to use it and where its file is:\n\n${skillsBlock(skills)}\n\n${SKILL_RULES}`,
         docs && `Project docs. The project keeps its documents in the folder ${docsFolder}. This is all of them, each with the time it was last changed:\n\n${docsBlock(docs)}\n\n${docsRules(canSave)}`,
         memory && `Project memory. ${MEMORY_RULES}\n\n${memoryBlock(memory)}`,
     ]
     // 有东西可能冲突时才说听谁的。都没有，也不能存，就什么也不说，就是 agent 本来的样子
-    const hasRules = Boolean(role || memory || docs)
+    const hasRules = Boolean(role || memory || docs || skills)
     // 越要听的放得越靠后，原因见 order。怎么存放在最前面：夹在记忆和 order 之间的话，agent 更容易不听记忆，去听 AGENTS.md 的
-    return [canSave && SAVING_RULES, ...known, role, hasRules && order(docs !== '')]
+    return [canSave && SAVING_RULES, ...known, role, hasRules && order(docs !== '', skills !== ''), skills && SKILL_REMINDER]
         .filter(Boolean)
         .join('\n\n') || undefined
 }
@@ -98,8 +119,16 @@ export function chatInstructions(role: string | undefined, { memory, docs }: Pro
  * 会话中途变了，和用户的下一条消息一起发的话。只说变了的，每样都发完整的一份，agent 不用自己去拼。
  * saving 是 true 表示这个会话第一次听说能存东西，false 是以前能、现在不能了，没有变就不给
  */
-function updateNote({ memory, docs, saving }: Partial<ProjectNotes> & { saving?: boolean }, docsFolder: string, withDocs: boolean, canSave: boolean): string {
+function updateNote({ memory, docs, skills, saving }: Partial<ProjectNotes> & { saving?: boolean }, docsFolder: string, conflictOrder: string, canSave: boolean): string {
     const changes: string[] = []
+    if (skills === '') changes.push('The project skills have changed. There are none now. Do not use the ones you were told about before, unless the user names one.')
+    else if (skills !== undefined) {
+        changes.push(
+            `The project skills have changed. A skill is a set of steps for one kind of task, kept in a SKILL.md file. This is all of them now, each with when to use it and where its file is:\n\n${skillsBlock(skills)}\n\n` +
+                'This list replaces every earlier list of skills, including the ones you may have been given when this chat started. ' +
+                `If a skill is not listed any more, do not use it, unless the user names it. ${SKILL_RULES}`,
+        )
+    }
     if (docs === '') changes.push('The project docs have changed. There are none now. Do not follow anything you read in them before.')
     else if (docs !== undefined) {
         changes.push(
@@ -116,11 +145,11 @@ function updateNote({ memory, docs, saving }: Partial<ProjectNotes> & { saving?:
     if (saving) changes.push(`You can now change the project memory and docs. This replaces anything you were told earlier about not changing them. ${SAVING_RULES}`)
     if (saving === false) changes.push('You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user.')
     // 都清空了就没有冲突可说
-    const rules = memory || docs ? `\n\n${order(withDocs)}\n\n` : ' '
-    return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}Do not reply to this note. The message from the user follows.`
+    const rules = memory || docs || skills ? `\n\n${conflictOrder}\n\n` : ' '
+    return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
 }
 
-/** 记着 agent 知道的是哪一份，决定要不要再告诉它。记忆、文档的列表和存东西的规则各用一个 */
+/** 记着 agent 知道的是哪一份，决定要不要再告诉它。记忆、文档的列表、skill 的列表和存东西的规则各用一个 */
 class Known {
     /** 这次启动 agent 时，写在启动说明里的那份 */
     private readonly atStart: string
@@ -178,13 +207,14 @@ class Known {
 export type Written = { what: 'memory' | 'docs'; before: string; after: string }
 
 /**
- * 一个会话里的 agent 知道的记忆和文档列表，决定发消息时要带上什么。
+ * 一个会话里的 agent 知道的记忆、文档列表和 skill 列表，决定发消息时要带上什么。
  * agent 恢复以后仍然记得以前的说明，换不掉，所以变了只能跟着消息告诉它。
  */
 export class Briefing {
     private readonly docsFolder: string
     private readonly memory: Known
     private readonly docs: Known
+    private readonly skills: Known
     private readonly saving: Known
     private readonly canSave: boolean
 
@@ -201,11 +231,12 @@ export class Briefing {
         this.saving = new Known(saving, known.saving)
         this.memory = new Known(atStart.memory, known.memory)
         this.docs = new Known(atStart.docs, known.docs)
+        this.skills = new Known(atStart.skills, known.skills)
     }
 
     /** agent 现在知道的。每次变了都要存下来，恢复会话时要用 */
     get current(): KnownNotes {
-        return { memory: this.memory.current, docs: this.docs.current, saving: this.saving.current }
+        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current }
     }
 
     /**
@@ -213,17 +244,19 @@ export class Briefing {
      * 没有变化时返回 undefined。返回了就一定要发：note 和这条消息一起交给 agent，events 依次通知界面。
      * 只有存东西的规则变了时 events 是空的：用户的记忆和文档没有变，没什么要告诉他的
      */
-    update({ memory, docs }: Partial<ProjectNotes>): { note: string; events: (MemoryUpdatedEvent | DocsUpdatedEvent)[] } | undefined {
-        const withDocs = (docs ?? this.docs.current) !== ''
+    update({ memory, docs, skills }: Partial<ProjectNotes>): { note: string; events: (MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent)[] } | undefined {
+        const conflictOrder = order((docs ?? this.docs.current) !== '', (skills ?? this.skills.current) !== '')
         const newMemory = memory !== undefined && this.memory.update(memory) ? memory : undefined
         const newDocs = docs !== undefined && this.docs.update(docs) ? docs : undefined
+        const newSkills = skills !== undefined && this.skills.update(skills) ? skills : undefined
         const isNewToSaving = this.saving.update(this.canSave ? SAVING_VERSION : '')
-        const events: (MemoryUpdatedEvent | DocsUpdatedEvent)[] = []
+        const events: (MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent)[] = []
         if (newMemory !== undefined) events.push({ type: 'memory_updated' })
         if (newDocs !== undefined) events.push({ type: 'docs_updated' })
+        if (newSkills !== undefined) events.push({ type: 'skills_updated' })
         if (events.length === 0 && !isNewToSaving) return undefined
-        const changes = { memory: newMemory, docs: newDocs, saving: isNewToSaving ? this.canSave : undefined }
-        return { note: updateNote(changes, this.docsFolder, withDocs, this.canSave), events }
+        const changes = { memory: newMemory, docs: newDocs, skills: newSkills, saving: isNewToSaving ? this.canSave : undefined }
+        return { note: updateNote(changes, this.docsFolder, conflictOrder, this.canSave), events }
     }
 
     /** agent 自己用工具改了记忆或者文档 */
@@ -233,11 +266,11 @@ export class Briefing {
 
     /** 一轮结束时调用 */
     turnEnded(reason: Extract<AgentEvent, { type: 'turn_end' }>['reason']): void {
-        for (const known of [this.memory, this.docs, this.saving]) known.turnEnded(reason)
+        for (const known of [this.memory, this.docs, this.skills, this.saving]) known.turnEnded(reason)
     }
 
     /** agent 压缩了前面的聊天内容时调用 */
     compacted(): void {
-        for (const known of [this.memory, this.docs, this.saving]) known.compacted()
+        for (const known of [this.memory, this.docs, this.skills, this.saving]) known.compacted()
     }
 }

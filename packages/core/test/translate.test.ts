@@ -45,13 +45,14 @@ test('paths are shortened, but stay full outside the project', () => {
 
 test('a doc of the project is named without the long path to it', () => {
     const docsFolder = path.resolve('/data/projects/1/docs')
+    const named = [{ folder: docsFolder, name: 'Project docs' }]
     const doc = path.join(docsFolder, 'Coupon rules.md')
     const memory = path.resolve('/data/projects/1/memory.md')
     const shown = path.join('Project docs', 'Coupon rules.md')
     // 用户代码里也可能有 docs 文件夹，要分得清。旁边别的文件不算文档
     const locations = [doc, path.join(APP, 'docs', 'Coupon rules.md'), memory].map((file) => ({ path: file }))
     for (const kind of ['read', 'edit'] as const) {
-        assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Files', kind, locations }, FOLDERS, docsFolder), {
+        assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Files', kind, locations }, FOLDERS, named), {
             type: 'tool_call',
             toolCallId: 't',
             kind,
@@ -60,7 +61,7 @@ test('a doc of the project is named without the long path to it', () => {
         })
     }
     const update: SessionUpdate = { sessionUpdate: 'tool_call_update', toolCallId: 't', title: 'Files', kind: 'read', locations: [{ path: doc }] }
-    assert.deepEqual(toAgentEvent(update, FOLDERS, docsFolder), { type: 'tool_call_update', toolCallId: 't', kind: 'read', title: shown, status: undefined })
+    assert.deepEqual(toAgentEvent(update, FOLDERS, named), { type: 'tool_call_update', toolCallId: 't', kind: 'read', title: shown, status: undefined })
     assert.deepEqual(toAgentEvent(update, FOLDERS), { type: 'tool_call_update', toolCallId: 't', kind: 'read', title: doc, status: undefined })
     // 批准之前必须看清楚是哪个文件，所以权限请求里仍然是完整路径
     assert.equal(toPermissionTitle({ toolCallId: 't', title: 'Editing files', kind: 'edit', locations: [{ path: doc }] }), `Edit ${doc}`)
@@ -68,10 +69,11 @@ test('a doc of the project is named without the long path to it', () => {
 
 test('a doc is named in a command, too, but the command to approve stays as it is', () => {
     const docsFolder = path.resolve('/data/projects/1/docs')
+    const named = [{ folder: docsFolder, name: 'Project docs' }]
     const doc = path.join(docsFolder, 'Coupon rules.md')
     const shown = path.join('Project docs', 'Coupon rules.md')
     const title = (text: string, more: object = {}): unknown => {
-        const event = toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: text, ...more }, FOLDERS, docsFolder)
+        const event = toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: text, ...more }, FOLDERS, named)
         return event && 'title' in event ? event.title : undefined
     }
     // Codex 常把读文档和别的命令拼成一条
@@ -83,6 +85,22 @@ test('a doc is named in a command, too, but the command to approve stays as it i
     // 不知道文档在哪时原样显示
     assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: `cat ${doc}` }, FOLDERS), { type: 'tool_call', toolCallId: 't', title: `cat ${doc}`, status: 'pending' })
     assert.equal(toPermissionTitle({ toolCallId: 't', title: `cat ${doc}`, kind: 'execute' }), `cat ${doc}`)
+})
+
+test('a skill is named without the long path to it, next to the docs', () => {
+    const skill = path.resolve('/home/me/.agents/skills/notes')
+    const docsFolder = path.resolve('/data/projects/1/docs')
+    const named = [
+        { folder: docsFolder, name: 'Project docs' },
+        { folder: skill, name: 'Skills/release-notes' },
+    ]
+    const step = (more: object): unknown => {
+        const event = toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Read', ...more }, FOLDERS, named)
+        return event && 'title' in event ? event.title : undefined
+    }
+    assert.equal(step({ kind: 'read', locations: [{ path: path.join(skill, 'SKILL.md') }] }), path.join('Skills/release-notes', 'SKILL.md'))
+    const run = { kind: 'execute', content: [{ type: 'terminal', terminalId: 'x' }] }
+    assert.equal(step({ ...run, title: `sh ${path.join(skill, 'run.sh')} && ls ${skill}-old ${docsFolder}` }), `sh ${path.join(skill, 'run.sh').replace(skill, 'Skills/release-notes')} && ls ${skill}-old Project docs`)
 })
 
 test('an edit names each file once, whether it comes from locations or the diff', () => {
