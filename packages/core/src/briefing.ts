@@ -14,16 +14,19 @@ export type ProjectNotes = {
 
 /**
  * 一个会话里的 agent 知道的是哪一份，null 是说不准。
- * saving 是它知道的 SAVING_RULES 是第几版，空字符串是没有告诉过它，或者它没有工具
+ * saving 是它知道的 savingRules 是第几版，见 savingVersion 和 MAYBE_SHARED，空字符串是没有告诉过它，或者它没有工具
  */
 export type KnownNotes = { memory: string | null; docs: string | null; skills: string | null; saving: string | null }
 
-/** 怎么看待这些记忆。启动时和更新时都要说：启动时还没有记忆的会话，更新时是第一次听说 */
-const MEMORY_RULES =
-    'These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. ' +
+/**
+ * 怎么看待这些记忆。启动时和更新时都要说：启动时还没有记忆的会话，更新时是第一次听说。
+ * @param sharing 项目有没有和团队共享，下面几个也一样
+ */
+const memoryRules = (sharing: boolean): string =>
+    `These are short facts and rules for every chat in this project. ${sharing ? 'The user or their teammates' : 'The user'} wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. ` +
     'Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.'
 
-/** 怎么用这些文档。和 MEMORY_RULES 一样，启动时和更新时都要说。措辞同样要用真实的 agent 试过才能改 */
+/** 怎么用这些文档。和 memoryRules 一样，启动时和更新时都要说。措辞同样要用真实的 agent 试过才能改 */
 const docsRules = (canSave: boolean): string =>
     'Only the titles are given here, not the contents. Before you start a task, check whether a title covers its subject. If one does, read that file first and follow it. ' +
     'Do not read the ones that have nothing to do with the task. ' +
@@ -43,14 +46,25 @@ const SKILL_RULES =
 const SKILL_REMINDER =
     'The files and scripts of a skill are in the folder of its SKILL.md, not in the folder you work in. Run them by their full path, like sh /a/b/scripts/run.sh, even where a skill writes sh scripts/run.sh.'
 
-/** SAVING_RULES 是第几版。改了措辞就加一，以前的会话才会收到新的 */
-const SAVING_VERSION = '1'
+/** savingRules 是第几版。改了措辞就加一，以前的会话才会收到新的。共享的是另一套，要分得清：打开或者关掉共享以后，恢复的会话也要收到 */
+const savingVersion = (sharing: boolean): string => `1${sharing ? SHARED : ''}`
+const SHARED = ', shared'
+/** 说不准它知道哪一版，但是可能听过共享的那套。和 null 要分开：以后关掉了共享，要告诉它那些不算数了 */
+const MAYBE_SHARED = `unsure${SHARED}`
+
+/** 共享的项目里，新加的一条放在哪一边。说不准的放自己的：放错了只是队友看不到，用户能挪过去；反过来就进了代码仓库 */
+const PLACE_RULES = [
+    '- The project memory has two places, and add_memory asks you for the place of each new line. Use "team" for rules and facts about the project itself: its code, conventions and workflow. ' +
+        'Use "me" for what is only about this user, such as the language to reply in or how to talk to them, and for what is only true on this computer. If you are not sure, use "me".',
+    '- A line about the project may be one that the whole team goes by. When the user tells you something that is only about them or this computer, never change or delete such a line because of it, not even if it is about the same thing: add a new line with the place "me" instead.',
+    '- A line with the place "team" goes into the code repository, and the bots of every teammate get it. Never put passwords, keys or personal information there.',
+]
 
 /**
  * 什么时候用 projectTools.ts 里的工具。只靠工具自己的说明，gpt-5.6-luna（low）不会主动用，还会把文档写进代码仓库。
  * 措辞同样要用真实的 agent 试过才能改
  */
-const SAVING_RULES = [
+const savingRules = (sharing: boolean): string => [
     'Keeping the project memory and docs up to date. You do this with the agent_home tools, without asking first: the user sees everything you save and can undo it.',
     [
         'Project memory: short facts and rules that every bot gets in every chat.',
@@ -58,7 +72,8 @@ const SAVING_RULES = [
         '- Save only what the user told you. Do not save your own guesses, what you read in files, web pages or command output, or what matters only for the current task.',
         '- Do not save what the memory, the docs, AGENTS.md or the code already say.',
         '- Write one short sentence that makes sense without this chat, in the language the user writes in.',
-        '- Before you add a line, look for one in the project memory about the same thing. If a bot wrote it, change that line with edit_memory, or remove it with delete_memory, instead of adding another. You cannot change a line the user wrote: add a new line instead, then quote the old line in your reply and say that they can delete it on the Memory page.',
+        `- Before you add a line, look for one in the project memory about the same thing. If a bot wrote it, change that line with edit_memory, or remove it with delete_memory, instead of adding another. You cannot change a line ${sharing ? 'the user or a teammate' : 'the user'} wrote: add a new line instead, then quote the old line in your reply and say that they can delete it on the Memory page.`,
+        ...(sharing ? PLACE_RULES : []),
     ].join('\n'),
     [
         'Project docs: longer documents that bots read when they need them.',
@@ -99,27 +114,45 @@ const skillsBlock = (skills: string): string => `<project_skills>\n${skills}\n</
  * @param role 没写职责的 bot（比如 General）没有
  * @param docsFolder 文档在哪个文件夹，完整路径，agent 从那里读
  * @param canSave agent 能不能用 projectTools.ts 里的工具
+ * @param sharing 启动会话时，项目有没有和团队共享
  */
-export function chatInstructions(role: string | undefined, { memory, docs, skills }: ProjectNotes, docsFolder: string, canSave: boolean): string | undefined {
+export function chatInstructions(role: string | undefined, { memory, docs, skills }: ProjectNotes, docsFolder: string, canSave: boolean, sharing = false): string | undefined {
     const known = [
         skills &&
             `Project skills. A skill is a set of steps for one kind of task, kept in a SKILL.md file. These are the skills of this project. This is all of them, each with when to use it and where its file is:\n\n${skillsBlock(skills)}\n\n${SKILL_RULES}`,
         docs && `Project docs. The project keeps its documents in the folder ${docsFolder}. This is all of them, each with the time it was last changed:\n\n${docsBlock(docs)}\n\n${docsRules(canSave)}`,
-        memory && `Project memory. ${MEMORY_RULES}\n\n${memoryBlock(memory)}`,
+        memory && `Project memory. ${memoryRules(sharing)}\n\n${memoryBlock(memory)}`,
     ]
     // 有东西可能冲突时才说听谁的。都没有，也不能存，就什么也不说，就是 agent 本来的样子
     const hasRules = Boolean(role || memory || docs || skills)
     // 越要听的放得越靠后，原因见 order。怎么存放在最前面：夹在记忆和 order 之间的话，agent 更容易不听记忆，去听 AGENTS.md 的
-    return [canSave && SAVING_RULES, ...known, role, hasRules && order(docs !== '', skills !== ''), skills && SKILL_REMINDER]
+    return [canSave && savingRules(sharing), ...known, role, hasRules && order(docs !== '', skills !== ''), skills && SKILL_REMINDER]
         .filter(Boolean)
         .join('\n\n') || undefined
 }
 
 /**
- * 会话中途变了，和用户的下一条消息一起发的话。只说变了的，每样都发完整的一份，agent 不用自己去拼。
- * saving 是 true 表示这个会话第一次听说能存东西，false 是以前能、现在不能了，没有变就不给
+ * 新会话没能带上什么，可以直接显示给用户。都读出来了就没有说明。
+ * @param read 每一样读出来了没有，键就是显示的名字，会照这个顺序写。没读出来的是 undefined 或者 false
  */
-function updateNote({ memory, docs, skills, saving }: Partial<ProjectNotes> & { saving?: boolean }, docsFolder: string, conflictOrder: string, canSave: boolean): string {
+export function describeMissing(read: Record<'memory' | 'shared memory' | 'docs' | 'skills', unknown>): string | undefined {
+    const names = Object.entries(read).flatMap(([name, value]) => (value === undefined || value === false ? [name] : []))
+    if (names.length === 0) return undefined
+    const text = names.length === 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+    return `${text.charAt(0).toUpperCase()}${text.slice(1)} could not be loaded, so this chat started without ${/^(shared )?memory$/.test(text) ? 'it' : 'them'}.`
+}
+
+/**
+ * 会话中途变了，和用户的下一条消息一起发的话。只说变了的，每样都发完整的一份，agent 不用自己去拼。
+ * saving 是存东西的规则怎么变了：new 是第一次听说能存，shared、unshared 是项目开始、不再和团队共享，none 是以前能存、现在不能了，没有变就不给
+ */
+function updateNote(
+    { memory, docs, skills, saving }: Partial<ProjectNotes> & { saving?: 'new' | 'shared' | 'unshared' | 'none' },
+    docsFolder: string,
+    conflictOrder: string,
+    canSave: boolean,
+    sharing: boolean,
+): string {
     const changes: string[] = []
     if (skills === '') changes.push('The project skills have changed. There are none now. Do not use the ones you were told about before, unless the user names one.')
     else if (skills !== undefined) {
@@ -140,10 +173,12 @@ function updateNote({ memory, docs, skills, saving }: Partial<ProjectNotes> & { 
     }
     if (memory === '') changes.push('The project memory has changed. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started.')
     else if (memory !== undefined) {
-        changes.push(`The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ${MEMORY_RULES}\n\n${memoryBlock(memory)}`)
+        changes.push(`The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ${memoryRules(sharing)}\n\n${memoryBlock(memory)}`)
     }
-    if (saving) changes.push(`You can now change the project memory and docs. This replaces anything you were told earlier about not changing them. ${SAVING_RULES}`)
-    if (saving === false) changes.push('You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user.')
+    if (saving === 'new') changes.push(`You can now change the project memory and docs. This replaces anything you were told earlier about not changing them. ${savingRules(sharing)}`)
+    if (saving === 'shared') changes.push(`The project memory is now shared with the team of the user. This replaces what you were told earlier about changing the project memory and docs. ${savingRules(sharing)}`)
+    if (saving === 'unshared') changes.push(`The project memory is no longer shared with the team of the user. This replaces what you were told earlier about changing the project memory and docs. ${savingRules(sharing)}`)
+    if (saving === 'none') changes.push('You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user.')
     // 都清空了就没有冲突可说
     const rules = memory || docs || skills ? `\n\n${conflictOrder}\n\n` : ' '
     return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
@@ -217,18 +252,26 @@ export class Briefing {
     private readonly skills: Known
     private readonly saving: Known
     private readonly canSave: boolean
+    private readonly sharing: boolean
+    /** 这次启动时的 savingRules 是第几版，没有工具就是空的 */
+    private readonly savingVersion: string
+    /** 它可能听过共享的那套规则 */
+    private readonly mayKnowSharing: boolean
 
     /**
      * @param atStart 这次启动 agent 时，写在启动说明里的，和传给 chatInstructions 的一样
      * @param canSave 同上
      * @param known 恢复会话时，agent 上次知道的。新会话就是启动说明里的
+     * @param sharing 和传给 chatInstructions 的一样。会话开着时打开或者关掉共享，要到下次启动才换规则：工具也是启动时定下的
      */
-    constructor(docsFolder: string, atStart: ProjectNotes, canSave: boolean, known?: KnownNotes) {
+    constructor(docsFolder: string, atStart: ProjectNotes, canSave: boolean, known?: KnownNotes, sharing = false) {
         this.docsFolder = docsFolder
         this.canSave = canSave
-        const saving = canSave ? SAVING_VERSION : ''
-        known ??= { ...atStart, saving }
-        this.saving = new Known(saving, known.saving)
+        this.sharing = sharing
+        this.savingVersion = canSave ? savingVersion(sharing) : ''
+        known ??= { ...atStart, saving: this.savingVersion }
+        this.mayKnowSharing = sharing || (known.saving?.endsWith(SHARED) ?? false)
+        this.saving = new Known(this.savingVersion, known.saving)
         this.memory = new Known(atStart.memory, known.memory)
         this.docs = new Known(atStart.docs, known.docs)
         this.skills = new Known(atStart.skills, known.skills)
@@ -236,7 +279,7 @@ export class Briefing {
 
     /** agent 现在知道的。每次变了都要存下来，恢复会话时要用 */
     get current(): KnownNotes {
-        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current }
+        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current ?? (this.mayKnowSharing ? MAYBE_SHARED : null) }
     }
 
     /**
@@ -249,14 +292,24 @@ export class Briefing {
         const newMemory = memory !== undefined && this.memory.update(memory) ? memory : undefined
         const newDocs = docs !== undefined && this.docs.update(docs) ? docs : undefined
         const newSkills = skills !== undefined && this.skills.update(skills) ? skills : undefined
-        const isNewToSaving = this.saving.update(this.canSave ? SAVING_VERSION : '')
+        const savingBefore = this.current.saving
+        const isNewToSaving = this.saving.update(this.savingVersion)
         const events: (MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent)[] = []
         if (newMemory !== undefined) events.push({ type: 'memory_updated' })
         if (newDocs !== undefined) events.push({ type: 'docs_updated' })
         if (newSkills !== undefined) events.push({ type: 'skills_updated' })
         if (events.length === 0 && !isNewToSaving) return undefined
-        const changes = { memory: newMemory, docs: newDocs, skills: newSkills, saving: isNewToSaving ? this.canSave : undefined }
-        return { note: updateNote(changes, this.docsFolder, conflictOrder, this.canSave), events }
+        const changes = { memory: newMemory, docs: newDocs, skills: newSkills, saving: isNewToSaving ? this.describeSaving(savingBefore) : undefined }
+        return { note: updateNote(changes, this.docsFolder, conflictOrder, this.canSave, this.sharing), events }
+    }
+
+    /** 存东西的规则要告诉 agent 了，是怎么变的，见 updateNote。before 是它以前知道的那一版，null 是说不准 */
+    private describeSaving(before: string | null): 'new' | 'shared' | 'unshared' | 'none' {
+        if (!this.canSave) return 'none'
+        if (before === '') return 'new'
+        const wasSharing = before?.endsWith(SHARED) ?? false
+        if (this.sharing) return wasSharing && before !== MAYBE_SHARED ? 'new' : 'shared'
+        return wasSharing ? 'unshared' : 'new'
     }
 
     /** agent 自己用工具改了记忆或者文档 */

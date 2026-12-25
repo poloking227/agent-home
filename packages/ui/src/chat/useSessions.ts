@@ -1,6 +1,6 @@
-import type { AgentModel, CreateSessionResult, MemoryChange, ModelSettings, PermissionMode, PermissionOption, Project, SavedSession, UndoMemoryResult } from '@agent-home/core'
+import type { AgentModel, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, SavedSession, UndoMemoryResult } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { createSession, readSession, resumeSession, undoMemory } from '../bridge'
+import { createSession, moveMemory, readSession, resumeSession, undoMemory } from '../bridge'
 import {
     addUserMessage,
     applyEvent,
@@ -10,6 +10,7 @@ import {
     dropUnsentMessage,
     endTurnLocally,
     failSwitch,
+    finishMove,
     finishStarting,
     finishUndo,
     hasUnsentMessage,
@@ -178,12 +179,30 @@ export function useSessions(viewedId: string | null) {
         void window.agentHome?.respondPermission(session.sessionId, requestId, option.id)
     }
 
+    /** bot 存的某一条，用来告诉主进程要撤销或者挪哪一条。从最新的里面找：刚挪过的话，画面上那份可能还是挪之前的 */
+    function findSavedMemory(id: string, changeId: string): { projectId: string; sessionId: string; saved: MemorySavedEvent } | undefined {
+        const session = find(id)
+        const item = session?.items.find((item) => item.kind === 'saved-memory' && item.id === changeId)
+        if (!session?.sessionId || item?.kind !== 'saved-memory') return undefined
+        return { projectId: session.projectId, sessionId: session.sessionId, saved: { type: 'memory_saved', changeId, change: item.change, ...(item.sharing && { sharing: true }) } }
+    }
+
     /** 撤销 bot 对记忆的一次修改。agent 没有启动也可以 */
-    async function undo({ id, sessionId, projectId }: SessionView, changeId: string, change: MemoryChange) {
-        if (!sessionId) return
-        const result = await undoMemory(projectId, sessionId, { type: 'memory_saved', changeId, change }).catch((error: unknown): UndoMemoryResult => ({ ok: false, error: String(error) }))
+    async function undo(id: string, changeId: string) {
+        const found = findSavedMemory(id, changeId)
+        if (!found) return
+        const result = await undoMemory(found.projectId, found.sessionId, found.saved).catch((error: unknown): UndoMemoryResult => ({ ok: false, error: String(error) }))
         if (!result.ok) console.error('[sessions] undoing a memory change failed:', result.error)
         update((prev) => finishUndo(prev, id, changeId, result))
+    }
+
+    /** 把 bot 存的一条记忆挪到另一边。agent 没有启动也可以 */
+    async function moveSaved(id: string, changeId: string) {
+        const found = findSavedMemory(id, changeId)
+        if (!found) return
+        const result = await moveMemory(found.projectId, found.sessionId, found.saved).catch((error: unknown): MoveMemoryResult => ({ ok: false, error: String(error) }))
+        if (!result.ok) console.error('[sessions] moving a memory failed:', result.error)
+        update((prev) => finishMove(prev, id, changeId, result))
     }
 
     /** 接不上的会话里那条没发出去的消息，拿出来放到新会话里发 */
@@ -244,5 +263,5 @@ export function useSessions(viewedId: string | null) {
         }
     }
 
-    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, changeMode, changeModel, changeEffort }
+    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, moveSaved, changeMode, changeModel, changeEffort }
 }

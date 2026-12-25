@@ -4,8 +4,10 @@ import type {
     DocSavedEvent,
     HistoryEntry,
     MemoryChange,
+    MemoryMovedEvent,
     MemoryUndoneEvent,
     ModelSettings,
+    MoveMemoryResult,
     PermissionMode,
     PermissionOption,
     Project,
@@ -45,10 +47,11 @@ export type ChatItem =
     /** 上面那条用户消息带上了新的 skill 列表 */
     | { kind: 'skills'; id: string }
     /**
-     * bot 改了一条记忆，id 就是 changeId。undone 表示用户已经撤销了；
-     * problem 是刚才没撤销成的原因：changed 是它后来又变过，failed 是写不进去
+     * bot 改了一条记忆，id 就是 changeId。undone 表示用户已经撤销了；sharing 的含义见 MemorySavedEvent，挪过的话 change 是挪过以后的。
+     * problem 是刚才没做成的原因。没撤销成：changed 是它后来又变过，failed 是写不进去；
+     * 没挪成：moveChanged、moveFailed 和上面两个一样，notSharing 是项目已经不和团队共享了
      */
-    | { kind: 'saved-memory'; id: string; change: MemoryChange; undone?: true; problem?: 'changed' | 'failed' }
+    | { kind: 'saved-memory'; id: string; change: MemoryChange; sharing?: true; undone?: true; problem?: 'changed' | 'failed' | 'moveChanged' | 'moveFailed' | 'notSharing' }
     /** bot 新建或修改了一篇文档，一轮里同一篇只有一项 */
     | { kind: 'saved-doc'; id: string; doc: Omit<DocSavedEvent, 'type'> }
 
@@ -122,7 +125,7 @@ export function applyEvent(sessions: SessionView[], { sessionId, event }: Sessio
     return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
-function applyToSession(session: SessionView, event: SessionEvent['event'] | MemoryUndoneEvent): SessionView {
+function applyToSession(session: SessionView, event: SessionEvent['event'] | MemoryUndoneEvent | MemoryMovedEvent): SessionView {
     switch (event.type) {
         case 'message_delta':
             return appendText(session, 'agent', event.messageId, event.text)
@@ -167,9 +170,11 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
         case 'skills_updated':
             return { ...session, items: [...session.items, { kind: 'skills', id: makeId('skills') }] }
         case 'memory_saved':
-            return { ...session, items: [...session.items, { kind: 'saved-memory', id: event.changeId, change: event.change }] }
+            return { ...session, items: [...session.items, { kind: 'saved-memory', id: event.changeId, change: event.change, ...(event.sharing && { sharing: true }) }] }
         case 'memory_undone':
             return changeSavedMemory(session, event.changeId, { undone: true, problem: undefined })
+        case 'memory_moved':
+            return changeSavedMemory(session, event.changeId, { change: event.change, problem: undefined })
         case 'doc_saved':
             return saveDocItem(session, event)
         default: {
@@ -179,7 +184,7 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
     }
 }
 
-function changeSavedMemory(session: SessionView, changeId: string, change: Pick<Extract<ChatItem, { kind: 'saved-memory' }>, 'undone' | 'problem'>): SessionView {
+function changeSavedMemory(session: SessionView, changeId: string, change: Partial<Pick<Extract<ChatItem, { kind: 'saved-memory' }>, 'change' | 'undone' | 'problem'>>): SessionView {
     return { ...session, items: session.items.map((item) => (item.kind === 'saved-memory' && item.id === changeId ? { ...item, ...change } : item)) }
 }
 
@@ -336,6 +341,12 @@ export function addUserMessage(sessions: SessionView[], id: string, text: string
 /** 撤销一条记忆有结果了。id 是界面自己的 id */
 export function finishUndo(sessions: SessionView[], id: string, changeId: string, result: UndoMemoryResult): SessionView[] {
     const change = result.ok ? { undone: true as const, problem: undefined } : { problem: result.changed ? ('changed' as const) : ('failed' as const) }
+    return sessions.map((session) => (session.id === id ? changeSavedMemory(session, changeId, change) : session))
+}
+
+/** 把一条记忆挪到另一边有结果了。挪成了就换成挪过以后的 change，之后撤销和再挪都用它。id 是界面自己的 id */
+export function finishMove(sessions: SessionView[], id: string, changeId: string, result: MoveMemoryResult): SessionView[] {
+    const change = result.ok ? { change: result.change, problem: undefined } : { problem: result.notSharing ? ('notSharing' as const) : result.changed ? ('moveChanged' as const) : ('moveFailed' as const) }
     return sessions.map((session) => (session.id === id ? changeSavedMemory(session, changeId, change) : session))
 }
 

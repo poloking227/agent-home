@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { MemoryChange } from '../src/memory.ts'
+import type { Memory, MemoryChange } from '../src/memory.ts'
 import { MemoryStore, type ChangeMemoryResult } from '../src/memoryStore.ts'
 import { createProject, createWorkspace, type Workspace } from './helpers.ts'
 
@@ -12,25 +12,34 @@ const PNPM = { text: 'Use pnpm.', updatedAt: TIME }
 
 type Opened = Workspace & { projectId: string; store: MemoryStore; file: string }
 
+/** 没有共享的项目。共享的在 sharedMemory.test.ts 里 */
 async function openProject(t: TestContext): Promise<Opened> {
     const workspace = await createWorkspace(t)
     const projectId = await createProject(workspace)
-    return { ...workspace, projectId, store: new MemoryStore(workspace.projects), file: path.join(workspace.dataDir, 'projects', projectId, 'memory.md') }
+    const store = new MemoryStore(workspace.projects, () => assert.fail('A project that is not shared has no need for the git name.'))
+    return { ...workspace, projectId, store, file: path.join(workspace.dataDir, 'projects', projectId, 'memory.md') }
+}
+
+/** 只要那些条目。没有共享的项目，界面看到的一定是没有共享 */
+async function readItems(store: MemoryStore, projectId: string): Promise<Memory[]> {
+    const { items, ...rest } = await store.read(projectId)
+    assert.deepEqual(rest, { sharing: false })
+    return items
 }
 
 test('a new project has no memory', async (t) => {
     const { store, projectId } = await openProject(t)
-    assert.deepEqual(await store.read(projectId), [])
+    assert.deepEqual(await readItems(store, projectId), [])
 })
 
 test('memories are saved as plain lines and read back in order', async (t) => {
     const { store, projectId, file } = await openProject(t)
     assert.deepEqual(await store.save(projectId, [CENTS, { text: ' Use\npnpm. ', updatedAt: TIME + 1_000 }], []), { ok: true, items: [CENTS, PNPM] })
     assert.equal(await readFile(file, 'utf8'), '- 2026-12-24 15:30 Amounts are stored in cents.\n- 2026-12-24 15:30 Use pnpm.\n')
-    assert.deepEqual(await store.read(projectId), [CENTS, PNPM])
+    assert.deepEqual(await readItems(store, projectId), [CENTS, PNPM])
 
     assert.deepEqual(await store.save(projectId, [], [CENTS, PNPM]), { ok: true, items: [] })
-    assert.deepEqual(await store.read(projectId), [])
+    assert.deepEqual(await readItems(store, projectId), [])
 })
 
 test('a change made elsewhere is not overwritten', async (t) => {
@@ -42,7 +51,7 @@ test('a change made elsewhere is not overwritten', async (t) => {
     assert.equal(await readFile(file, 'utf8'), 'Written by hand.\n')
 
     // 重新读过以后就能保存
-    assert.ok((await store.save(projectId, [{ text: 'Written by hand.' }, PNPM], await store.read(projectId))).ok)
+    assert.ok((await store.save(projectId, [{ text: 'Written by hand.' }, PNPM], await readItems(store, projectId))).ok)
 })
 
 test('a file that cannot be read is an error, not an empty memory', async (t) => {
@@ -50,7 +59,7 @@ test('a file that cannot be read is an error, not an empty memory', async (t) =>
     // GBK 编码的"金额"，按 UTF-8 读出来是乱码
     const gbk = Buffer.from([0xbd, 0xf0, 0xb6, 0xee])
     await writeFile(file, gbk)
-    await assert.rejects(store.read(projectId))
+    await assert.rejects(readItems(store, projectId))
     await assert.rejects(store.save(projectId, [PNPM], []))
     assert.deepEqual(await readFile(file), gbk)
 })
@@ -58,26 +67,26 @@ test('a file that cannot be read is an error, not an empty memory', async (t) =>
 test('a folder in place of the file is an error too', async (t) => {
     const { store, projectId, file } = await openProject(t)
     await mkdir(file)
-    await assert.rejects(store.read(projectId))
+    await assert.rejects(readItems(store, projectId))
 })
 
 test('the byte order mark some editors add is not part of the text', async (t) => {
     const { store, projectId, file } = await openProject(t)
     await writeFile(file, '\ufeff- Use pnpm.\r\n')
-    assert.deepEqual(await store.read(projectId), [{ text: 'Use pnpm.' }])
+    assert.deepEqual(await readItems(store, projectId), [{ text: 'Use pnpm.' }])
 })
 
 test('a new chat that starts right after saving gets the new memory', async (t) => {
     const { store, projectId } = await openProject(t)
     const saving = store.save(projectId, [CENTS], [])
-    assert.deepEqual(await store.read(projectId), [CENTS])
+    assert.deepEqual(await readItems(store, projectId), [CENTS])
     await saving
 })
 
 test('memory cannot be saved into a deleted project', async (t) => {
     const { store, projects, projectId, dataDir } = await openProject(t)
     await projects.delete(projectId)
-    await assert.rejects(store.read(projectId), /no longer exists/)
+    await assert.rejects(readItems(store, projectId), /no longer exists/)
     assert.deepEqual(await store.save(projectId, [CENTS], []), { ok: false, error: 'This project no longer exists.' })
     assert.deepEqual(await readdir(path.join(dataDir, 'projects')), [])
     await assert.rejects(store.read('../..'), /no longer exists/)
@@ -97,7 +106,7 @@ test('a bot adds a memory at the end, with its name', async (t) => {
     await store.save(projectId, [CENTS], [])
     const added = await store.add(projectId, ' Prices\ninclude tax. ', 'Frontend')
     const item = { text: 'Prices include tax.', updatedAt: TIME, by: 'Frontend' }
-    assert.deepEqual(added, { ok: true, change: { after: item, at: 1 }, before: [CENTS], items: [CENTS, item] })
+    assert.deepEqual(added, { ok: true, change: { after: item, at: 1 }, before: [CENTS], items: [CENTS, item], sharing: false })
     assert.equal(await readFile(file, 'utf8'), '- 2026-12-24 15:30 Amounts are stored in cents.\n- 2026-12-24 15:30 [bot: Frontend] Prices include tax.\n')
 })
 
@@ -109,7 +118,7 @@ test('a bot cannot add nothing, something too long, or the same thing twice', as
         assert.match(result.ok ? '' : result.error, reason)
     }
     assert.ok((await store.add(projectId, 'x'.repeat(500), 'Frontend')).ok)
-    assert.equal((await store.read(projectId)).length, 2)
+    assert.equal((await readItems(store, projectId)).length, 2)
 })
 
 test('a bot changes and deletes what a bot wrote, but not what the user wrote', async (t) => {
@@ -120,10 +129,10 @@ test('a bot changes and deletes what a bot wrote, but not what the user wrote', 
         assert.match(result.ok ? '' : result.error, /The user wrote this/)
     }
     // 别的 bot 写的也能改，改完算它的
-    const before = (await store.read(projectId))[1]
+    const before = (await readItems(store, projectId))[1]
     assert.deepEqual(done(await store.edit(projectId, 'Prices include tax.', 'Prices do not include tax.', 'Reviewer')), { before, after: { text: 'Prices do not include tax.', updatedAt: thisMinute(), by: 'Reviewer' }, at: 1 })
     done(await store.remove(projectId, 'Prices do not include tax.'))
-    assert.deepEqual(await store.read(projectId), [CENTS])
+    assert.deepEqual(await readItems(store, projectId), [CENTS])
     assert.match(JSON.stringify(await store.remove(projectId, 'Prices do not include tax.')), /no memory with this text/)
 })
 
@@ -131,13 +140,13 @@ test('a bot may copy the whole line, with its time and name', async (t) => {
     const { store, projectId, file } = await openProject(t)
     done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
     done(await store.edit(projectId, (await readFile(file, 'utf8')).trim(), 'Use pnpm.', 'Frontend'))
-    assert.equal((await store.read(projectId))[0]?.text, 'Use pnpm.')
+    assert.equal((await readItems(store, projectId))[0]?.text, 'Use pnpm.')
 })
 
 test('a memory the user changed belongs to the user', async (t) => {
     const { store, projectId } = await openProject(t)
     done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
-    const written = await store.read(projectId)
+    const written = await readItems(store, projectId)
     // 界面保存时，改过的那条没有 by
     assert.ok((await store.save(projectId, [{ text: 'All prices include tax.', updatedAt: TIME }], written)).ok)
     assert.match(JSON.stringify(await store.remove(projectId, 'All prices include tax.')), /The user wrote this/)
@@ -155,9 +164,9 @@ test('undoing puts everything back, with the time and the name it had', async (t
     ]
     for (const change of changes) {
         const made = done(await change())
-        assert.notDeepEqual(await store.read(projectId), items)
+        assert.notDeepEqual(await readItems(store, projectId), items)
         assert.deepEqual(await store.undo(projectId, made), { ok: true })
-        assert.deepEqual(await store.read(projectId), items)
+        assert.deepEqual(await readItems(store, projectId), items)
     }
 })
 
@@ -165,17 +174,17 @@ test('undoing still finds the memory after others were added or deleted', async 
     const { store, projectId } = await openProject(t)
     await store.save(projectId, [CENTS, PNPM], [])
     const added = done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
-    const now = await store.read(projectId)
+    const now = await readItems(store, projectId)
     await store.save(projectId, now.slice(1), now)
     assert.deepEqual(await store.undo(projectId, added), { ok: true })
-    assert.deepEqual(await store.read(projectId), [PNPM])
+    assert.deepEqual(await readItems(store, projectId), [PNPM])
 
     // 删掉的那条原来的位置已经没有了，放在最后
     done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
     const removed = done(await store.remove(projectId, 'Prices include tax.'))
     await store.save(projectId, [], [PNPM])
     assert.deepEqual(await store.undo(projectId, removed), { ok: true })
-    assert.deepEqual((await store.read(projectId)).map(({ text }) => text), ['Prices include tax.'])
+    assert.deepEqual((await readItems(store, projectId)).map(({ text }) => text), ['Prices include tax.'])
 })
 
 test('a memory that changed since is left alone', async (t) => {
@@ -188,13 +197,13 @@ test('a memory that changed since is left alone', async (t) => {
         const result = await store.undo(projectId, change)
         assert.ok(!result.ok && result.changed)
     }
-    assert.deepEqual(await store.read(projectId), [{ text: 'Prices are net.', updatedAt: TIME }])
+    assert.deepEqual(await readItems(store, projectId), [{ text: 'Prices are net.', updatedAt: TIME }])
 })
 
 test('two bots that write at the same moment both get through', async (t) => {
     const { store, projectId } = await openProject(t)
     await Promise.all(Array.from({ length: 20 }, (_, index) => store.add(projectId, `Fact ${index}.`, 'Frontend')))
-    assert.equal((await store.read(projectId)).length, 20)
+    assert.equal((await readItems(store, projectId)).length, 20)
 })
 
 test('a bot cannot write into a deleted project or over a file that cannot be read', async (t) => {

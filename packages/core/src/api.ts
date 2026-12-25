@@ -2,7 +2,7 @@ import type { AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
 import type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, SaveDocResult } from './doc.ts'
 import type { MemorySavedEvent, SessionEvent } from './event.ts'
-import type { Memory, SaveMemoryResult, UndoMemoryResult } from './memory.ts'
+import type { Memory, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMemoryResult } from './memory.ts'
 import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
@@ -52,6 +52,11 @@ export type AgentHomeApi = {
      * 返回的数组和传入的一一对应，没问题的是 null，有问题的是可以直接显示的说明。
      */
     checkFolders: (folders: string[]) => Promise<(string | null)[]>
+    /**
+     * 文件夹里有没有团队共享的内容。新建和设置窗口用它决定要不要先勾上共享，只问主文件夹。
+     * 文件夹不存在，或者读不出来时是 false
+     */
+    hasSharedContent: (folder: string) => Promise<boolean>
     /** 新建或修改项目。保存前会再检查一遍文件夹 */
     saveProject: (draft: ProjectDraft) => Promise<SaveProjectResult>
     /** 删除项目和它的会话，不能撤销，不动用户的文件夹。正在运行的会话会先关闭。项目不存在时忽略 */
@@ -67,12 +72,16 @@ export type AgentHomeApi = {
     /** 删除 bot 和它的会话，不能撤销。正在运行的会话会关闭。不存在，或者是 General 时忽略 */
     deleteBot: (projectId: string, botId: string) => Promise<void>
 
-    /** 项目的全部记忆，顺序和文件里一样。读不出来时抛出错误 */
-    readMemory: (projectId: string) => Promise<Memory[]>
+    /** 项目的全部记忆，自己的和团队的都有。自己的读不出来时抛出错误；只有团队的读不出来时不抛，见 ProjectMemory.sharedFailed */
+    readMemory: (projectId: string) => Promise<ProjectMemory>
     /**
      * 把项目的记忆整个换成 items。改过的那条，updatedAt 由界面换成现在的时间。
      * previous 是用户改之前看到的，也就是上次读到或保存后得到的。和文件里现在的不一样就不保存，见 SaveMemoryResult 的 changed。
      * 新会话一开始就带着；已有的会话在下次发消息时更新，那时会收到 memory_updated 事件。
+     *
+     * 自己的和团队的都在 items 里。要把一条挪到另一边，就在 items 里加上或者去掉它的 shared（去掉时 file 和 person 也去掉），updatedAt 和 by 不变；
+     * 撤销挪动就是把挪之前的那条放回来，file 还在的话用原来的文件名。团队的写进代码仓库的文件夹，不会提交。
+     * 上次读到 sharedFailed 时只能改自己的，团队的不动。
      */
     saveMemory: (projectId: string, items: Memory[], previous: Memory[]) => Promise<SaveMemoryResult>
     /**
@@ -80,6 +89,11 @@ export type AgentHomeApi = {
      * 这一条后来又变过的话不撤销，见 UndoMemoryResult 的 changed。撤销以后写进聊天记录，下次打开还看得到。
      */
     undoMemory: (projectId: string, sessionId: string, saved: MemorySavedEvent) => Promise<UndoMemoryResult>
+    /**
+     * 把 bot 在某个会话里存的一条挪到另一边：团队的变成自己的，自己的变成团队的。saved 和 undoMemory 的一样，挪过的话 change 要用最新的。
+     * 删掉的不能挪。时间和作者不变。挪了以后写进聊天记录，下次打开还是挪过以后的样子。
+     */
+    moveMemory: (projectId: string, sessionId: string, saved: MemorySavedEvent) => Promise<MoveMemoryResult>
 
     /** 项目的全部文档，最近改过的在前，不含正文。读不出来时抛出错误 */
     listDocs: (projectId: string) => Promise<DocInfo[]>

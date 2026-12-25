@@ -1,48 +1,19 @@
 import assert from 'node:assert/strict'
 import { cpSync, existsSync } from 'node:fs'
-import fs, { readdir, readFile } from 'node:fs/promises'
-import { syncBuiltinESMExports } from 'node:module'
+import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { DocHistory } from '../src/doc.ts'
 import { DocStore } from '../src/docStore.ts'
 import { ProjectStore } from '../src/projectStore.ts'
 import { readDocs, removeOutside, save, showDeleted } from './docHelpers.ts'
+import { breakDisk, failEachStep, READS, succeeds, WRITES } from './faultHelpers.ts'
 import { muteConsole, openProject, putFiles, type DocWorkspace } from './helpers.ts'
 
 /**
  * 文档和它的历史，不管在哪一步出错都不能丢东西：让每一种操作的每一次读写依次失败，再看原来的内容是不是都还找得到。
  * 步数很多，要跑好几秒，所以单独一个文件，和 docHistory.test.ts 同时跑。
  */
-
-/** 会改动磁盘的函数，和只读的函数 */
-const WRITES = ['writeFile', 'rename', 'mkdir', 'rm'] as const
-const READS = ['readFile', 'readdir', 'stat'] as const
-
-/**
- * 让 names 里的函数第 failing 次调用时失败。返回换回来的函数，它告诉你一共调用了几次。
- * @param crash 后面的也全部失败，就像 App 在那一刻被强制退出了，连清理都来不及
- */
-function breakDisk(t: TestContext, names: typeof WRITES | typeof READS, failing: number, crash: boolean): () => number {
-    let calls = 0
-    const mocks = names.map((name) => {
-        const original = fs[name] as (...args: unknown[]) => Promise<unknown>
-        const broken = async (...args: unknown[]): Promise<unknown> => {
-            calls++
-            if (calls < failing || (calls > failing && !crash)) return original(...args)
-            // 写到一半才失败
-            if (name === 'writeFile' && calls === failing) await original(args[0], 'ha')
-            throw new Error('The disk is broken.')
-        }
-        return t.mock.method(fs, name, broken as never)
-    })
-    syncBuiltinESMExports()
-    return () => {
-        for (const mocked of mocks) mocked.mock.restore()
-        syncBuiltinESMExports()
-        return calls
-    }
-}
 
 /** 下面这些测试开始时的样子：Plan 在 App 外面改过，还没有发现；Old 有两篇，一篇在 App 里删的，一篇在外面删的；Gone 是在外面删的 */
 type Prepared = DocWorkspace & { plan: string; old: string; gone: string }
@@ -123,26 +94,6 @@ async function findTexts({ store, projectId, historyFolder }: DocWorkspace): Pro
     assert.equal(new Set(histories.map((history) => history.id)).size, histories.length, 'one history belongs to two docs')
     const files = histories.flatMap(({ id, versions }) => versions.map(({ number }) => path.join(historyFolder, id, `${number}.md`)))
     return new Set(await Promise.all(files.map((file) => readFile(file, 'utf8'))))
-}
-
-/**
- * 从第一步开始，让每一步都失败一次，最后一次什么也不失败。
- * @param attempt 准备好，做一次，返回一共走了几步
- */
-async function failEachStep(attempt: (failing: number) => Promise<number>): Promise<void> {
-    let failing = 1
-    while ((await attempt(failing)) >= failing) failing++
-    assert.ok(failing > 1)
-}
-
-/** 做成了没有。没做成的有两种：抛出错误，或者返回 ok: false */
-async function succeeds(work: Promise<unknown>): Promise<boolean> {
-    try {
-        const result = await work
-        return !(typeof result === 'object' && result !== null && 'ok' in result && result.ok === false)
-    } catch {
-        return false
-    }
 }
 
 for (const [what, { run, docs }] of Object.entries(ACTIONS)) {

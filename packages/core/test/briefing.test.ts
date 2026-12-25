@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { test } from 'node:test'
-import { Briefing, chatInstructions, type KnownNotes, type ProjectNotes } from '../src/briefing.ts'
+import { Briefing, chatInstructions, describeMissing, type KnownNotes, type ProjectNotes } from '../src/briefing.ts'
+import { ProjectTools } from '../src/projectTools.ts'
+import { unsharedTexts } from './unsharedTexts.ts'
 
 const FOLDER = '/data/docs'
 const COUPON = '- 2026-12-24 15:30:07 Coupon rules.md'
@@ -344,4 +348,87 @@ test('memory, docs and skills that changed together go in one note', () => {
     assert.match(update?.note ?? '', /<project_skills>[^]*<project_docs>[^]*<project_memory>[^]*use this order/)
     assert.equal(update?.note.match(/use this order/g)?.length, 1)
     assert.deepEqual(update?.events, [{ type: 'memory_updated' }, { type: 'docs_updated' }, { type: 'skills_updated' }])
+})
+
+test('a project that is not shared hears word for word what it did before sharing', async () => {
+    const { tools } = new ProjectTools({ projectId: '', memory: {} as never, docs: {} as never, mainFolder: '', botName: async () => '', onSaved: () => {} })
+    const expected = await readFile(path.join(import.meta.dirname, 'unsharedTexts.txt'), 'utf8')
+    // Windows 上 git 可能把换行换成了 CRLF
+    assert.equal(unsharedTexts(tools), expected.replaceAll('\r\n', '\n'))
+})
+
+test('a shared project says that teammates write too, and how to choose the place', () => {
+    const shared = chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER, true, true) ?? ''
+    assert.match(shared, /The user or their teammates wrote them, except the lines marked with \[bot: a name\]/)
+    assert.match(shared, /Use "team" for [^\n]*conventions[^\n]*Use "me" for [^\n]*language to reply in[^\n]*only true on this computer\. If you are not sure, use "me"\.\n- [^\n]*only about them or this computer, never change or delete such a line[^\n]*add a new line with the place "me" instead\.\n- A line with the place "team" goes into the code repository, and the bots of every teammate get it\. Never put passwords, keys or personal information there\./)
+    assert.match(shared, /You cannot change a line the user or a teammate wrote/)
+    // 除了这几处，别的都和没有共享时一样
+    const lines = (chatInstructions('Review code.', notes({ memory: '- Use pnpm.' }), FOLDER, true) ?? '').split('\n')
+    assert.equal(lines.filter((line) => !shared.split('\n').includes(line)).length, 2)
+
+    const update = new Briefing(FOLDER, notes({ memory: '- Old.' }), true, undefined, true).update(notes({ memory: '- New.' }))
+    assert.match(update?.note ?? '', /The user or their teammates wrote them/)
+    assert.doesNotMatch(update?.note ?? '', /add_memory/)
+})
+
+test('a chat hears about the other rules when sharing was turned on or off before it was resumed', () => {
+    const resume = (sharing: boolean, saving: string | null): Briefing => new Briefing(FOLDER, notes({}), true, { memory: '', docs: '', skills: '', saving }, sharing)
+    const [unshared, shared] = [false, true].map((sharing) => new Briefing(FOLDER, notes({}), true, undefined, sharing).current.saving)
+    assert.ok(unshared && shared && unshared !== shared)
+    // 以前的会话存的就是 1，没有共享的项目不能因为这次改动又收到一遍
+    assert.equal(unshared, '1')
+
+    const cases = [
+        [true, unshared, /^\[Sent by[^\]]*\] The project memory is now shared with the team of the user\. This replaces[^]*place "team"/],
+        [true, null, /^\[Sent by[^\]]*\] The project memory is now shared[^]*place "team"/],
+        [true, '', /^\[Sent by[^\]]*\] You can now change the project memory and docs\.[^]*place "team"/],
+        [false, shared, /^\[Sent by[^\]]*\] The project memory is no longer shared with the team of the user\. This replaces[^]*add_memory/],
+    ] as const
+    for (const [sharing, known, expected] of cases) {
+        const briefing = resume(sharing, known)
+        const update = briefing.update(notes({}))
+        assert.match(update?.note ?? '', expected)
+        if (!sharing) assert.doesNotMatch(update?.note ?? '', /place "team"/)
+        // 只有规则变了，没什么要告诉用户的
+        assert.deepEqual(update?.events, [])
+        briefing.turnEnded('end_turn')
+        assert.equal(briefing.update(notes({})), undefined)
+        assert.equal(briefing.current.saving, sharing ? shared : unshared)
+    }
+    for (const sharing of [true, false]) assert.equal(resume(sharing, sharing ? shared : unshared).update(notes({})), undefined)
+})
+
+test('a chat that may still remember the shared rules hears that they are gone', () => {
+    const resume = (sharing: boolean, saving: string | null): Briefing => new Briefing(FOLDER, notes({}), true, { memory: '', docs: '', skills: '', saving }, sharing)
+    /** 告诉它的那一轮中断了，说不准它听到没有，再恢复。返回存下来的 */
+    const interrupt = (briefing: Briefing): string | null => {
+        assert.ok(briefing.update(notes({})))
+        briefing.turnEnded('cancelled')
+        return JSON.parse(JSON.stringify(briefing.current)).saving
+    }
+    const opened = interrupt(resume(true, '1'))
+    // 又打开着：再说一遍现在共享
+    assert.match(resume(true, opened).update(notes({}))?.note ?? '', /\] The project memory is now shared with the team of the user\./)
+    // 又关掉了：以前的规则可能还记得，要说不算数了
+    const closed = resume(false, opened)
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        assert.match(closed.update(notes({}))?.note ?? '', /\] The project memory is no longer shared with the team of the user\. This replaces/)
+        // 第一次也中断了，同一个会话里再发一次，说的还是这些
+        closed.turnEnded(attempt === 1 ? 'error' : 'end_turn')
+    }
+    assert.equal(closed.update(notes({})), undefined)
+    assert.equal(closed.current.saving, '1')
+    // 从来没有共享过的，存的和以前一样，说的话也一样
+    const never = interrupt(resume(false, ''))
+    assert.equal(never, null)
+    assert.match(resume(false, never).update(notes({}))?.note ?? '', /\] You can now change the project memory and docs\. This replaces anything you were told earlier about not changing them\./)
+})
+
+test('a new chat says what it had to start without', () => {
+    const all = { memory: '', 'shared memory': true, docs: '', skills: [] }
+    assert.equal(describeMissing(all), undefined)
+    assert.equal(describeMissing({ ...all, 'shared memory': false }), 'Shared memory could not be loaded, so this chat started without it.')
+    assert.equal(describeMissing({ ...all, memory: undefined }), 'Memory could not be loaded, so this chat started without it.')
+    assert.equal(describeMissing({ ...all, docs: undefined }), 'Docs could not be loaded, so this chat started without them.')
+    assert.equal(describeMissing({ ...all, 'shared memory': false, docs: undefined, skills: undefined }), 'Shared memory, docs and skills could not be loaded, so this chat started without them.')
 })

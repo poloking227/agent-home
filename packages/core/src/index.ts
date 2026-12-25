@@ -4,7 +4,7 @@
  */
 export const CORE_VERSION = '0.1.0'
 
-export type { PermissionOption, AgentEvent, DocSavedEvent, DocsUpdatedEvent, MemorySavedEvent, MemoryUndoneEvent, MemoryUpdatedEvent, SessionEvent, SkillsUpdatedEvent, ToolCallKind } from './event'
+export type { PermissionOption, AgentEvent, DocSavedEvent, DocsUpdatedEvent, MemoryMovedEvent, MemorySavedEvent, MemoryUndoneEvent, MemoryUpdatedEvent, SessionEvent, SkillsUpdatedEvent, ToolCallKind } from './event'
 
 export type { AgentModel, ModelChoice, ModelSettings } from './model'
 
@@ -18,7 +18,7 @@ export type { HistoryEntry, SavedSession, SessionChoice } from './savedSession'
 
 export type { Bot, BotDraft, BotIcon, SaveBotResult } from './bot'
 
-export type { Memory, MemoryChange, SaveMemoryResult, UndoMemoryResult } from './memory'
+export type { Memory, MemoryChange, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMemoryResult } from './memory'
 
 export type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocVersion, FoundDoc, SaveDocResult } from './doc'
 

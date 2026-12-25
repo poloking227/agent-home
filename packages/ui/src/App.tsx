@@ -1,6 +1,6 @@
 import type { Bot, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { findDoc, listBots, listDeletedDocs, listSessions } from './bridge'
+import { findDoc, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
@@ -44,6 +44,8 @@ export function App() {
     const docDraftsRef = useRef(new Map<string, DocDrafts>())
     /** 每个项目在 Memory 页面上没保存的那条，键是项目的 id。和 unsentRef 一样，关掉 App 就没了 */
     const memoryEditRef = useRef(new Map<string, MemoryEdit>())
+    /** 打开或者关掉过几次共享。不看 project.shared 变没变：队友共享的内容拉下来就自动用上了，那里可能还是旧的 */
+    const [sharingChanges, setSharingChanges] = useState(0)
     const [dialog, setDialog] = useState<'new' | 'settings' | 'delete' | 'new-bot' | 'edit-bot' | 'delete-bot' | 'delete-chat' | null>(null)
     /** 正要删除的会话（SessionView.id），配合 dialog 为 delete-chat 使用。它不一定是正打开着的那个 */
     const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -67,7 +69,7 @@ export function App() {
     async function loadProjects(isCurrent: () => boolean = () => true) {
         setLoadFailed(null)
         try {
-            const loaded = (await window.agentHome?.listProjects()) ?? []
+            const loaded = await listProjects()
             if (!isCurrent()) return
             setProjects(loaded)
             const last = readLastPlace()
@@ -175,11 +177,12 @@ export function App() {
         void openProject(created)
     }
 
-    function handleChanged(changed: Project) {
+    function handleChanged(changed: Project, sharingChanged: boolean) {
         setDialog(null)
         setProjects((prev) => (prev ?? []).map((item) => (item.id === changed.id ? changed : item)))
-        // 草稿是用原来的文件夹启动的，文件夹变了就换一个新的；已经聊过的会话不受影响
-        chat.remove((item) => item.draft && item.projectId === changed.id && !sameFolders(item.folders, changed.folders))
+        // 草稿是用原来的文件夹、按原来有没有共享启动的，变了就换一个新的；已经聊过的会话不受影响
+        if (sharingChanged) setSharingChanges((count) => count + 1)
+        chat.remove((item) => item.draft && item.projectId === changed.id && (sharingChanged || !sameFolders(item.folders, changed.folders)))
         if (bot && openSessionId === null && asset === null) chat.openDraft(changed, bot.id)
     }
 
@@ -279,9 +282,11 @@ export function App() {
                 <DocsPage key={`${project.id}:${docsVisit.count}`} projectId={project.id} projectName={project.name} drafts={docDraftsOf(project.id)} start={docsVisit.start} />
             ) : asset === 'memory' && project ? (
                 <MemoryPage
-                    key={project.id}
+                    // 在这个页面上打开或者关掉了共享，或者换了主文件夹，团队的记忆也跟着变，要重新读。没共享的不用
+                    key={`${project.id}:${sharingChanges}:${project.shared ? project.folders[0] : ''}`}
                     projectId={project.id}
                     projectName={project.name}
+                    mainFolder={project.folders[0] ?? ''}
                     initialEdit={memoryEditRef.current.get(project.id)}
                     onEditChange={(edit) => {
                         if (edit) memoryEditRef.current.set(project.id, edit)
@@ -309,7 +314,8 @@ export function App() {
                     onStartOver={() => startOver(project, session)}
                     onReload={() => void chat.loadHistory(session.id)}
                     onChoosePermission={(requestId, option) => chat.answerPermission(session, requestId, option)}
-                    onUndoMemory={(changeId, change) => chat.undo(session, changeId, change)}
+                    onUndoMemory={(changeId) => chat.undo(session.id, changeId)}
+                    onMoveMemory={(changeId) => chat.moveSaved(session.id, changeId)}
                     onOpenDoc={(doc) => openSavedDoc(project, doc)}
                     onChangePermissionMode={(mode) => void chat.changeMode(session, mode)}
                     onChangeModel={(modelId) => void chat.changeModel(session, modelId)}

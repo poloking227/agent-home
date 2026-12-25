@@ -99,14 +99,20 @@ async function readSkill(file: string, from: string): Promise<SkillFile[]> {
  * 直接写、加引号、用 > 或 | 分成几行。其他项不看，所以不用为它引入一个 YAML 库。
  */
 export function parseSkillHead(text: string): { name?: string; description?: string } {
-    const lines = text.split(/\r?\n/)
-    const end = lines.findIndex((line, index) => index > 0 && /^---\s*$/.test(line))
-    if (!/^---\s*$/.test(lines[0] ?? '') || end < 0) return {}
-    const head = lines.slice(1, end)
+    const { head } = splitHead(text)
     return { name: readValue(head, 'name'), description: readValue(head, 'description') }
 }
 
-function readValue(lines: string[], key: string): string | undefined {
+/** 把文件分成开头两行 --- 之间的几行，和后面的正文。没有开头的话全是正文。团队的记忆也是这种格式，见 teamMemory.ts */
+export function splitHead(text: string): { head: string[]; body: string } {
+    const lines = text.split(/\r?\n/)
+    const end = lines.findIndex((line, index) => index > 0 && /^---\s*$/.test(line))
+    if (!/^---\s*$/.test(lines[0] ?? '') || end < 0) return { head: [], body: text }
+    return { head: lines.slice(1, end), body: lines.slice(end + 1).join('\n') }
+}
+
+/** 开头的一项，变成一行。没有这一项时是 undefined */
+export function readValue(lines: string[], key: string): string | undefined {
     const start = lines.findIndex((line) => line.startsWith(`${key}:`))
     if (start < 0) return undefined
     const first = lines[start]?.slice(key.length + 1).trim() ?? ''

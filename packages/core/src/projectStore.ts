@@ -4,9 +4,24 @@ import path from 'node:path'
 import { checkFolders } from './folders.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
 import { ID_PATTERN, isNotFound, writeJson } from './storage.ts'
+import { followsTeam } from './teamMemory.ts'
 
-/** project.json 的内容。createdAt 只用来排序，不给界面 */
-type StoredProject = Project & { createdAt: string }
+/** project.json 的内容 */
+export type StoredProject = Omit<Project, 'shared'> & {
+    /** 用户选了要不要和团队共享。没有就是没选过，这时看主文件夹里有没有团队的内容，见 isShared */
+    shared?: boolean
+    /** 只用来排序，不给界面 */
+    createdAt: string
+}
+
+/** 项目现在有没有和团队共享。每次都重新看，队友共享的内容可能刚拉下来 */
+export async function isShared({ shared, folders }: StoredProject): Promise<boolean> {
+    return shared ?? followsTeam(folders[0] ?? '')
+}
+
+async function toProject(stored: StoredProject): Promise<Project> {
+    return { id: stored.id, name: stored.name, folders: stored.folders, shared: await isShared(stored) }
+}
 
 /**
  * 项目的保存和读取。每个项目一个文件夹：<dataDir>/projects/<项目 id>/project.json，
@@ -40,15 +55,13 @@ export class ProjectStore {
             throw error
         })
         const found = await Promise.all(names.filter((name) => ID_PATTERN.test(name)).map((id) => this.read(id)))
-        return found
-            .filter((project) => project !== undefined)
-            .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-            .map(({ id, name, folders }) => ({ id, name, folders }))
+        const projects = found.filter((project) => project !== undefined).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        return Promise.all(projects.map(toProject))
     }
 
     async get(id: string): Promise<Project | undefined> {
         const project = await this.read(id)
-        return project && { id: project.id, name: project.name, folders: project.folders }
+        return project && toProject(project)
     }
 
     /** 新建或修改。文件夹有任何问题都不保存，返回第一个问题 */
@@ -58,21 +71,21 @@ export class ProjectStore {
         const problem = (await this.checkFolders(draft.folders)).find((item) => item !== null)
         if (problem) return { ok: false, error: problem }
 
-        const { id } = draft
+        const { id, folders } = draft
         const name = draft.name.trim() || path.basename(main) || main
         if (id === undefined) {
-            const project: Project = { id: randomUUID(), name, folders: draft.folders }
+            const project: StoredProject = { id: randomUUID(), name, folders, shared: draft.shared, createdAt: new Date().toISOString() }
             // 0o700：只有当前用户能打开。以后这里会有聊天记录，不该让电脑上的其他用户看到。Windows 上没有作用
             await mkdir(path.join(this.dir, project.id), { recursive: true, mode: 0o700 })
-            await this.write({ ...project, createdAt: new Date().toISOString() })
-            return { ok: true, project }
+            await this.write(project)
+            return { ok: true, project: await toProject(project) }
         }
         return this.exclusive(id, async (): Promise<SaveProjectResult> => {
             const existing = await this.read(id)
             if (!existing) return { ok: false, error: 'This project no longer exists.' }
-            const project: Project = { id: existing.id, name, folders: draft.folders }
-            await this.write({ ...project, createdAt: existing.createdAt })
-            return { ok: true, project }
+            const project: StoredProject = { id: existing.id, name, folders, shared: draft.shared ?? existing.shared, createdAt: existing.createdAt }
+            await this.write(project)
+            return { ok: true, project: await toProject(project) }
         })
     }
 
@@ -88,11 +101,19 @@ export class ProjectStore {
     }
 
     /**
-     * 在项目的文件夹里做一次写操作，和这个项目的修改、删除一起排队。项目不存在时什么也不做，返回 undefined。
+     * 在项目的文件夹里做一次写操作，和这个项目的修改、删除一起排队。work 拿到的 project 是轮到它时的设定。项目不存在时什么也不做，返回 undefined。
      * 项目里的其他东西（比如 Bot）都要通过它来写：不排队的话，项目刚删掉，文件夹又会被建出来。
      */
-    withProject<T>(id: string, work: (folder: string) => Promise<T>): Promise<T | undefined> {
-        return this.exclusive(id, async () => ((await this.read(id)) ? work(path.join(this.dir, id)) : undefined))
+    withProject<T>(id: string, work: (folder: string, project: StoredProject) => Promise<T>): Promise<T | undefined> {
+        return this.exclusive(id, async () => {
+            const project = await this.read(id)
+            return project && work(path.join(this.dir, id), project)
+        })
+    }
+
+    /** 记下来项目和团队共享，用户没有选过时用。只能在 withProject 的 work 里调用，project 是它给的那份 */
+    async keepSharing(project: StoredProject): Promise<void> {
+        await this.write({ ...project, shared: true })
     }
 
     /**
@@ -116,7 +137,8 @@ export class ProjectStore {
         if (!ID_PATTERN.test(id)) return undefined
         try {
             const data: unknown = JSON.parse(await readFile(path.join(this.dir, id, 'project.json'), 'utf8'))
-            if (isStoredProject(data) && data.id === id) return data
+            // 共享的设定坏了不影响用项目，当作没选过
+            if (isStoredProject(data) && data.id === id) return { ...data, shared: typeof data.shared === 'boolean' ? data.shared : undefined }
             console.warn(`[project-store] project.json of ${id} has unexpected content, skipped`)
         } catch (error) {
             // 不存在是正常的：项目刚被删掉
@@ -130,7 +152,7 @@ export class ProjectStore {
     }
 }
 
-/** 文件可能被手动改过，读出来先检查，不能直接当成 StoredProject 用 */
+/** 文件可能被手动改过，读出来先检查，不能直接当成 StoredProject 用。不检查 shared，由调用方单独处理 */
 function isStoredProject(data: unknown): data is StoredProject {
     if (typeof data !== 'object' || data === null) return false
     const { id, name, folders, createdAt } = data as Record<string, unknown>

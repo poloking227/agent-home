@@ -12,6 +12,8 @@ export type AgentTool = {
     description: string
     /** 参数的名字和说明。全是文字，都要给 */
     parameters: Record<string, string>
+    /** 有的参数 agent 没给也照样运行，这时用这里的。告诉它的仍然是要给 */
+    fallbacks?: Record<string, string>
     /** 没做成时，步骤里显示的一句话，比如 Edit project doc “Coupon rules” */
     describe: (args: Record<string, string>) => string
     /** text 是告诉 agent 的话，ok 是 false 时是没做成的原因。不能抛出错误 */
@@ -64,9 +66,9 @@ async function runTool(tool: AgentTool, input: unknown, canRun: () => boolean): 
 }
 
 /** 取出是文字的参数，别的不要。describe 也用它，所以缺了的不在这里报错 */
-export function readArguments({ parameters }: AgentTool, input: unknown): Record<string, string> {
+export function readArguments({ parameters, fallbacks }: AgentTool, input: unknown): Record<string, string> {
     const given = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {}
-    return Object.fromEntries(Object.keys(parameters).flatMap((name) => (typeof given[name] === 'string' ? [[name, given[name]]] : [])))
+    return { ...fallbacks, ...Object.fromEntries(Object.keys(parameters).flatMap((name) => (typeof given[name] === 'string' ? [[name, given[name]]] : []))) }
 }
 
 function toDefinition({ name, description, parameters }: AgentTool): Record<string, unknown> {

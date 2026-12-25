@@ -5,17 +5,21 @@ import { formatDocs, type BotDocResult, type DocInfo } from './doc.ts'
 import type { DocStore } from './docStore.ts'
 import type { DocSavedEvent, MemorySavedEvent } from './event.ts'
 import { formatMemory, MEMORY_LIMIT, toOneLine } from './memory.ts'
-import type { ChangeMemoryResult, MemoryStore } from './memoryStore.ts'
+import { formatForAgent, type ChangeMemoryResult, type MemoryStore } from './memoryStore.ts'
 
 /**
  * bot 自己维护项目的记忆和文档用的工具。每个会话一个。
  * 由 App 来写文件，不让 agent 直接写：这样文档的每次修改都进历史，记忆只能动 bot 写的，用户也看得到改了什么。
- * 什么时候该用写在 briefing.ts 的 SAVING_RULES 里，这里的说明只讲怎么用。规则见 docs/PRODUCT.md。
+ * 什么时候该用写在 briefing.ts 的 savingRules 里，这里的说明只讲怎么用。规则见 docs/PRODUCT.md。
  */
 export type ProjectToolsOptions = {
     projectId: string
     memory: MemoryStore
     docs: DocStore
+    /** 会话启动时，项目有没有和团队共享。有的话 bot 加记忆时要选放在哪一边。之后变了也不换：工具只在启动时告诉 agent */
+    sharing?: boolean
+    /** 会话在哪个主文件夹里工作。项目后来可能换了，见 MemoryStore.add */
+    mainFolder: string
     /** bot 现在的名字，写进记忆和历史里。每次都重新问，用户可能刚改过 */
     botName: () => Promise<string>
     /** 存好了一样东西。event 给界面；written 用来记下 agent 已经知道了，见 Briefing.wrote，说不准时没有 */
@@ -27,6 +31,16 @@ const MAX_NOTE_LENGTH = 200
 
 type ToolResult = Awaited<ReturnType<AgentTool['run']>>
 
+/**
+ * 共享的项目里，加、改、删记忆各多出来的一个参数。怎么选写在 briefing.ts 的 savingRules 里。
+ * 改和删也要问：只在说明里写不要动团队的，gpt-5.6-luna（low）10 次里仍然有 2 次，为了用户自己的习惯改掉或者删掉团队的那条
+ */
+const PLACE = {
+    add: 'Who the line is for, exactly one of these two words: "team" for everyone who works on this project, "me" for this user only.',
+    edit: 'Who the new text is for, exactly one of these two words: "team" if all of it holds for everyone who works on this project, "me" if any of it is only about this user or this computer. With "me" you cannot change a line of the team.',
+    delete: 'Who the line is wrong for, exactly one of these two words: "team" if it no longer holds for anyone who works on this project, "me" if it is only different for this user or on this computer. With "me" you cannot delete a line of the team.',
+}
+
 export class ProjectTools {
     readonly tools: AgentTool[]
     private readonly options: ProjectToolsOptions
@@ -37,27 +51,31 @@ export class ProjectTools {
 
     constructor(options: ProjectToolsOptions) {
         this.options = options
+        const { sharing } = options
+        /** 没给，或者给了别的，都算只和用户自己有关：放错了只是队友看不到，反过来就进了代码仓库 */
+        const withPlace = (parameters: Record<string, string>, place: string): Pick<AgentTool, 'parameters' | 'fallbacks'> =>
+            sharing ? { parameters: { ...parameters, place }, fallbacks: { place: 'me' } } : { parameters }
         this.tools = [
             {
                 name: 'add_memory',
                 description: 'Add one line to the project memory, which every bot gets in every chat.',
-                parameters: { text: 'The fact or rule, as one short sentence. Do not include a time or a name.' },
+                ...withPlace({ text: 'The fact or rule, as one short sentence. Do not include a time or a name.' }, PLACE.add),
                 describe: () => 'Add to the project memory',
-                run: ({ text = '' }) => this.changeMemory((name) => options.memory.add(options.projectId, text, name)),
+                run: ({ text = '', place }) => this.changeMemory((name) => options.memory.add(options.projectId, text, name, place === 'team' ? { team: options.mainFolder } : 'me')),
             },
             {
                 name: 'edit_memory',
                 description: 'Replace one line of the project memory. Only lines written by a bot can be changed: they are marked with [bot: a name] after the time.',
-                parameters: { old_text: 'The line to replace, copied from the project memory.', text: 'What the line should say instead. Do not include a time or a name.' },
+                ...withPlace({ old_text: 'The line to replace, copied from the project memory.', text: 'What the line should say instead. Do not include a time or a name.' }, PLACE.edit),
                 describe: () => 'Change the project memory',
-                run: ({ old_text = '', text = '' }) => this.changeMemory((name) => options.memory.edit(options.projectId, old_text, text, name)),
+                run: ({ old_text = '', text = '', place }) => this.changeMemory((name) => options.memory.edit(options.projectId, old_text, text, name, place !== 'team')),
             },
             {
                 name: 'delete_memory',
                 description: 'Delete one line of the project memory. Only lines written by a bot can be deleted: they are marked with [bot: a name] after the time.',
-                parameters: { text: 'The line to delete, copied from the project memory.' },
+                ...withPlace({ text: 'The line to delete, copied from the project memory.' }, PLACE.delete),
                 describe: () => 'Delete from the project memory',
-                run: ({ text = '' }) => this.changeMemory(() => options.memory.remove(options.projectId, text)),
+                run: ({ text = '', place }) => this.changeMemory(() => options.memory.remove(options.projectId, text, place !== 'team')),
             },
             {
                 name: 'create_doc',
@@ -110,13 +128,17 @@ export class ProjectTools {
         return this.inTurn(async () => {
             const result = await change(await this.options.botName())
             if (!result.ok) return { ok: false, text: result.error }
-            const { before, items } = result
-            this.saved({ type: 'memory_saved', changeId: randomUUID(), change: result.change }, { what: 'memory', before: formatMemory(before), after: formatMemory(items) })
+            const { before, items, sharing } = result
+            // 和发给 agent 的那份用同一种写法，否则会以为它不知道，下一条消息又发一遍
+            const written = { what: 'memory', before: formatForAgent(before, sharing), after: formatForAgent(items, sharing) } as const
+            this.saved({ type: 'memory_saved', changeId: randomUUID(), change: result.change, ...(sharing && { sharing }) }, written)
 
             const { after } = result.change
+            // place 可能没有照它写的来，要告诉它实际放在了哪一边，它会转告用户
+            const place = this.options.sharing ? ` for ${after?.shared ? 'the team' : 'this user only'}` : ''
             const length = items.reduce((sum, { text }) => sum + text.length, 0)
             const tip = length > MEMORY_LIMIT ? `\nThe project memory is ${length} characters long now. Every chat carries all of it: suggest to the user what could be removed or moved into a doc.` : ''
-            return { ok: true, text: (after ? `Saved. The project memory now has this line:\n${formatMemory([after])}` : 'Deleted from the project memory.') + tip }
+            return { ok: true, text: (after ? `Saved${place}. The project memory now has this line:\n${formatMemory([after])}` : 'Deleted from the project memory.') + tip }
         })
     }
 

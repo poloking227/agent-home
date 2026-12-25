@@ -1,13 +1,14 @@
 import type { Project, SaveProjectResult } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { folderName, pickFolder, saveProject, shortPath } from '../bridge'
+import { folderName, hasSharedContent, listProjects, pickFolder, saveProject, shortPath } from '../bridge'
 import { Dialog, DialogButton } from './Dialog'
-import { FolderIcon, PlusIcon, XIcon } from './icons'
+import { CheckIcon, FolderIcon, PlusIcon, XIcon } from './icons'
 
 type ProjectDialogProps = {
     /** 要修改的项目；没有就是新建 */
     project?: Project
-    onSaved: (project: Project) => void
+    /** sharingChanged 是有没有共享和保存之前不一样了。和打开窗口时的 project 比不出来，见下面的 sharing */
+    onSaved: (project: Project, sharingChanged: boolean) => void
     /** 点了左下角的删除，还没有确认。新建时没有 */
     onDelete?: () => void
     onClose: () => void
@@ -19,6 +20,13 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
     const [folders, setFolders] = useState<string[]>(project?.folders ?? [])
     /** 每个文件夹的问题，和 folders 一一对应，没问题的是 null。整个是 null 表示正在检查 */
     const [problems, setProblems] = useState<(string | null)[] | null>(null)
+    /** 用户点过的勾，没点过是 undefined */
+    const [chosen, setChosen] = useState<boolean>()
+    /**
+     * 问来的，决定先不先勾上。folder 是问的哪个文件夹，和现在的主文件夹不一样就是旧的，不能用。
+     * found 是里面有没有团队的内容；was 是项目现在有没有共享，新建时是 false
+     */
+    const [sharing, setSharing] = useState<{ folder: string; found: boolean; was: boolean }>()
     /** 选文件夹或保存时出的错，和某个文件夹本身的问题无关 */
     const [failure, setFailure] = useState<string | null>(null)
     const [saving, setSaving] = useState(false)
@@ -45,7 +53,35 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
         }
     }, [folders])
 
-    const canSave = !saving && folders.length > 0 && problems !== null && problems.every((problem) => problem === null)
+    const main = folders[0]
+
+    // 主文件夹一变就重新问，旧的结果作废，和上面一样。
+    // 项目有没有共享也重新问，不用 project 里的：App 开着的时候，用户可能刚拉到队友共享的内容，已经自动用上了
+    useEffect(() => {
+        if (main === undefined) return
+        let ignore = false
+        const asked = Promise.all([hasSharedContent(main), project && listProjects()])
+        void asked
+            .then(([found, projects]) => ({ folder: main, found, was: projects?.find(({ id }) => id === project?.id)?.shared ?? project?.shared ?? false }))
+            .catch((error: unknown) => {
+                // 和检查文件夹一样，问不出来时不拦着用户
+                console.error('[projects] checking for shared content failed:', error)
+                return { folder: main, found: false, was: project?.shared ?? false }
+            })
+            .then((result) => {
+                if (!ignore) setSharing(result)
+            })
+        return () => {
+            ignore = true
+        }
+    }, [main])
+
+    /** 是 undefined 表示正在问 */
+    const known = sharing?.folder === main ? sharing : undefined
+    const was = known?.was ?? project?.shared ?? false
+    /** 新建，或者换过主文件夹的，里面已经有团队的内容就先勾上；没换过的，项目现在是什么就是什么 */
+    const shared = chosen ?? (was || (main !== project?.folders[0] && known?.found === true))
+    const canSave = !saving && folders.length > 0 && problems !== null && problems.every((problem) => problem === null) && (chosen !== undefined || known !== undefined)
 
     async function handleAdd() {
         setFailure(null)
@@ -65,12 +101,14 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
         savingRef.current = true
         setFailure(null)
         setSaving(true)
-        const result = await saveProject({ id: project?.id, name, folders }).catch((error: unknown): SaveProjectResult => {
+        // 没点过勾就不给，保持原来的设定，见 ProjectDraft.shared。换了主文件夹的例外：显示着勾上的话，在新的文件夹里也要算数
+        const isMoved = project !== undefined && main !== project.folders[0]
+        const result = await saveProject({ id: project?.id, name, folders, shared: chosen ?? (isMoved && shared ? true : undefined) }).catch((error: unknown): SaveProjectResult => {
             console.error('[projects] saving failed:', error)
             return { ok: false, error: 'The project could not be saved. Try again.' }
         })
         if (result.ok) {
-            onSaved(result.project)
+            onSaved(result.project, result.project.shared !== was)
         } else {
             savingRef.current = false
             setSaving(false)
@@ -135,6 +173,25 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
                 Add folder
             </button>
             <p className="mt-2 text-xs text-ink-3">Commands run in the main folder.{project && ' Changes apply to new chats.'}</p>
+            {main !== undefined && (
+                <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={shared}
+                    // 存的是点保存那时的，之后再点不会存
+                    disabled={saving}
+                    onClick={() => setChosen(!shared)}
+                    className="mt-4 flex w-full items-start gap-2.5 text-left"
+                >
+                    <span className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm border ${shared ? 'border-transparent bg-link text-page' : 'border-ink/45'}`}>
+                        {shared && <CheckIcon className="size-3 stroke-2" />}
+                    </span>
+                    <span className="min-w-0 flex-1 wrap-anywhere">
+                        Share memory with the team
+                        <span className="mt-0.5 block text-xs text-ink-3">{describeSharing(shared, known?.found ?? false, main, was ? project?.folders[0] : undefined)}</span>
+                    </span>
+                </button>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
                 {onDelete && (
@@ -149,4 +206,14 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
             </div>
         </Dialog>
     )
+}
+
+/** 勾下面的说明。found 是主文件夹 main 里已经有团队的内容，sharedIn 是项目原来就共享着的话，团队的内容在哪个文件夹里 */
+function describeSharing(shared: boolean, found: boolean, main: string, sharedIn: string | undefined): string {
+    // 本来就共享着的，只写放在哪里
+    if (shared && found && sharedIn !== main) return `${folderName(main)} already has shared memory. Bots in this project use it too.`
+    if (shared) return `It is saved in ${folderName(main)}/.agents/agent-home, so people who work on it get it with the code. You choose what to share.`
+    // 换过主文件夹，新的里面又没有的话，团队的内容还在原来那个文件夹里
+    const left = found ? main : sharedIn
+    return left === undefined ? 'Memory stays on this computer.' : `Shared memory stays in ${folderName(left)} for everyone else, but bots in this project do not use it.`
 }

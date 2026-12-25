@@ -101,10 +101,19 @@ export type DocsUpdatedEvent = { type: 'docs_updated' }
 export type SkillsUpdatedEvent = { type: 'skills_updated' }
 
 /** bot 改了项目的记忆，界面单独显示一行，可以撤销。由 projectTools.ts 产生。changeId 用来认出是哪一次 */
-export type MemorySavedEvent = { type: 'memory_saved'; changeId: string; change: MemoryChange }
+export type MemorySavedEvent = {
+    type: 'memory_saved'
+    changeId: string
+    change: MemoryChange
+    /** 存的时候项目和团队共享着，界面要写明放在了哪一边（看 after，删掉的看 before），还能挪到另一边。没有就和以前一样，不提 */
+    sharing?: true
+}
 
 /** 上面的某一次被用户撤销了。只写进聊天记录，不推给界面：是界面自己点的，它已经知道 */
 export type MemoryUndoneEvent = { type: 'memory_undone'; changeId: string }
+
+/** 上面的某一次被用户挪到了另一边，change 是挪过以后的，见 MoveMemoryResult。和 memory_undone 一样，只写进聊天记录 */
+export type MemoryMovedEvent = { type: 'memory_moved'; changeId: string; change: MemoryChange }
 
 /**
  * bot 新建或修改了一篇文档，界面单独显示一行，点过去看改动。由 projectTools.ts 产生。
