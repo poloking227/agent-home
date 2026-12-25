@@ -197,6 +197,9 @@ async function readCurrent(projectId: string, previous: Doc): Promise<Doc | unde
     return doc && { ...refOf(doc), text: await readDoc(projectId, refOf(doc)) }
 }
 
+/** 列表里的这一篇，已经不在了就没有。团队的整个没读出来时说不准在不在，抛出错误 */
 async function findInfo(projectId: string, ref: DocRef): Promise<DocInfo | undefined> {
-    return (await listDocs(projectId)).items.find((doc) => isSameDoc(doc, ref))
+    const { items, sharedFailed } = await listDocs(projectId)
+    if (ref.shared && sharedFailed) throw new Error('The shared docs could not be read.')
+    return items.find((doc) => isSameDoc(doc, ref))
 }

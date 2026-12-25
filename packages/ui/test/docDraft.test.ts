@@ -446,6 +446,26 @@ test('what you wrote stays visible when the shared doc cannot be opened', async 
     assert.deepEqual(unlistedDrafts(drafts, [{ title: A.title, updatedAt: 1 }]), [draft])
 })
 
+test('saving anyway does not take a doc for deleted when the shared docs cannot be read', async (t) => {
+    t.mock.method(console, 'error', () => {})
+    const saves: (Doc | undefined)[] = []
+    const agentHome: Pick<AgentHomeApi, 'listDocs' | 'readDoc' | 'saveDoc'> = {
+        listDocs: async () => ({ items: [], sharing: true, sharedFailed: true }),
+        readDoc: () => assert.fail('it cannot be read'),
+        saveDoc: async (_projectId, doc, previous) => {
+            saves.push(previous)
+            return { ok: true, doc: { ...doc, updatedAt: 2 } }
+        },
+    }
+    Object.assign(globalThis, { window: { agentHome } })
+    const { drafts, draft } = editTeamA({ text: 'Ours.' })
+    const { draft: next, done } = await saveDraft('p', drafts, { ...draft, problem: CHANGED }, true)
+    assert.deepEqual([done, next.problem, next.text], [false, { ok: false, error: 'This doc could not be saved. Try again.' }, 'Ours.'])
+    assert.equal(findUnsaved(drafts, TEAM_A), next)
+    // 没有 previous 就是新建
+    assert.deepEqual(saves, [])
+})
+
 test('a doc with a merge conflict is never reported as saved', async () => {
     const conflict = { ok: false, error: 'It has a merge conflict.' } as const
     const saves: (Doc | undefined)[] = []

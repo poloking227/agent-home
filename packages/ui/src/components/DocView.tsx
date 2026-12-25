@@ -47,9 +47,12 @@ export function DocView({ projectId, doc, returned, onBack, onHistory, onEdit, o
     async function load(isCurrent: () => boolean) {
         try {
             // 日期也重新读：列表可能是很久以前读的
-            const info = (await listDocs(projectId)).items.find((item) => isSameDoc(item, doc))
+            const { items, sharedFailed } = await listDocs(projectId)
+            const info = items.find((item) => isSameDoc(item, doc))
             if (!isCurrent()) return
-            if ((!info || info.problem) && returned) return onGone()
+            // 团队的整个没读出来时，不能说是没有了
+            const isGone = !info && !(doc.shared && sharedFailed)
+            if ((isGone || info?.problem) && returned) return onGone()
             setInConflict(info?.problem === 'conflict')
             const text = await readDoc(projectId, doc)
             if (!isCurrent()) return
@@ -76,7 +79,8 @@ export function DocView({ projectId, doc, returned, onBack, onHistory, onEdit, o
                         History
                     </button>
                 )}
-                {content && (
+                {/* 以前读到过、这次读不出来的也不能改：手上的可能已经旧了 */}
+                {content && !loadFailed && (
                     <button type="button" autoFocus={returned} onClick={() => onEdit({ ...doc, text: content.text })} className={BUTTON}>
                         Edit
                     </button>
