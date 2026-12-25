@@ -73,12 +73,18 @@ export class MemoryStore {
             if (!team && wanted.length + seen.length > 0) return { ok: false, changed: true, error: sharing ? 'The shared memory cannot be read any more.' : 'This project is not shared with a team.' }
             if (team && !isSameList(team.items, seen)) return { ok: false, changed: true, error: 'The shared memory was changed outside Agent Home.' }
 
+            // 同一个文件有两条：要放回来的那条，文件在别处又有了。照着存的话，旧的会占回原来的文件
+            const files = wanted.flatMap(({ file }) => file ?? [])
+            if (new Set(files).size !== files.length) return { ok: false, changed: true, error: 'A shared memory that is put back is there again.' }
+
+            const newItems = items.filter((item) => !item.shared)
+            if (sharing && !newItems.every(fitsOwn)) return { ok: false, error: DOES_NOT_FIT }
             const plan = planTeam(team?.items ?? [], wanted)
             if (!plan) return { ok: false, error: 'A shared memory that has a problem cannot be changed.' }
             const kept = plan.kept
             for (const item of plan.replaced) kept.push(await (await this.teamToWrite(opened)).replace(item))
             for (const item of plan.added) kept.push(await (await this.teamToWrite(opened)).create(item))
-            const newOwn = await writeOwn(opened, items.filter((item) => !item.shared))
+            const newOwn = await writeOwn(opened, newItems)
             for (const { file } of plan.removed) await (await this.teamToWrite(opened)).remove(file)
             return { ok: true, items: [...newOwn, ...kept.sort(byFile)] }
         })
@@ -150,16 +156,16 @@ export class MemoryStore {
                 const now = findSame(opened, after)
                 if (!now) return CHANGED
                 if (now.shared) {
-                    // 只有一个 - 这样的写不进 memory.md，读不回来，不能挪
-                    const [own] = parseMemory(formatMemory([now]))
-                    return own ? { before: now, after: own, at: Math.min(at, opened.own.length) } : CHANGED
+                    const { text, updatedAt, by } = now
+                    const own: Memory = { text, ...(updatedAt !== undefined && { updatedAt }), ...(by !== undefined && { by }) }
+                    return fitsOwn(own) ? { before: now, after: own, at: Math.min(at, opened.own.length) } : DOES_NOT_FIT
                 }
                 // 从团队的挪出来过的话，用回原来的文件名，git 里就只是改了这个文件
                 return { before: now, after: { ...now, shared: true, file: before?.file }, at: opened.own.indexOf(now) }
             },
             Boolean(after.shared),
         )
-        if (!moved.ok) return { ok: false, error: moved.error, ...(moved.error === NOT_SHARING ? { notSharing: true } : { changed: true }) }
+        if (!moved.ok) return { ok: false, error: moved.error, ...(moved.error === NOT_SHARING && { notSharing: true }), ...(moved.error === CHANGED && { changed: true }) }
         return { ok: true, change: { ...(before && { before }), after: moved.change.after, at: moved.change.at } }
     }
 
@@ -235,6 +241,7 @@ export class MemoryStore {
 
 /** 告诉 agent 的话 */
 const FOR_TEAM = 'This line is for the whole team, so it was left as it is. If what you want to save is only about the user, add a new line for them with add_memory instead.'
+const DOES_NOT_FIT = 'This memory cannot be written to memory.md as it is.'
 const CHANGED = 'This memory has changed since then.'
 const NOT_SHARING = 'This project is not shared with a team any more.'
 
@@ -260,9 +267,19 @@ const usable = ({ own, team }: Opened): Memory[] => [...own, ...(team?.items.fil
 /** 是自己的里的第几条。团队的不看它，算在自己的后面，以后挪过来时就放在那里 */
 const placeOf = ({ own }: Opened, item: Memory): number => (item.shared ? own.length : own.indexOf(item))
 
-/** 找到和 item 一样的那条。按写进文件的样子比：时间只精确到分钟 */
+/** 找到和 item 一样的那条。按写进文件的样子比：时间只精确到分钟。有问题的文件不算，它们不能动 */
 function findSame({ own, team }: Opened, item: Memory): Memory | undefined {
-    return item.shared ? team?.items.find((other) => isSameItem(other, item)) : own.find((other) => formatMemory([other]) === formatMemory([item]))
+    return item.shared ? team?.items.find((other) => !other.problem && isSameItem(other, item)) : own.find((other) => formatMemory([other]) === formatMemory([item]))
+}
+
+/**
+ * 写进 memory.md 再读出来还是不是原来的。没有时间的有的不行：只有一个 - 的会消失，开头像时间的会被当成时间，是哪个 bot 写的也写不下。
+ * 自己的都是从那里读出来的，所以只有从团队的挪过来时才会遇到
+ */
+function fitsOwn(item: Memory): boolean {
+    const [read, ...more] = parseMemory(formatMemory([item]))
+    const timeOf = ({ updatedAt }: Memory): string => (updatedAt === undefined ? '' : formatTime(updatedAt))
+    return toOneLine(item.text) === '' || (read !== undefined && more.length === 0 && read.text === toOneLine(item.text) && read.by === item.by && timeOf(read) === timeOf(item))
 }
 
 /** 用户看到的团队的那些，是不是就是现在的，不管顺序 */
@@ -305,8 +322,10 @@ function findProblem(items: Memory[], text: string): string | undefined {
     return undefined
 }
 
-/** 找到 bot 写的那一条，找不到时返回原因。文字相同的有几条时，用户写的那条不算 */
+/** 找到 bot 写的那一条，找不到时返回原因。文字相同的有几条时，先找整行（带着时间和名字）都一样的，用户写的那条不算 */
 function findBotMemory(items: Memory[], text: string): Memory | string {
+    const exact = items.find((item) => item.by !== undefined && formatMemory([item]) === toOneLine(text))
+    if (exact) return exact
     const wanted = new Set([toOneLine(text), ...parseMemory(text).map((item) => item.text)])
     const found = items.filter((item) => wanted.has(item.text))
     const byBot = found.find((item) => item.by !== undefined)

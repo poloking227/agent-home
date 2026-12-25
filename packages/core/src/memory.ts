@@ -80,11 +80,11 @@ export function isMemoryFile(name: string): boolean {
     return name.endsWith('.md') && !name.startsWith('.') && !/[/\\:\p{Cc}]/u.test(name)
 }
 
-/** 检查一个值是不是 MemoryChange，用处和 isMemoryList 一样 */
+/** 检查一个值是不是 MemoryChange，用处和 isMemoryList 一样。有问题的文件不能动，所以不会出现在里面 */
 export function isMemoryChange(data: unknown): data is MemoryChange {
     if (typeof data !== 'object' || data === null) return false
     const { before, after, at } = data as Record<string, unknown>
-    return (before !== undefined || after !== undefined) && [before, after].every((item) => item === undefined || isMemory(item)) && Number.isInteger(at) && (at as number) >= 0
+    return (before !== undefined || after !== undefined) && [before, after].every((item) => item === undefined || (isMemory(item) && item.problem === undefined)) && Number.isInteger(at) && (at as number) >= 0
 }
 
 /** 全部加起来超过这么多个字符时提醒 bot。界面上也提醒用户，那里的数字在 ui 的 memoryEdit.ts，两边要一样 */

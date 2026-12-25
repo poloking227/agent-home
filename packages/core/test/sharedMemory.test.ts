@@ -490,3 +490,77 @@ test('a project that only followed the team is told when the folder cannot be op
     assert.equal((await projects.get(projectId))?.shared, true)
     await chmod(team, 0o700)
 })
+
+test('a shared memory that memory.md cannot hold as it is stays with the team', async (t) => {
+    const opened = await openShared(t)
+    const { store, projectId, team } = opened
+    // 都是没有时间的：memory.md 靠时间认出后面是正文，是哪个 bot 写的也写在时间后面
+    const files = { 'a.md': '-\n', 'b.md': '2026-01-01 10:00 Release day.\n', 'c.md': '---\nby: Ann\nbot: Reviewer\n---\nPrices include tax.\n' }
+    await putFiles(team, files)
+    const { items } = await store.read(projectId)
+    assert.equal(items.length, 3)
+    for (const [index, item] of items.entries()) {
+        const { shared: _shared, file: _file, person: _person, ...own } = item
+        const saved = await store.save(projectId, items.map((other, at) => (at === index ? own : other)), items)
+        assert.ok(!saved.ok && !saved.changed, item.text)
+        // 聊天里挪也一样。没有变过，不能说成变过了
+        assert.deepEqual(await store.move(projectId, { after: item, at: 0 }), { ok: false, error: 'This memory cannot be written to memory.md as it is.' })
+        assert.deepEqual(await readTeam(opened), files)
+        assert.deepEqual((await store.read(projectId)).items, items)
+    }
+    // 有时间的写什么都行
+    await putFiles(team, { 'a.md': '---\nupdated: 2026-12-20T09:00+01:00\nbot: Reviewer\n---\n2026-01-01 10:00 -\n' })
+    const [first, ...rest] = (await store.read(projectId)).items
+    assert.ok(first)
+    const { shared: _shared, file: _file, ...own } = first
+    const saved = await store.save(projectId, [own, ...rest], [first, ...rest])
+    assert.deepEqual(saved.ok && saved.items[0], own)
+})
+
+test('a bot that copies the whole line changes that one, also when another has the same text', async (t) => {
+    const { store, projectId, team, own } = await openShared(t)
+    const start = async (): Promise<string[]> => {
+        await writeFile(own, '- 2026-12-01 10:00 [bot: Frontend] Use npm.\n')
+        await putFiles(team, { 'a.md': '---\nupdated: 2026-12-20T10:00Z\nby: Ann\nbot: Reviewer\n---\nUse npm.\n' })
+        return (await store.forAgent(projectId)).text.split('\n')
+    }
+    const [mine = '', ours = ''] = await start()
+    assert.match(mine, /Frontend/)
+    done(await store.edit(projectId, ours, 'Use pnpm.', 'Frontend'))
+    assert.deepEqual(await show({ store, projectId } as SharedWorkspace), ['me: Use npm.', 'team: Use pnpm.'])
+    await start()
+    done(await store.remove(projectId, ` ${ours} `))
+    assert.deepEqual(await show({ store, projectId } as SharedWorkspace), ['me: Use npm.'])
+    await start()
+    done(await store.remove(projectId, mine))
+    assert.deepEqual(await show({ store, projectId } as SharedWorkspace), ['team: Use npm.'])
+})
+
+test('a file that came back is not replaced by the one that is put back', async (t) => {
+    const opened = await openShared(t)
+    const { store, projectId, team } = opened
+    await putFiles(team, { 'a.md': ANN })
+    const { items } = await store.read(projectId)
+    const removed = await store.save(projectId, [], items)
+    assert.ok(removed.ok)
+    // 队友的新版拉下来了，页面也读到了，这时再点 Undo
+    const newer = ANN.replace('pnpm', 'pnpm 12')
+    await putFiles(team, { 'a.md': newer })
+    const now = (await store.read(projectId)).items
+    for (const next of [[...items, ...now], [...now, ...items]]) {
+        const saved = await store.save(projectId, next, now)
+        assert.ok(!saved.ok && saved.changed)
+    }
+    assert.deepEqual(await readTeam(opened), { 'a.md': newer })
+})
+
+test('undoing never deletes a file with a problem', async (t) => {
+    const opened = await openShared(t)
+    const { store, projectId, team } = opened
+    const conflict = '<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n'
+    await putFiles(team, { 'a.md': conflict })
+    const [item] = (await store.read(projectId)).items
+    assert.ok(item)
+    for (const result of [await store.undo(projectId, { after: item, at: 0 }), await store.move(projectId, { after: item, at: 0 })]) assert.ok(!result.ok)
+    assert.deepEqual(await readTeam(opened), { 'a.md': conflict })
+})

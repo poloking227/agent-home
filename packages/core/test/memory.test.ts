@@ -92,4 +92,8 @@ test('only a change of one memory passes the check', () => {
     for (const bad of [null, {}, { at: 0 }, { after: memory }, { after: memory, at: -1 }, { after: memory, at: 0.5 }, { after: 'a', at: 0 }, { before: { text: 1 }, after: memory, at: 0 }]) {
         assert.equal(isMemoryChange(bad), false, JSON.stringify(bad))
     }
+    // 有问题的文件 App 不能动。它可以出现在列表里，但不会是谁改过的
+    const broken = { text: '', shared: true, file: 'a.md', problem: 'conflict' }
+    assert.equal(isMemoryList([broken]), true)
+    for (const bad of [{ after: broken, at: 0 }, { before: broken, at: 0 }, { before: broken, after: memory, at: 0 }]) assert.equal(isMemoryChange(bad), false)
 })
