@@ -24,11 +24,11 @@ const TEXTS_BEFORE = ['plan', 'plan, changed outside', 'old 1', 'old 2', 'anothe
 async function prepareCopies(t: TestContext): Promise<() => Promise<Prepared>> {
     const opened = await openProject(t)
     const { store, projectId } = opened
-    const idOf = async (title: string): Promise<string> => (await store.readHistory(projectId, title)).id
+    const idOf = async (title: string): Promise<string> => (await store.readHistory(projectId, { title })).id
     await save(opened, 'Old', 'old 1')
     await save(opened, 'Old', 'old 2')
     const old = await idOf('Old')
-    await store.delete(projectId, 'Old')
+    await store.delete(projectId, { title: 'Old' })
     await save(opened, 'Old', 'another old')
     await removeOutside(opened, 'Old')
     await save(opened, 'Gone', 'gone')
@@ -69,11 +69,11 @@ const ACTIONS: Record<string, { run: (prepared: Prepared) => Promise<unknown>; d
     'changing the case of a title': { run: ({ store, projectId }) => store.save(projectId, { title: 'PLAN', text: 'mine' }, PLAN), docs: { PLAN: 'mine' } },
     'creating a doc': { run: ({ store, projectId }) => store.save(projectId, { title: 'New', text: 'mine' }), docs: { ...DOCS_BEFORE, New: 'mine' } },
     'creating a doc that was deleted outside': { run: ({ store, projectId }) => store.save(projectId, { title: 'Gone', text: 'mine' }), docs: { ...DOCS_BEFORE, Gone: 'mine' } },
-    'deleting a doc': { run: ({ store, projectId }) => store.delete(projectId, 'Plan'), docs: {} },
+    'deleting a doc': { run: ({ store, projectId }) => store.delete(projectId, { title: 'Plan' }), docs: {} },
     'a bot creates a doc': { run: ({ store, projectId }) => store.create(projectId, { title: 'New', text: 'mine' }, BOT), docs: { ...DOCS_BEFORE, New: 'mine' } },
     'a bot changes a doc': { run: ({ store, projectId }) => store.edit(projectId, 'Plan', DOCS_BEFORE.Plan, 'mine', BOT), docs: { Plan: 'mine' } },
-    'reading a doc': { run: ({ store, projectId }) => store.read(projectId, 'Plan'), docs: DOCS_BEFORE },
-    'reading a history': { run: ({ store, projectId }) => store.readHistory(projectId, 'Plan'), docs: DOCS_BEFORE },
+    'reading a doc': { run: ({ store, projectId }) => store.read(projectId, { title: 'Plan' }), docs: DOCS_BEFORE },
+    'reading a history': { run: ({ store, projectId }) => store.readHistory(projectId, { title: 'Plan' }), docs: DOCS_BEFORE },
     'restoring an earlier version': { run: ({ store, projectId, plan }) => store.restore(projectId, plan, 1), docs: { Plan: 'plan' } },
     'restoring a doc deleted in the app': { run: ({ store, projectId, old }) => store.restore(projectId, old, 2), docs: { ...DOCS_BEFORE, Old: 'old 2' } },
     'restoring an earlier version of a deleted doc': { run: ({ store, projectId, old }) => store.restore(projectId, old, 1), docs: { ...DOCS_BEFORE, Old: 'old 1' } },
@@ -83,9 +83,9 @@ const ACTIONS: Record<string, { run: (prepared: Prepared) => Promise<unknown>; d
 /** 在 App 里能找到的全部内容：每一篇文档的每一版，和删掉的那些的每一版。顺便检查每一篇最新的一版就是它现在的样子 */
 async function findTexts({ store, projectId, historyFolder }: DocWorkspace): Promise<Set<string>> {
     const histories: DocHistory[] = []
-    for (const { title } of await store.list(projectId)) {
-        const text = await store.read(projectId, title)
-        const history = await store.readHistory(projectId, title)
+    for (const { title } of (await store.list(projectId)).items) {
+        const text = await store.read(projectId, { title })
+        const history = await store.readHistory(projectId, { title })
         const newest = await readFile(path.join(historyFolder, history.id, `${history.versions[0]?.number}.md`), 'utf8')
         assert.deepEqual([history.versions[0]?.title, newest], [title, text])
         histories.push(history)
@@ -190,7 +190,7 @@ test('nothing but its own draft is lost whatever step fails while a bot changes 
             const first = await store.edit(projectId, 'Plan', DOCS_BEFORE.Plan, 'draft', BOT)
             assert.ok(first.ok && first.historyId && first.version)
             const repair = breakDisk(t, WRITES, failing, crash)
-            const done = await succeeds(store.edit(projectId, 'Plan', 'draft', 'mine', { ...BOT, merge: { historyId: first.historyId, number: first.version.number } }))
+            const done = await succeeds(store.edit(projectId, 'Plan', 'draft', 'mine', { ...BOT, merge: new Map([[first.historyId, first.version]]) }))
             const calls = repair()
             const when = `when step ${failing} fails`
             const now = (await readDocs(folder)).Plan

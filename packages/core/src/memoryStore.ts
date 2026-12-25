@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { isSameFolder } from './folders.ts'
 import { gitUserName } from './gitUser.ts'
 import { formatMemory, formatTime, parseMemory, toAuthor, toOneLine, type Memory, type MemoryChange, type MoveMemoryResult, type ProjectMemory, type SaveMemoryResult, type UndoMemoryResult } from './memory.ts'
 import { isShared, type ProjectStore, type StoredProject } from './projectStore.ts'
@@ -97,9 +98,9 @@ export class MemoryStore {
      *   项目换了主文件夹以后，以前的会话还在旧的里面工作，它知道的是旧的那个仓库的事，不能写进新的，也放自己的
      */
     add(projectId: string, text: string, by: string, place: 'me' | { team: string } = 'me'): Promise<ChangeMemoryResult> {
-        return this.change(projectId, (opened) => {
+        return this.change(projectId, async (opened) => {
             const { own, team, sharing, project } = opened
-            const isForTeam = sharing && place !== 'me' && place.team === project.folders[0]
+            const isForTeam = sharing && place !== 'me' && (await isSameFolder(place.team, project.folders[0] ?? ''))
             if (isForTeam && !team) return 'The memory shared with the team could not be read, so nothing was saved. Tell the user.'
             return findProblem(usable(opened), text) ?? { after: { ...newMemory(text, by), ...(isForTeam && { shared: true }) }, at: own.length }
         })
@@ -173,12 +174,12 @@ export class MemoryStore {
      * 改其中一条。plan 看过现在的全部记忆以后决定怎么改，返回文字的话就是不能改的原因。
      * plan 给的 before 要是 opened 里的那一条，它和 after 可以不在同一边
      */
-    private async change(projectId: string, plan: (opened: Opened) => MemoryChange | string, needsTeam = false): Promise<ChangeMemoryResult> {
+    private async change(projectId: string, plan: (opened: Opened) => MemoryChange | string | Promise<MemoryChange | string>, needsTeam = false): Promise<ChangeMemoryResult> {
         const changed = await this.open(
             projectId,
             async (opened): Promise<ChangeMemoryResult> => {
                 const { sharing } = opened
-                const change = plan(opened)
+                const change = await plan(opened)
                 if (typeof change === 'string') return { ok: false, error: change }
                 const { before, at } = change
                 let { after } = change

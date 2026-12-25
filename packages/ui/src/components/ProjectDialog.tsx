@@ -187,7 +187,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
                         {shared && <CheckIcon className="size-3 stroke-2" />}
                     </span>
                     <span className="min-w-0 flex-1 wrap-anywhere">
-                        Share memory with the team
+                        Share memory and docs with the team
                         <span className="mt-0.5 block text-xs text-ink-3">{describeSharing(shared, known?.found ?? false, main, was ? project?.folders[0] : undefined)}</span>
                     </span>
                 </button>
@@ -211,9 +211,9 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
 /** 勾下面的说明。found 是主文件夹 main 里已经有团队的内容，sharedIn 是项目原来就共享着的话，团队的内容在哪个文件夹里 */
 function describeSharing(shared: boolean, found: boolean, main: string, sharedIn: string | undefined): string {
     // 本来就共享着的，只写放在哪里
-    if (shared && found && sharedIn !== main) return `${folderName(main)} already has shared memory. Bots in this project use it too.`
-    if (shared) return `It is saved in ${folderName(main)}/.agents/agent-home, so people who work on it get it with the code. You choose what to share.`
+    if (shared && found && sharedIn !== main) return `${folderName(main)} already has shared memory or docs. Bots in this project use them too.`
+    if (shared) return `They are saved in ${folderName(main)}/.agents/agent-home, so people who work on it get them with the code. You choose what to share.`
     // 换过主文件夹，新的里面又没有的话，团队的内容还在原来那个文件夹里
     const left = found ? main : sharedIn
-    return left === undefined ? 'Memory stays on this computer.' : `Shared memory stays in ${folderName(left)} for everyone else, but bots in this project do not use it.`
+    return left === undefined ? 'Memory and docs stay on this computer.' : `What is shared stays in ${folderName(left)} for everyone else, but bots in this project do not use it.`
 }

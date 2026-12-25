@@ -66,7 +66,37 @@ export async function openProject(t: TestContext): Promise<DocWorkspace> {
         store,
         folder: path.join(projectFolder, 'docs'),
         historyFolder: path.join(projectFolder, 'doc-history'),
-        titles: async () => (await store.list(projectId)).map((doc) => doc.title),
+        titles: async () => (await store.list(projectId)).items.map((doc) => doc.title),
+    }
+}
+
+export type SharedDocWorkspace = DocWorkspace & {
+    /** 团队的文档所在的文件夹，一开始不存在 */
+    team: string
+    /** 问过几次 git */
+    asked: () => number
+    /** 让假的 git 说这些文件还没有合并完。undefined 是问不到 git */
+    setUnmerged: (files: string[] | undefined) => void
+}
+
+/** 测试共享的文档用的，项目已经打开了共享。不问真的 git，一开始哪个文件都没有冲突 */
+export async function openSharedDocs(t: TestContext): Promise<SharedDocWorkspace> {
+    const opened = await openProject(t)
+    const saved = await opened.projects.save({ id: opened.projectId, name: 'Shop', folders: [opened.app], shared: true })
+    if (!saved.ok) throw new Error(saved.error)
+    let unmerged: string[] | undefined = []
+    let count = 0
+    const store = new DocStore(opened.projects, async () => {
+        count++
+        return unmerged
+    })
+    return {
+        ...opened,
+        store,
+        titles: async () => (await store.list(opened.projectId)).items.map((doc) => doc.title),
+        team: path.join(opened.app, '.agents', 'agent-home', 'docs'),
+        asked: () => count,
+        setUnmerged: (files) => (unmerged = files),
     }
 }
 

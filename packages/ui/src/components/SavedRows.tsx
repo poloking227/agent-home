@@ -107,9 +107,9 @@ function MemoryRow({ item, onUndo, onMove }: { item: MemoryItem; onUndo: SavedRo
     )
 }
 
-/** 只占一行：要看改了什么，点过去看历史 */
+/** 只占一行：要看改了什么，点过去看历史。项目和团队共享时，还写明放在了哪一边，要挪的话去 Docs 页面 */
 function DocRow({ item, onOpen }: { item: DocItem; onOpen: SavedRowsProps['onOpenDoc'] }) {
-    const { title, created, note, lines } = item.doc
+    const { title, created, note, lines, sharing, shared } = item.doc
     const [problem, setProblem] = useState<string>()
 
     async function open() {
@@ -121,11 +121,15 @@ function DocRow({ item, onOpen }: { item: DocItem; onOpen: SavedRowsProps['onOpe
         <div>
             <div className={ROW}>
                 <DocIcon className="mt-0.5 size-4 shrink-0 text-ink-3" />
-                <span className="shrink-0">{created ? 'Created' : 'Edited'}</span>
-                <span title={title} className="max-w-1/2 shrink-0 truncate text-ink select-text">
+                <span className="shrink-0">
+                    {created ? 'Created' : 'Edited'}
+                    {sharing && (shared ? ' in shared docs' : ' in your docs')}
+                </span>
+                {/* 放不下时先缩短说明，说明缩没了才缩短标题，否则窗口小时右边的按钮会被切掉 */}
+                <span title={title} className="max-w-1/2 min-w-0 truncate text-ink select-text">
                     {title}
                 </span>
-                <span title={note} className="min-w-0 truncate text-ink-3">
+                <span title={note} className="min-w-0 shrink-9999 truncate text-ink-3">
                     {note}
                 </span>
                 {/* 没有数字时也要有这一格，后面的按钮才会靠右 */}

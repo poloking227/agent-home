@@ -1,8 +1,9 @@
-import type { DeletedDoc, DiffLine, DocHistory as History, DocVersion, SaveDocResult } from '@agent-home/core'
+import type { DeletedDoc, DiffLine, DocHistory as History, DocRef, DocVersion, SaveDocResult } from '@agent-home/core'
 import { useEffect, useId, useRef, useState } from 'react'
 import { deleteDocForever, diffDoc, listDocs, onBotSaved, readDocHistory, restoreDoc } from '../bridge'
 import type { DocDrafts } from '../docs/docDraft'
-import { compareOptions, describeAuthor, describeDeleted, describeSame, describeVersion, formatVersionTime } from '../docs/docVersion'
+import { isSameDoc, refOf } from '../docs/docRef'
+import { compareOptions, describeAuthor, describeSame, describeVersion, explainDeleted, formatVersionTime } from '../docs/docVersion'
 import { DeleteDialog } from './DeleteDialog'
 import { DiffView } from './DiffView'
 import { DocHeader } from './DocHeader'
@@ -11,8 +12,10 @@ import { ChevronRightIcon } from './icons'
 
 type DocHistoryProps = {
     projectId: string
-    /** 文档现在的标题，删掉的是最后一版的 */
-    title: string
+    /** 主文件夹的名字，团队的文档在它里面 */
+    repo: string
+    /** 是哪一篇，标题是现在的，删掉的是最后一版的 */
+    doc: DocRef
     /** 删掉的那一篇，Deleted docs 里已经读到了。没有就是还在的，打开时再读 */
     deleted?: DeletedDoc
     /** 一打开就展开第几版，从聊天里点过来时有 */
@@ -23,8 +26,8 @@ type DocHistoryProps = {
     onBack: () => void
     /** 点了左上角的上一级：还在的是看这一篇的页面，删掉的是 Deleted docs */
     onUp: () => void
-    /** 恢复好了，title 是它现在的标题 */
-    onRestored: (title: string) => void
+    /** 恢复好了，doc 是恢复以后的 */
+    onRestored: (doc: DocRef) => void
     /** 彻底删除了。还在的不能彻底删除，不用给 */
     onDeletedForever?: () => void
 }
@@ -34,7 +37,7 @@ const BUTTON = 'min-h-8 rounded-lg border border-line px-3.5 text-control transi
 const NOTE = 'pr-3.5 pb-3 pl-9 text-control'
 
 /** 一篇文档的历史，每次修改一行，最新的在前。删掉的文档也是这个页面，多了找回和彻底删除 */
-export function DocHistory({ projectId, title, deleted, openVersion, drafts, onBack, onUp, onRestored, onDeletedForever }: DocHistoryProps) {
+export function DocHistory({ projectId, repo, doc, deleted, openVersion, drafts, onBack, onUp, onRestored, onDeletedForever }: DocHistoryProps) {
     /** null 表示还没读完，通常只有几毫秒，这时只有顶栏 */
     const [history, setHistory] = useState<History | null>(deleted ?? null)
     /** 从看的页面点进来，但是文件刚在 App 外面被删了。也算删掉的，否则最后一版没有办法找回 */
@@ -68,8 +71,10 @@ export function DocHistory({ projectId, title, deleted, openVersion, drafts, onB
         try {
             // 可能刚点了 Save 就过来了，先等它存好
             await drafts.saving
-            isMissing = !(await listDocs(projectId)).some((doc) => doc.title === title)
-            const loaded = await readDocHistory(projectId, title)
+            const { items, sharedFailed } = await listDocs(projectId)
+            // 团队的整个没读出来时，不能说是没有了
+            isMissing = !(doc.shared && sharedFailed) && !items.some((item) => isSameDoc(item, doc))
+            const loaded = await readDocHistory(projectId, doc)
             if (!isCurrent()) return
             setHistory(loaded)
             setMissing(isMissing)
@@ -93,7 +98,7 @@ export function DocHistory({ projectId, title, deleted, openVersion, drafts, onB
         })
         restoringRef.current = false
         if (!result.ok) return result.error
-        onRestored(result.doc.title)
+        onRestored(refOf(result.doc))
         return undefined
     }
 
@@ -106,7 +111,7 @@ export function DocHistory({ projectId, title, deleted, openVersion, drafts, onB
     }
 
     /** 已经没有文件的那一篇，不管是在哪里删的 */
-    const gone = deleted ?? (missing ? history : null)
+    const gone: DeletedDoc | null = deleted ?? (missing && history ? { ...history, shared: doc.shared } : null)
     const restoreButton = (
         <button type="button" onClick={() => void restoreLast()} className={BUTTON}>
             Restore
@@ -115,14 +120,14 @@ export function DocHistory({ projectId, title, deleted, openVersion, drafts, onB
     return (
         <main className="flex min-w-0 flex-1 flex-col">
             {deleted ? (
-                <DocHeader title={title} parent={{ title: 'Deleted docs', onOpen: onUp }} onBack={onBack}>
+                <DocHeader title={doc.title} parent={{ title: 'Deleted docs', onOpen: onUp }} onBack={onBack}>
                     <button type="button" onClick={() => setAsking(true)} className={`${BUTTON} text-bad`}>
                         Delete forever
                     </button>
                     {restoreButton}
                 </DocHeader>
             ) : (
-                <DocHeader title="History" parent={{ title, shrinks: true, onOpen: onUp }} onBack={onBack}>
+                <DocHeader title="History" parent={{ title: doc.title, shrinks: true, onOpen: onUp }} onBack={onBack}>
                     {missing && restoreButton}
                 </DocHeader>
             )}
@@ -139,7 +144,7 @@ export function DocHistory({ projectId, title, deleted, openVersion, drafts, onB
                             <div>
                                 <p className="text-ink-2">
                                     {gone
-                                        ? `${describeDeleted(gone)}. Bots can no longer read it.`
+                                        ? explainDeleted(gone, repo)
                                         : 'Every save by you or a bot is kept here, and so are changes made outside Agent Home. Open one to see what changed.'}
                                 </p>
                                 {problem && (
@@ -169,13 +174,15 @@ export function DocHistory({ projectId, title, deleted, openVersion, drafts, onB
                 <DeleteDialog
                     kind="doc"
                     action="Delete forever"
-                    title={`Delete “${title}” forever?`}
+                    title={`Delete “${doc.title}” forever?`}
                     problem="The doc could not be deleted. Try again, or check whether it is back in your docs."
                     onDelete={() => deleteDocForever(projectId, deleted.id)}
                     onDeleted={() => onDeletedForever?.()}
                     onClose={() => setAsking(false)}
                 >
-                    This removes the doc and its whole history from this computer. It cannot be undone.
+                    {deleted.shared
+                        ? `This removes its whole history from this computer. It cannot be undone. ${repo} is not changed.`
+                        : 'This removes the doc and its whole history from this computer. It cannot be undone.'}
                 </DeleteDialog>
             )}
         </main>

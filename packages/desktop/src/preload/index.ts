@@ -38,10 +38,11 @@ const api: AgentHomeApi = {
 
     /** 项目的文档，主进程那边在 main/docs.ts 里登记 */
     listDocs: (projectId) => ipcRenderer.invoke('agent-home:list-docs', projectId),
-    readDoc: (projectId, title) => ipcRenderer.invoke('agent-home:read-doc', projectId, title),
+    readDoc: (projectId, doc) => ipcRenderer.invoke('agent-home:read-doc', projectId, doc),
     saveDoc: (projectId, doc, previous) => ipcRenderer.invoke('agent-home:save-doc', projectId, doc, previous),
-    deleteDoc: (projectId, title) => ipcRenderer.invoke('agent-home:delete-doc', projectId, title),
-    readDocHistory: (projectId, title) => ipcRenderer.invoke('agent-home:read-doc-history', projectId, title),
+    deleteDoc: (projectId, doc) => ipcRenderer.invoke('agent-home:delete-doc', projectId, doc),
+    moveDoc: (projectId, doc) => ipcRenderer.invoke('agent-home:move-doc', projectId, doc),
+    readDocHistory: (projectId, doc) => ipcRenderer.invoke('agent-home:read-doc-history', projectId, doc),
     diffDoc: (projectId, historyId, from, to) => ipcRenderer.invoke('agent-home:diff-doc', projectId, historyId, from, to),
     restoreDoc: (projectId, historyId, number) => ipcRenderer.invoke('agent-home:restore-doc', projectId, historyId, number),
     findDoc: (projectId, historyId) => ipcRenderer.invoke('agent-home:find-doc', projectId, historyId),

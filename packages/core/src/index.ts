@@ -20,7 +20,7 @@ export type { Bot, BotDraft, BotIcon, SaveBotResult } from './bot'
 
 export type { Memory, MemoryChange, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMemoryResult } from './memory'
 
-export type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocVersion, FoundDoc, SaveDocResult } from './doc'
+export type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, DocVersion, FoundDoc, ProjectDocs, SaveDocResult } from './doc'
 
 export type { ProjectSkills, SaveSkillsResult, Skill } from './skill'
 

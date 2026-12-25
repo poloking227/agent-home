@@ -10,6 +10,16 @@ export function isInside(child: string, parent: string): boolean {
 }
 
 /**
+ * 两个路径是不是同一个文件夹。写法可能不一样：项目里存的是用户选的，可能经过符号链接；
+ * 恢复的会话存的是 agent 报告的真实路径。写法不同、又有一个找不到时，当作不是
+ */
+export async function isSameFolder(a: string, b: string): Promise<boolean> {
+    if (a === b) return true
+    const [first, second] = await Promise.all([realFolder(a), realFolder(b)])
+    return first !== null && first === second
+}
+
+/**
  * 检查一个项目的几个文件夹，返回和传入顺序一一对应的说明，没问题的是 null。
  * 说明可以直接给用户看。重叠只记在后加的那个上，先加的不算有问题。
  *

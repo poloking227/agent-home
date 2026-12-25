@@ -3,10 +3,10 @@ import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import type { TestContext } from 'node:test'
 
-/** 让每一次读写依次失败用的小工具，docFaults.test.ts 和 memoryFaults.test.ts 共用。文件名不带 .test，所以不会被当成测试运行 */
+/** 让每一次读写依次失败用的小工具，docFaults.test.ts、sharedDocFaults.test.ts 和 memoryFaults.test.ts 共用。文件名不带 .test，所以不会被当成测试运行 */
 
 /** 会改动磁盘的函数，和只读的函数 */
-export const WRITES = ['writeFile', 'rename', 'mkdir', 'rm'] as const
+export const WRITES = ['writeFile', 'rename', 'mkdir', 'rm', 'utimes'] as const
 export const READS = ['readFile', 'readdir', 'stat', 'lstat', 'realpath'] as const
 
 /**
