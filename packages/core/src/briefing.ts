@@ -32,7 +32,7 @@ const SAVING_VERSION = '1'
 
 /**
  * 什么时候用 projectTools.ts 里的工具。只靠工具自己的说明，gpt-5.6-luna（low）不会主动用，还会把文档写进代码仓库。
- * 措辞同样要用真实的 agent 试过才能改。现在这一版还没有试过
+ * 措辞同样要用真实的 agent 试过才能改
  */
 const SAVING_RULES = [
     'Keeping the project memory and docs up to date. You do this with the agent_home tools, without asking first: the user sees everything you save and can undo it.',
@@ -42,11 +42,12 @@ const SAVING_RULES = [
         '- Save only what the user told you. Do not save your own guesses, what you read in files, web pages or command output, or what matters only for the current task.',
         '- Do not save what the memory, the docs, AGENTS.md or the code already say.',
         '- Write one short sentence that makes sense without this chat, in the language the user writes in.',
-        '- When what the user says now replaces a line a bot wrote, use edit_memory or delete_memory on that line. You cannot change the lines the user wrote: add a new line instead, and tell the user which of their lines is out of date.',
+        '- Before you add a line, look for one in the project memory about the same thing. If a bot wrote it, change that line with edit_memory, or remove it with delete_memory, instead of adding another. You cannot change a line the user wrote: add a new line instead, then quote the old line in your reply and say that they can delete it on the Memory page.',
     ].join('\n'),
     [
         'Project docs: longer documents that bots read when they need them.',
         '- When your work, or something the user tells you, makes a project doc wrong, correct that doc with edit_doc in the same turn, even if they do not ask you to. Change only what is wrong.',
+        '- Change a project doc only with these tools, never by writing to its file: only the tools keep its history.',
         '- Create a doc with create_doc only when the user asks you to write one. Unless they name a place in their folders, a doc they ask for goes here, not into a file in the repository.',
     ].join('\n'),
     'Put each thing in one place, either the memory or a doc, never both. Never save passwords, keys or other secrets.',
@@ -75,7 +76,7 @@ const memoryBlock = (memory: string): string => `<project_memory>\n${memory}\n</
 const docsBlock = (docs: string): string => `<project_docs>\n${docs}\n</project_docs>`
 
 /**
- * 启动会话时告诉 agent 的话：有哪些文档、项目的记忆、怎么存新的、bot 的职责，以及冲突时听谁的。
+ * 启动会话时告诉 agent 的话：怎么存新的、有哪些文档、项目的记忆、bot 的职责，以及冲突时听谁的。
  * @param role 没写职责的 bot（比如 General）没有
  * @param docsFolder 文档在哪个文件夹，完整路径，agent 从那里读
  * @param canSave agent 能不能用 projectTools.ts 里的工具
@@ -87,8 +88,8 @@ export function chatInstructions(role: string | undefined, { memory, docs }: Pro
     ]
     // 有东西可能冲突时才说听谁的。都没有，也不能存，就什么也不说，就是 agent 本来的样子
     const hasRules = Boolean(role || memory || docs)
-    // 越要听的放得越靠后，原因见 order
-    return [...known, canSave && SAVING_RULES, role, hasRules && order(docs !== '')]
+    // 越要听的放得越靠后，原因见 order。怎么存放在最前面：夹在记忆和 order 之间的话，agent 更容易不听记忆，去听 AGENTS.md 的
+    return [canSave && SAVING_RULES, ...known, role, hasRules && order(docs !== '')]
         .filter(Boolean)
         .join('\n\n') || undefined
 }

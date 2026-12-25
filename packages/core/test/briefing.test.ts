@@ -40,8 +40,7 @@ test('a project without docs is told nothing about them', () => {
     )
 })
 
-/** 开头两句和怎么看待记忆的那句，在 bot 能自己记以后改过，改完还没有用真实的 agent 试；其余的试过 */
-test('a memory update in a project without docs says word for word what it should', () => {
+test('a memory update in a project without docs says word for word what was tried with a real agent', () => {
     const update = (memory: string): string => note(brief({ memory: '- Old.' }), notes({ memory }))
     assert.equal(
         update('- New.'),
@@ -207,7 +206,8 @@ test('an agent with the tools is told when to save, even in an empty project', (
     assert.doesNotMatch(empty, /use this order/)
 
     const full = chatInstructions('Review code.', { memory: '- Use pnpm.', docs: COUPON }, FOLDER, true) ?? ''
-    assert.match(full, /^Project docs\.[^]*\n\nProject memory\.[^]*\n\nKeeping the project memory[^]*\n\nReview code\.\n\n[^]*use this order/)
+    // 怎么存要在最前面，不能夹在记忆和听谁的之间，原因见 chatInstructions
+    assert.match(full, /^Keeping the project memory[^]*\n\nProject docs\.[^]*\n\nProject memory\.[^]*<\/project_memory>\n\nReview code\.\n\n[^]*use this order/)
     assert.match(full, /change them only with the edit_doc tool/)
     assert.doesNotMatch(full, /must not change them/)
 })
@@ -221,6 +221,8 @@ test('a chat from before the tools is told about them once, without a line in th
     const briefing = brief({ memory: '- Use pnpm.' }, { memory: '- Use pnpm.', saving: '' }, true)
     const update = briefing.update(notes({ memory: '- Use pnpm.' }))
     assert.match(update?.note ?? '', /You can now change the project memory and docs\. This replaces anything you were told earlier[^]*add_memory/)
+    // 只说可以改了的话，它会直接去写文件，历史里就成了在 App 外面改的
+    assert.match(update?.note ?? '', /only with these tools, never by writing to its file/)
     // 用户的记忆没有变，不能写 Memory updated
     assert.deepEqual(update?.events, [])
     assert.doesNotMatch(update?.note ?? '', /<project_memory>/)
