@@ -52,8 +52,9 @@ export class SkillStore {
      * @param folders 会话的文件夹。以前的会话仍然用开始时的，可能和项目现在的不一样
      */
     async forAgent(projectId: string, folders: string[]): Promise<AgentSkills> {
-        const [chosen, installed, fromFolders] = await Promise.all([this.readChosen(projectId), this.findInstalled(), findInFolders(folders)])
-        const names = new Set(chosen)
+        const names = new Set(await this.readChosen(projectId))
+        // 没有选用时不看本机的目录：那里有一个打不开的话，会话会连文件夹自带的也用不了
+        const [installed, fromFolders] = await Promise.all([names.size > 0 ? this.findInstalled() : [], findInFolders(folders)])
         // 同一个文件可能既在本机的目录里，又在项目的文件夹里，比如项目就是放 skill 的仓库
         const picked = installed.filter((skill) => names.has(skill.name) && !fromFolders.some((own) => own.name === skill.name || own.realFile === skill.realFile))
         return {

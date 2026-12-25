@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { formatSkills } from '../src/skill.ts'
@@ -132,6 +132,19 @@ test('a skill of the folder replaces a chosen one with the same name', async (t)
     const own = await putSkill(path.join(app, '.agents', 'skills'), 'polish', 'The one for this code.')
     await store.save(projectId, ['polish'])
     assert.deepEqual(await store.forAgent(projectId, [app]), { list: `- polish: The one for this code. (file: ${own})`, folders: [] })
+})
+
+test('a chat does not depend on folders it needs nothing from', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'needs a folder that cannot be opened' }, async (t) => {
+    const { store, projectId, home, app } = await openSkills(t)
+    await putSkill(path.join(app, '.agents', 'skills'), 'add-endpoint')
+    const locked = path.join(home, '.codex', 'skills')
+    await mkdir(locked, { recursive: true })
+    await chmod(locked, 0)
+    // 没有选用本机的，本机的目录打不开也没关系，文件夹自带的照样能用
+    assert.match((await store.forAgent(projectId, [app])).list, /^- add-endpoint: /)
+    // 选了就不能当成没有
+    await store.save(projectId, ['polish'])
+    await assert.rejects(store.forAgent(projectId, [app]), /EACCES/)
 })
 
 test('a file that makes no sense is an error, not an empty list', async (t) => {
