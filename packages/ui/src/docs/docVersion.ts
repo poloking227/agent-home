@@ -9,10 +9,17 @@ export function formatVersionTime({ number, savedAt }: DocVersion, versions: Doc
     return formatDateTime(savedAt, isCrowded)
 }
 
-/** 历史里的一行，在名字后面写这次改了什么。没什么可写的是空字符串，比如只加减了空行。versions 是这一篇的全部版本 */
-export function describeVersion({ number, title, restored, summary }: DocVersion, versions: DocVersion[]): string {
+/** 历史里的一行，前面写是谁改的 */
+export function describeAuthor({ by, bot }: DocVersion): string {
+    if (by === 'bot') return bot ?? 'Bot'
+    return by === 'user' ? 'You' : 'Outside Agent Home'
+}
+
+/** 历史里的一行，在名字后面写这次改了什么，bot 改的是它自己写的说明。没什么可写的是空字符串，比如只加减了空行。versions 是这一篇的全部版本 */
+export function describeVersion({ number, title, restored, note, summary }: DocVersion, versions: DocVersion[]): string {
     const source = versions.find((version) => version.number === restored)
     if (source) return `Restored from ${formatVersionTime(source, versions)}`
+    if (note) return note
     if (number === 1) return 'First version'
     const previous = versions.find((version) => version.number === number - 1)
     if (previous && previous.title !== title) return `Renamed from “${previous.title}”`

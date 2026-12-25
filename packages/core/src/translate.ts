@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { AgentEvent, ToolCallKind } from './event'
 import { isInside } from './folders.ts'
 import type { ModelChoice, ModelSettings } from './model'
-import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReason, ToolCall, ToolCallUpdate } from '@agentclientprotocol/sdk'
+import type { SessionConfigOption, SessionConfigSelect, SessionUpdate, StopReason, ToolCall, ToolCallUpdate } from '@agentclientprotocol/sdk/unstable'
 
 /**
  * 把 ACP 的 SessionUpdate 翻译成界面认识的 AgentEvent。

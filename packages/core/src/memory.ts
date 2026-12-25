@@ -1,10 +1,23 @@
-/** 项目的一条记忆：用户写的一句事实或约定。概念和规则见 docs/PRODUCT.md */
+/** 项目的一条记忆：用户或者 bot 写的一句事实或约定。概念和规则见 docs/PRODUCT.md */
 export type Memory = {
     /** 一行文字，不含换行 */
     text: string
     /** 最后一次修改的时间，毫秒，保存后精确到分钟。手动写进文件、没带时间的没有 */
     updatedAt?: number
+    /** 哪个 bot 写的，是它写的时候的名字，见 toAuthor。用户写的，或者改过的没有 */
+    by?: string
 }
+
+/** bot 对记忆做的一次修改。只有 after 是加了一条，只有 before 是删了一条，都有是改了一条 */
+export type MemoryChange = {
+    before?: Memory
+    after?: Memory
+    /** 是第几条，从 0 开始。撤销删除时放回这里 */
+    at: number
+}
+
+/** 撤销的结果。error 只用来记日志。changed 表示这一条后来又变了，没有撤销，免得盖掉后来的修改 */
+export type UndoMemoryResult = { ok: true } | { ok: false; error: string; changed?: true }
 
 /** 保存的结果。成功时 items 是保存后的样子，界面要换成它：文字会去掉多余的空白，时间会去掉秒 */
 export type SaveMemoryResult =
@@ -20,20 +33,53 @@ export function isMemoryList(data: unknown): data is Memory[] {
 
 function isMemory(data: unknown): data is Memory {
     if (typeof data !== 'object' || data === null) return false
-    const { text, updatedAt } = data as Record<string, unknown>
+    const { text, updatedAt, by } = data as Record<string, unknown>
+    if (by !== undefined && (typeof by !== 'string' || toAuthor(by) !== by)) return false
     // 写进文件以后读不回来的时间不行，比如年份超过四位的。用读取时的判断，否则会有读得出来、却存不回去的
     return typeof text === 'string' && (updatedAt === undefined || (typeof updatedAt === 'number' && parseTime(formatTime(updatedAt)) !== undefined))
 }
 
+/** 检查一个值是不是 MemoryChange，用处和 isMemoryList 一样 */
+export function isMemoryChange(data: unknown): data is MemoryChange {
+    if (typeof data !== 'object' || data === null) return false
+    const { before, after, at } = data as Record<string, unknown>
+    return (before !== undefined || after !== undefined) && [before, after].every((item) => item === undefined || isMemory(item)) && Number.isInteger(at) && (at as number) >= 0
+}
+
+/** 全部加起来超过这么多个字符时提醒 bot。界面上也提醒用户，那里的数字在 ui 的 memoryEdit.ts，两边要一样 */
+export const MEMORY_LIMIT = 4_000
+
+/** bot 写的，时间后面有 [bot: 名字]。不能只写名字：用户以前写的 "[API] …" 会被当成一个叫 API 的 bot 写的 */
+const AUTHOR = /^\[bot: ([^[\]]+)\]\s+(.+)$/
+
+/** 用户写的不标。只有正文自己长得像上面那样时，前面才多写一个 [user]，免得认错；读的时候去掉它 */
+const ESCAPED = /^\[user\] ((?:\[user\] )*\[bot: [^[\]]+\]\s.+)$/
+
+/** 把 bot 的名字变成能写进方括号里的，读出来还是它 */
+export function toAuthor(name: string): string {
+    return name.replace(/[[\]\s\p{Cc}]+/gu, ' ').trim() || 'Bot'
+}
+
+/** 一条记忆只有一行，换行变成空格，去掉首尾的空白 */
+export function toOneLine(text: string): string {
+    return text.replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ').trim()
+}
+
 /**
- * 把记忆写成文字，一行一条，比如 "- 2026-12-24 15:30 Amounts are stored in cents."。
+ * 把记忆写成文字，一行一条，比如 "- 2026-12-24 15:30 Amounts are stored in cents."，
+ * bot 写的在时间后面多一个名字："- 2026-12-24 15:30 [bot: Reviewer] Use pnpm."。
  * 文件里和发给 agent 的都是这个格式。时间用本地的，用户直接看文件时也看得懂。
  */
 export function formatMemory(items: Memory[]): string {
     return items
-        .map(({ text, updatedAt }) => ({ text: text.replace(/\s*[\r\n\u2028\u2029]\s*/g, ' ').trim(), updatedAt }))
+        .map((item) => ({ ...item, text: toOneLine(item.text) }))
         .filter(({ text }) => text !== '')
-        .map(({ text, updatedAt }) => (updatedAt === undefined ? `- ${text}` : `- ${formatTime(updatedAt)} ${text}`))
+        .map(({ text, updatedAt, by }) => {
+            // 没有时间的是手动写进文件的，方括号不会当成作者，也就不用标
+            if (updatedAt === undefined) return `- ${text}`
+            const mark = by !== undefined ? `[bot: ${by}] ` : AUTHOR.test(text) || ESCAPED.test(text) ? '[user] ' : ''
+            return `- ${formatTime(updatedAt)} ${mark}${text}`
+        })
         .join('\n')
 }
 
@@ -46,7 +92,10 @@ export function parseMemory(text: string): Memory[] {
         .map((line) => {
             const [, time, rest] = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s+(.+)$/.exec(line) ?? []
             const updatedAt = time === undefined ? undefined : parseTime(time)
-            return rest === undefined || updatedAt === undefined ? { text: line } : { text: rest, updatedAt }
+            if (rest === undefined || updatedAt === undefined) return { text: line }
+            const [, by, text] = AUTHOR.exec(rest) ?? []
+            if (by === undefined || text === undefined) return { text: ESCAPED.exec(rest)?.[1] ?? rest, updatedAt }
+            return { text, updatedAt, by: toAuthor(by) }
         })
 }
 

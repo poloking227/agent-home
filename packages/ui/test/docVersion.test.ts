@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DiffLine, DocVersion } from '@agent-home/core'
-import { compareOptions, describeDeleted, describeSame, describeVersion, formatVersionTime } from '../src/docs/docVersion.ts'
+import { compareOptions, describeAuthor, describeDeleted, describeSame, describeVersion, formatVersionTime } from '../src/docs/docVersion.ts'
 import { formatDateTime } from '../src/memory/memoryEdit.ts'
 
 /** 第 number 版，在 12 月的第 number 天保存 */
@@ -95,4 +95,13 @@ test('a doc deleted outside has no date', () => {
     const doc = { id: 'a', versions: [version(1)] }
     assert.equal(describeDeleted({ ...doc, deletedAt: new Date(2026, 11, 21, 17).getTime() }), 'Deleted Dec 21, 2026')
     assert.equal(describeDeleted(doc), 'Deleted outside Agent Home')
+})
+
+test('a change by a bot has its name and what it says about it', () => {
+    const first = version(1, { by: 'bot', bot: 'Frontend', note: 'Lists the rules' })
+    const second = version(2, { by: 'bot', bot: 'Frontend' })
+    assert.deepEqual([first, second, version(3), version(4, { by: 'outside' })].map(describeAuthor), ['Frontend', 'Frontend', 'You', 'Outside Agent Home'])
+    assert.equal(describeVersion(first, history(first, second)), 'Lists the rules')
+    // 没写说明的，和用户改的一样写改动的第一行
+    assert.equal(describeVersion(second, history(first, second)), 'Change 2')
 })

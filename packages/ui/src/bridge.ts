@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, HistoryEntry, Memory, ProjectDraft, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, ProjectDraft, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -83,6 +83,21 @@ export async function saveMemory(projectId: string, items: Memory[], previous: M
     return window.agentHome?.saveMemory(projectId, items, previous) ?? { ok: true, items }
 }
 
+/** 撤销 bot 在某个会话里对记忆的一次修改。在浏览器里预览时不真的撤销，直接当作成功 */
+export async function undoMemory(projectId: string, sessionId: string, saved: MemorySavedEvent): Promise<UndoMemoryResult> {
+    return window.agentHome?.undoMemory(projectId, sessionId, saved) ?? { ok: true }
+}
+
+/**
+ * bot 改了记忆或者文档时调用 listener，正开着的页面靠它重新读。返回取消订阅的函数。
+ * 不看是哪个项目的：多读一次没有坏处
+ */
+export function onBotSaved(type: 'memory_saved' | 'doc_saved', listener: () => void): (() => void) | undefined {
+    return window.agentHome?.onSessionEvent(({ event }) => {
+        if (event.type === type) listener()
+    })
+}
+
 /** 项目的全部文档，不含正文。在浏览器里预览时没有 */
 export async function listDocs(projectId: string): Promise<DocInfo[]> {
     return window.agentHome?.listDocs(projectId) ?? []
@@ -129,6 +144,11 @@ export async function diffDoc(projectId: string, historyId: string, from: number
 /** 恢复到第 number 版，删掉的也用它找回。在浏览器里预览时不真的恢复，直接当作成功 */
 export async function restoreDoc(projectId: string, historyId: string, number: number): Promise<SaveDocResult> {
     return window.agentHome?.restoreDoc(projectId, historyId, number) ?? { ok: true, doc: { title: 'Holiday sale plan', updatedAt: Date.now() } }
+}
+
+/** 一份历史是哪一篇的，彻底删除了时是 null。在浏览器里预览时总是那篇假的 */
+export async function findDoc(projectId: string, historyId: string): Promise<FoundDoc | null> {
+    return window.agentHome ? window.agentHome.findDoc(projectId, historyId) : { title: 'Holiday sale plan', deleted: true }
 }
 
 /** 删掉了、还能找回的文档。在浏览器里预览时有一篇假的 */

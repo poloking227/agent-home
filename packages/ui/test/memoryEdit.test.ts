@@ -74,3 +74,10 @@ test('dates always show the year', () => {
     assert.equal(formatDate(NOW), 'Dec 24, 2026')
     assert.equal(memoryLength([A, C]), A.text.length + C.text.length)
 })
+
+test('a memory a bot wrote becomes the user’s once the user changes it', () => {
+    const items = [{ text: 'Use pnpm.', updatedAt: 1, by: 'Frontend' }]
+    assert.deepEqual(applyEdit(items, { at: 0, original: 'Use pnpm.', text: 'Always use pnpm.' }, 2), [{ text: 'Always use pnpm.', updatedAt: 2 }])
+    // 没有改动就还是 bot 的
+    assert.equal(applyEdit(items, { at: 0, original: 'Use pnpm.', text: 'Use pnpm.' }, 2), items)
+})

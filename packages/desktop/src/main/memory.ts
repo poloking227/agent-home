@@ -4,9 +4,9 @@ import { formatMemory, isMemoryList, MemoryStore } from '@agent-home/core/node'
 import { projectStore } from './projects'
 
 /**
- * 主进程里的记忆管理：把 core 的 MemoryStore 接到 IPC 上。
+ * 主进程里的记忆管理：把 core 的 MemoryStore 接到 IPC 上。撤销 bot 的修改要写进聊天记录，所以在 sessions.ts 里。
  */
-const memoryStore = new MemoryStore(projectStore)
+export const memoryStore = new MemoryStore(projectStore)
 
 /** 登记记忆相关的 IPC 频道，要在创建窗口之前调用 */
 export function registerMemoryHandlers(): void {

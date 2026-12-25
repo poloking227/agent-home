@@ -261,6 +261,18 @@ textarea.input { min-height: 96px; resize: vertical; }
 .answered .mono { flex: 1; min-width: 0; color: var(--color-ink-2); }
 .answered .choice { max-width: 50%; flex: none; }
 .notice { text-align: center; font-size: 12px; line-height: 16px; }
+/* Bot 存了什么。记忆要看得到全文，所以换行；文档只占一行 */
+.saves { overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; }
+.saves > * + * { border-top: 1px solid var(--color-line); }
+.save { display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 14px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.save > svg { margin-top: 2px; color: var(--color-ink-3); }
+.save .what { min-width: 0; color: var(--color-ink); overflow-wrap: anywhere; user-select: text; }
+.save.undone .what { color: var(--color-ink-3); }
+.save .lines { display: flex; flex: none; gap: 6px; margin-left: auto; padding: 2px 0; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.save .end { flex: none; margin: -2px 0 -2px auto; }
+.save .lines + .end { margin-left: 0; }
+.save span.end { padding: 4px 8px; font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
+.saves .problem { padding: 0 14px 8px 40px; font-size: 13px; line-height: 20px; color: var(--color-bad); }
 .wait { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .why span { overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .why code { padding: 2px 4px; border-radius: 4px; background: var(--color-hover); font-size: 12.5px; line-height: 20px; }
@@ -278,6 +290,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .mem-row { position: relative; }
 .mem-row > button:first-child { display: flex; align-items: baseline; gap: 16px; width: 100%; padding: 10px 14px; text-align: left; overflow-wrap: anywhere; transition: background-color .15s; }
 .mem-row .when { flex: none; min-width: 76px; text-align: right; font-size: 12px; line-height: 16px; color: var(--color-ink-3); }
+.mem-row .by { display: inline-block; max-width: 120px; margin-right: 8px; vertical-align: bottom; }
 .mem-row:is(:hover, .is-hover) > button:first-child { background: var(--color-hover); }
 .mem-row > button:first-child:focus-visible { outline-offset: -2px; border-radius: 12px; }
 /* 平时显示时间，鼠标移上来或者用键盘切过来时，换成删除按钮，和侧栏里的会话一样。时间只是看不见，仍占着位置，文字才不会重新换行 */
@@ -684,6 +697,23 @@ const MEMORY_LINE = '<div class="notice t3">Memory updated</div>'
 /** 上面那条消息带上了新的文档列表 */
 const DOCS_LINE = '<div class="notice t3">Docs updated</div>'
 
+/** Bot 存的一样东西。what 是 memory 或 doc；did 是 added、changed、deleted，或者 created、edited */
+const saved = (what, did, more) => ({ kind: 'saved', what, did, ...more })
+const DID = { added: 'Added to memory', changed: 'Changed in memory', deleted: 'Deleted from memory', created: 'Created', edited: 'Edited' }
+/** 没撤销成，或者打不开那篇文档的原因 */
+const SAVED_PROBLEM = { changed: 'This memory has changed since then, so it was not undone.', failed: 'This could not be undone. Try again.', gone: 'This doc has been deleted forever.' }
+/** 记忆没有历史，所以在这里撤销，before 是改之前的文字；文档的每一版都在历史里，点过去看 */
+function saveRow({ what, did, text, before, title, note, added, removed, undone, problem }, at) {
+    const why = problem ? `<p class="problem" role="alert">${SAVED_PROBLEM[problem]}</p>` : ''
+    if (what === 'doc') {
+        return `<div class="save">${icon('doc')}<span class="keep">${DID[did]}</span><span class="what cut" style="flex-shrink:0;max-width:50%" title="${esc(title)}">${esc(title)}</span><span class="cut t3" title="${esc(note)}">${esc(note)}</span>
+            <span class="lines">${added ? `<span class="ok">+${added}</span>` : ''}${removed ? `<span class="bad">−${removed}</span>` : ''}</span><button class="text-btn end" ${act('openSaved', at)}>${did === 'created' ? 'Open' : 'View changes'}</button></div>${why}`
+    }
+    return `<div class="save ${undone ? 'undone' : ''}" ${before ? `title="Before: ${esc(before)}"` : ''}>${icon('memory')}<span class="keep">${DID[did]}</span><span class="what">${esc(text)}</span>${undone ? '<span class="end">Undone</span>' : `<button class="text-btn end" ${act('undoSaved', at)}>Undo</button>`}</div>${why}`
+}
+/** 连着存的几样放在一个框里。和步骤不一样，一轮结束以后也不收起来 */
+const saveGroup = (items, at = 0) => `<div class="saves">${items.map((item, i) => `<div>${saveRow(item, at + i)}</div>`).join('')}</div>`
+
 /** 一个会话的全部内容。相邻的步骤合成一组 */
 function chatItems(chat, bot) {
     const waiting = isWaiting(chat), lastUser = chat.items.findLastIndex((item) => item.kind === 'user')
@@ -697,6 +727,12 @@ function chatItems(chat, bot) {
         if (item.kind === 'notice') html += noticeLine(item.reason)
         if (item.kind === 'memory') html += MEMORY_LINE
         if (item.kind === 'docs') html += DOCS_LINE
+        if (item.kind === 'saved') {
+            const group = [item]
+            while (chat.items[i + group.length]?.kind === 'saved') group.push(chat.items[i + group.length])
+            html += saveGroup(group, i)
+            i += group.length - 1
+        }
         if (item.kind === 'tool') {
             const group = [item]
             while (chat.items[i + group.length]?.kind === 'tool') group.push(chat.items[i + group.length])
@@ -728,11 +764,11 @@ function composer({ bot, text = '', running = false, disabled = false, mode, mod
 /* ---------- 记忆 ---------- */
 /** 全部加起来超过这么多个字符就提醒。只是提醒，照样能保存 */
 const MEMORY_LIMIT = 4000
-/** when 是最后一次修改的时间。手动写进文件、没带时间的没有 */
-const memoryRow = ({ text, when = '' }, i, cls = '') => `<div class="mem-row ${cls}"><button title="${when ? `Last changed ${when}` : 'Edit'}" ${act('editMemory', i)}><span class="grow">${esc(text)}</span><span class="when">${when}</span></button><button class="icon-btn" title="Delete memory" aria-label="Delete memory: ${esc(text)}" ${act('dropMemory', i)}>${icon('trash', 's14')}</button></div>`
+/** when 是最后一次修改的时间。手动写进文件、没带时间的没有。by 是哪个 Bot 写的，用户写的没有 */
+const memoryRow = ({ text, when = '', by }, i, cls = '') => `<div class="mem-row ${cls}"><button title="${when ? `Last changed ${by ? `by ${esc(by)}, ` : ''}${when}` : 'Edit'}" ${act('editMemory', i)}><span class="grow">${esc(text)}</span><span class="when">${by ? `<span class="by cut">${esc(by)}</span>` : ''}${when}</span></button><button class="icon-btn" title="Delete memory" aria-label="Delete memory: ${esc(text)}" ${act('dropMemory', i)}>${icon('trash', 's14')}</button></div>`
 const RELOAD = `<button class="text-btn" ${act('reloadMemory')}>Reload</button>`
 /** what 是 saved 或 deleted，reason 是 failed 或 changed */
-const memoryProblem = (what, reason) => `<p class="problem" role="alert">${reason === 'failed' ? `This memory could not be ${what}. Try again.` : `The memory file was changed outside Agent Home, so this was not ${what}. ${RELOAD}`}</p>`
+const memoryProblem = (what, reason) => `<p class="problem" role="alert">${reason === 'failed' ? `This memory could not be ${what}. Try again.` : `The memory has changed since you opened this page, so this was not ${what}. ${RELOAD}`}</p>`
 /** 正在写的一条，新加的和修改的都用它 */
 const memoryEdit = ({ text, problem }) => `<div class="mem-edit"><textarea class="input is-focus" rows="1" data-field="memory" aria-label="Memory" placeholder="Amounts are stored in cents.">${esc(text)}</textarea>
     ${problem ? memoryProblem('saved', problem) : ''}
@@ -748,10 +784,10 @@ function memoryPage(s) {
     const length = memory.reduce((sum, { text }) => sum + text.length, 0)
     let body
     if (s.memory === 'failed') body = `<div class="fill">${empty({ title: 'Memory could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without it.', button: 'Try again', action: act('reloadMemory') })}</div>`
-    else if (!memory.length && !edit && !deleted) body = `<div class="fill">${empty({ title: 'No memory yet', text: 'Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat.', button: 'Add memory', action: act('addMemory') })}</div>`
+    else if (!memory.length && !edit && !deleted) body = `<div class="fill">${empty({ title: 'No memory yet', text: 'Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat. You can also tell a bot to remember something.', button: 'Add memory', action: act('addMemory') })}</div>`
     else {
         const rows = memory.map((item, i) => (edit?.at === i ? memoryEdit(edit) : memoryRow(item, i, s.hover === `memory,${i}` ? 'is-hover' : ''))).join('') + (adding ? memoryEdit(edit) : '')
-        body = `<div class="col"><p class="t2">Short facts and rules for every bot in this project. If two disagree, the newer one counts. A bot’s own instructions still come first. Existing chats get changes with your next message.</p>
+        body = `<div class="col"><p class="t2">Short facts and rules for every bot in this project. Bots add the ones you tell them in a chat. If two disagree, the newer one counts. A bot’s own instructions still come first. Existing chats get changes with your next message.</p>
             ${length > MEMORY_LIMIT ? memoryTip(length) : ''}${rows ? `<div class="mem-list">${rows}</div>` : ''}
             ${memoryFoot({ adding, deleted, problem: s.dropProblem })}</div>`
     }
@@ -798,7 +834,7 @@ const DOC_PROBLEM = {
     failed: 'This doc could not be saved. Try again.',
     encoding: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
     unkept: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
-    changed: `This doc was changed outside Agent Home after you opened it. Saving now replaces that version, but you can still restore it from the history.<span class="choices"><button class="text-btn" ${act('saveAnyway')}>Save anyway</button><button class="text-btn" ${act('dropMine')}>Discard my changes</button></span>`,
+    changed: `This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.<span class="choices"><button class="text-btn" ${act('saveAnyway')}>Save anyway</button><button class="text-btn" ${act('dropMine')}>Discard my changes</button></span>`,
 }
 /** 刚按 ⌘S 存好。再打字就没有了 */
 const SAVED = '<span class="saved xs t3" role="status">Saved</span>'
@@ -823,8 +859,8 @@ function docsPage(s) {
     const fresh = hasDraft(project, '') ? newDocRow(drafts[''], s.hover === 'doc,new' ? 'is-hover' : '') : ''
     let body
     if (s.docs === 'failed') body = `<div class="fill">${empty({ title: 'Docs could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without them.', button: 'Try again', action: act('reloadDocs') })}</div>`
-    else if (!docs.length && !fresh && !project.gone.length) body = `<div class="fill">${empty({ title: 'No docs yet', text: 'Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it.', button: 'New doc', action: act('newDoc') })}</div>`
-    else body = `<div class="col"><p class="t2">Longer documents for every bot in this project. Bots see the titles and open a doc when they need it, so say in the title what it covers. Existing chats get changes with your next message.</p>
+    else if (!docs.length && !fresh && !project.gone.length) body = `<div class="fill">${empty({ title: 'No docs yet', text: 'Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it. You can also ask a bot to write one.', button: 'New doc', action: act('newDoc') })}</div>`
+    else body = `<div class="col"><p class="t2">Longer documents for every bot in this project. Bots see the titles and open a doc when they need it, so say in the title what it covers. They also update a doc when their work makes it out of date. Existing chats get changes with your next message.</p>
         ${docs.length || fresh ? `<div class="mem-list">${fresh}${docs.map((doc, i) => docRow(doc, { unsaved: hasDraft(project, doc.title), cls: s.hover === `doc,${i}` ? 'is-hover' : '' })).join('')}</div>` : ''}
         ${docFoot(project.gone.length > 0)}</div>`
     return `<main class="main"><header class="top"><span class="title">Docs</span><span class="where cut">${esc(name)}</span></header><div class="scroll">${body}</div></main>`
@@ -917,8 +953,9 @@ const RESTORE_PROBLEM = {
 function changeRow(history, n, { open, gone = false, cls = '' } = {}) {
     const latest = history.length, at = (number) => history[latest - number] ?? { title: '', text: '' }
     const version = at(n), previous = at(n - 1), changed = diffLines(previous.text, version.text)
-    const what = version.restored ? `Restored from ${version.restored}` : n === 1 ? 'First version' : previous.title === version.title ? firstChange(changed) : `Renamed from “${previous.title}”`
-    const head = `<button class="change-row ${cls}" aria-expanded="${Boolean(open)}" ${act('change', n)}>${icon('right', open ? 's14 turn' : 's14')}<span class="keep">${version.by ?? 'You'}</span><span class="cut t3" title="${esc(what)}">${esc(what)}</span>${lineCounts(changed)}<span class="when">${version.when}</span></button>`
+    // note 是 Bot 自己写的说明，用户改的没有
+    const what = version.restored ? `Restored from ${version.restored}` : version.note ? version.note : n === 1 ? 'First version' : previous.title === version.title ? firstChange(changed) : `Renamed from “${previous.title}”`
+    const head = `<button class="change-row ${cls}" aria-expanded="${Boolean(open)}" ${act('change', n)}>${icon('right', open ? 's14 turn' : 's14')}<span class="keep cut" style="max-width:33.333%">${esc(version.by ?? 'You')}</span><span class="cut t3" title="${esc(what)}">${esc(what)}</span>${lineCounts(changed)}<span class="when">${version.when}</span></button>`
     if (!open) return `<div>${head}</div>`
     const base = open.base ?? n - 1, lines = diffLines(at(base).text, version.text)
     const others = history.map((item, i) => [latest - i, item.when]).filter(([number]) => ![n, n - 1, latest].includes(number))
@@ -937,7 +974,7 @@ const goneTop = (title, right) => docTop(title, right, title === 'Deleted docs' 
 function historyPage(s) {
     const { docs, gone } = s.projects[s.p], deleted = s.docs === 'gone' ? gone[s.gone] : null, { title, history } = deleted ?? docs.find((item) => item.title === s.doc)
     const top = deleted ? goneTop(title, `<button class="btn s13 bad" ${act('askForever', title)}>Delete forever</button><button class="btn s13" ${act('restore', history.length)}>Restore</button>`) : historyTop(title)
-    const say = deleted ? `${deletedText(deleted)}. Bots can no longer read it.` : 'Every save is kept here, and so are changes made outside Agent Home. Open one to see what changed.'
+    const say = deleted ? `${deletedText(deleted)}. Bots can no longer read it.` : 'Every save by you or a bot is kept here, and so are changes made outside Agent Home. Open one to see what changed.'
     return `<main class="main">${top}<div class="scroll"><div class="col"><div><p class="t2">${say}</p>${s.problem ? `<p class="s13 bad" style="margin-top:8px" role="alert">${RESTORE_PROBLEM[s.problem](title)}</p>` : ''}</div>
         <div class="mem-list">${history.map((_, i) => history.length - i).map((n) => changeRow(history, n, { open: s.opened[n], gone: Boolean(deleted), cls: s.hover === `change,${n}` ? 'is-hover' : '' })).join('')}</div></div></div></main>`
 }
@@ -1180,6 +1217,22 @@ const docs = (page = 'list', more = {}, change) => state({ c: -1, docs: page, ..
 /** 正在改 Coupon rules，改的是最低金额，还加了一条 */
 const NEW_RULES = COUPON_RULES.replace('$12 or more', '$15 or more').replace('discounts.', 'discounts.\n- Gift cards do not count toward the minimum.')
 const editRules = (more = {}, draft = {}) => docs('edit', { doc: 'Coupon rules', ...more }, (s) => { s.projects[0].drafts['Coupon rules'] = { title: 'Coupon rules', text: NEW_RULES, ...draft } })
+/** Bot 在聊天里记下的一条。项目的记忆里已经有它了 */
+const TWO_DECIMALS = 'Show amounts with two decimals, like $12.00.'
+const remembered = (more = {}, view = {}) => state(view, (s) => {
+    if (!more.undone) s.projects[0].memory.push({ text: TWO_DECIMALS, when: 'Dec 24, 2026', by: 'Frontend' })
+    shop(s)[1].chats[0].items.push(user('Show amounts with two decimals, like $12.00. Do that on every page from now on.'), step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'),
+        saved('memory', 'added', { text: TWO_DECIMALS, ...more }), reply('<p>The coupon page now shows $12.00 instead of $12. I also saved the rule, so the other bots follow it too.</p>'))
+})
+/** Frontend 改了代码，Coupon rules 因此过时，它顺手改好，成了第 7 版 */
+const RAISED = 'Raised the minimum order to $15, to match the code'
+const updatedDoc = (view = {}) => state(view, (s) => {
+    // 换成新的数组：原来的几个画面共用，直接改的话，别的画面也会多出这一版
+    const [doc, ...rest] = s.projects[0].docs
+    s.projects[0].docs = [keep(doc, doc.title, COUPON_RULES.replace('$12', '$15'), { by: 'Frontend', note: RAISED }), ...rest]
+    shop(s)[1].chats[0].items.push(user('Raise the minimum order for coupons to $15.'), step('Edit', 'shop-api/src/routes/coupons.ts'), step('Run', 'pnpm test'),
+        saved('doc', 'edited', { title: doc.title, note: RAISED, added: 1, removed: 1, n: 7 }), reply('<p>Coupons now need an order of $15 or more. The coupon rules still said $12, so I updated them to match.</p>'))
+})
 /** 凑够超过 4,000 个字符的记忆 */
 const LONG_MEMORY = ['cart', 'checkout', 'coupon', 'product', 'search', 'account', 'order', 'refund', 'shipping', 'tax', 'wishlist', 'review', 'gift card', 'store finder', 'help', 'sign-in'].flatMap((name) => [
     `The ${name} page has to work on phones that are 360 pixels wide, with one hand, and without sideways scrolling.`,
@@ -1291,9 +1344,12 @@ const SCREENS = [
     { id: 'memory-long', title: '太长了', code: ['MemoryPage'], note: '全部加起来超过 4,000 个字符时提醒，照样能保存。它不算出错，也不是在等用户处理，所以不用红色和橙色。', make: () => memory({}, (s) => { s.projects[0].memory = LONG_MEMORY.map((text, i) => ({ text, when: `Dec ${1 + Math.floor(i / 3)}, 2026` })) }) },
     { id: 'memory-save-failed', title: '保存失败', code: ['MemoryPage'], note: '写好的文字还在，可以直接再点一次。', make: () => memory({ edit: { at: 4, text: 'Prices already include tax.', problem: 'failed' } }) },
     { id: 'memory-delete-failed', title: '删除失败', code: ['MemoryPage'], note: '那一条还在，在列表下面说明，可以再删一次。', make: () => memory({ dropProblem: 'failed', hover: 'memory,1' }) },
-    { id: 'memory-changed', title: '文件在别处被改过', code: ['MemoryPage'], note: '页面开着时，用户或者别的程序直接改了 memory.md。这时不保存，免得盖掉那边的改动。点 Reload 换成最新的列表（手动写进文件的那条没有日期，算最早的），正在写的文字不动，再点一次 Save 就好。', make: () => memory({ outside: [...samples()[0].memory.slice(0, 2), { text: 'Do not edit files in shop-api/generated.' }], edit: { at: 4, text: 'Prices already include tax.', problem: 'changed' } }) },
+    { id: 'memory-changed', title: '文件在别处被改过', code: ['MemoryPage'], note: '页面开着时，用户或者别的程序直接改了 memory.md。Bot 记的不算这种，列表会自己更新。这时不保存，免得盖掉那边的改动。点 Reload 换成最新的列表（手动写进文件的那条没有日期，算最早的），正在写的文字不动，再点一次 Save 就好。', make: () => memory({ outside: [...samples()[0].memory.slice(0, 2), { text: 'Do not edit files in shop-api/generated.' }], edit: { at: 4, text: 'Prices already include tax.', problem: 'changed' } }) },
     { id: 'memory-not-loaded', title: '读不出来', code: ['MemoryPage', 'EmptyState'], note: '不能显示成“还没有记忆”，用户会以为全没了。这时也不能添加，否则会盖掉原来的文件。', make: () => memory({ memory: 'failed' }) },
     { id: 'memory-updated', title: '旧会话收到新记忆', code: ['ChatView'], note: '改过记忆以后，在以前的会话里发消息，新的记忆跟着这条消息一起发给 agent，下面写一行 Memory updated。只在变了的时候出现；新会话一开始就带着，不写。', make: () => state({}, (s) => { shop(s)[1].chats[0].items.push(user('Subtract the coupon from the total.'), { kind: 'memory' }, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'), reply('<p>The coupon is now subtracted from the total. Both amounts are in cents, so nothing is rounded twice.</p>')) }) },
+    { id: 'memory-bot-added', title: 'Bot 记了一条', code: ['SavedRows', 'ChatView'], note: '你说了以后都适用的规定，或者纠正了它，Bot 会自己记下来，不先问。单独占一行，写出全文，一轮结束后也不收起来：它会进入每个 Bot 的每次对话，不能漏看。不对就点 Undo。记忆没有历史，所以在这里撤销，过多久都可以。可以真的试：在下面输入 From now on, 再加一条规定。', make: () => remembered() },
+    { id: 'memory-bot-undone', title: '撤销以后', code: ['SavedRows'], note: '这一行留着，写明撤销了，Memory 里已经没有这一条。Bot 改掉或者删掉的，撤销以后变回原来的。这一条后来又被改过或者删了的话就不动，在下面说明，免得盖掉后来的修改。', make: () => remembered({ undone: true }) },
+    { id: 'memory-bot-list', title: 'Bot 写的记忆', code: ['MemoryPage'], note: '日期前面写着是哪个 Bot 写的，没写的就是你写的。你改过以后就算你的。Bot 只能改和删 Bot 写的，你写的它不动，有冲突会在回复里告诉你。页面开着时 Bot 记了新的，列表会自己更新，正在写的那条不受影响。', make: () => remembered({}, { c: -1, memory: true }) },
     { id: 'memory-skipped', title: '新会话没带上记忆', code: ['Composer'], note: '记忆读不出来时，会话照样能开始，在输入框上面说明。和“设定的模型没有了”用的是同一个位置，发出消息后消失。', make: () => state({ c: -1 }, (s) => { const bot = shop(s)[1]; bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'Memory could not be loaded, so this chat started without it.' } }) },
 
     /* ---------- 文档 ---------- */
@@ -1306,15 +1362,17 @@ const SCREENS = [
     { id: 'doc-title', title: '标题不能用', code: ['DocEditor', 'DocHeader'], note: '点 Save 以后在标题下面说明，写好的内容都还在。另外两种情况是标题里有斜杠、冒号、问号这些不能当文件名的字符，以及 Windows 保留的名字，比如 con。标题不分大小写，因为 macOS 和 Windows 的文件名都不分。', make: () => docs('edit', { doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Release Checklist', text: 'Check the store listings after every release.', problem: 'taken' } }) },
     { id: 'doc-unsaved', title: '没保存就离开', code: ['DocList'], note: '去看别的文档、Bot 或者会话，写了一半的都还在，在列表里标出来，点开接着写。每篇各留一份，所以可以边看一篇边写另一篇。和没发出去的消息一样，关掉 App 就没了。', make: () => docs('list', {}, (s) => { s.projects[0].drafts = { '': { title: 'Gift cards', text: '## How they work' }, 'Coupon rules': { title: 'Coupon rules', text: NEW_RULES } } }) },
     { id: 'doc-discard', title: '放弃修改', code: ['DocEditor', 'Dialog'], note: '改了以后点 Cancel 才会问，没改就直接回去。文档可能写了很久，所以不像记忆那样直接丢掉。按 Esc 只关这个窗口，不会丢内容。', make: () => editRules({ dialog: { kind: 'discard' } }) },
-    { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，用户或者别的程序直接改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Agent Home after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。点 Save anyway 时，先把那边的存进历史再盖掉，所以两份都在；点 Discard my changes 的话，自己没保存的那份就没有了，和点 Cancel 再放弃一样。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
+    { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，Bot、用户或者别的程序改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Agent Home after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。点 Save anyway 时，先把那边的存进历史再盖掉，所以两份都在；点 Discard my changes 的话，自己没保存的那份就没有了，和点 Cancel 再放弃一样。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
     { id: 'doc-save-failed', title: '保存失败', code: ['DocEditor', 'DocHeader'], note: '写好的内容还在，可以直接再点一次。如果是因为原来的那一版存不进历史，会写明原因，这时文件也没有动。', make: () => editRules({}, { problem: 'failed' }) },
     { id: 'doc-delete', title: '删除一篇', code: ['DocList', 'DeleteDialog'], note: '在列表里点那一行右边的删除按钮。删掉的可以从 Deleted docs 找回。文档比记忆长，也可能有没保存的内容，所以仍然先确认。这一篇有没保存的内容时，多写一句 Your unsaved changes to it will be lost. 删之前要先把它存进历史，存不进去就不删，窗口不关，写明原因。', make: () => docs('list', { dialog: { kind: 'delete', what: 'doc', title: 'Checkout page design' } }) },
     { id: 'doc-not-loaded', title: '列表读不出来', code: ['DocList', 'EmptyState'], note: '不能显示成“还没有文档”，用户会以为全没了。', make: () => docs('failed') },
     { id: 'doc-not-opened', title: '某一篇读不出来', code: ['DocView', 'EmptyState'], note: '比如文件不是 UTF-8 的文字。这时不能改，否则一保存，原来的内容就没了。点左上角的 Docs 可以回到列表，点 History 可以恢复到以前能读的那一版，现在的文件也会原样留在历史里。文件已经不在了的话，历史的右上角有 Restore，和删掉的文档一样。正在写的时候文件变成这样，保存时会说明原因，写好的内容还在，可以复制到新的一篇。', make: () => docs('broken', { doc: 'Coupon rules' }) },
     { id: 'doc-updated', title: '旧会话收到新的列表', code: ['ChatView', 'ToolCallRow'], note: '新建、修改、改名或删除文档以后，在以前的会话里发消息，新的列表跟着这条消息一起发给 agent，下面写一行 Docs updated。列表里只有标题和修改时间，它自己决定要不要去读，读的时候步骤里写 Project docs，不会和项目文件夹里的 docs 弄混。Codex 常把读文档和别的命令拼成一条，命令里的那段长路径同样写成 Project docs；请你批准时仍然写完整的命令。', make: () => state({}, (s) => { const read = step('Read', 'Project docs/Coupon rules.md'); read.open = true; shop(s)[1].chats[0].items.push(user('Check the coupon page against the rules.'), { kind: 'docs' }, read, step('Read', 'shop-web/src/pages/coupon.tsx'), reply('<p>One rule is missing: the page accepts orders below $12. Everything else matches.</p>')) }) },
+    { id: 'doc-bot-edited', title: 'Bot 改了文档', code: ['SavedRows', 'ChatView'], note: 'Bot 做的事让某一篇过时了，它会顺手改好，不先问。写明改了哪一篇、它自己写的一句说明，以及加减了几行。点 View changes 就到这一篇的历史，并且已经点开这一次修改，在那里可以恢复到以前的版本。一轮里对同一篇改了几次，只写一行，也只算一个版本。新建的写成 Created，点 Open 打开来看；没有人要求时它不会新建。Bot 不能改标题，也不能删除。', make: () => updatedDoc() },
+    { id: 'doc-bot-history', title: '历史里 Bot 改的', code: ['DocHistory'], note: '名字是哪个 Bot，后面是它写的说明，不再是改动的第一行。名字是它改的时候叫的，以后改名或者删掉这个 Bot，历史里不变。在聊天里点 View changes 进来，就是这个样子。', make: () => updatedDoc({ c: -1, docs: 'history', doc: 'Coupon rules', opened: { 7: { shown: [] } } }) },
     { id: 'doc-skipped', title: '新会话没带上文档', code: ['Composer'], note: '文档的列表读不出来时，会话照样能开始，在输入框上面说明，发出消息后消失。记忆也读不出来的话，写成一句 Memory and docs could not be loaded。', make: () => state({ c: -1 }, (s) => { const bot = shop(s)[1]; bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'Docs could not be loaded, so this chat started without them.' } }) },
 
-    { id: 'doc-history', title: '修改历史', code: ['DocHistory', 'DocHeader'], note: '在看一篇的页面点 History。每次修改一行，最新的在最上面：谁改的，加减了几行，什么时候改的。名字后面是改动的第一行，不用逐个点开就认得出是哪一次；只减了几行的写成 Removed “…”。改了标题、恢复出来的和第一版，这里改成说明。同一分钟里存过几次的，时间带上秒，否则分不清。在 App 外面改的写成 Outside Agent Home，下次打开、保存或删除这一篇时才补记，中间改过几次的话只留最后的样子。标题和正文都没变的保存不算。', make: () => docs('history', { doc: 'Coupon rules', hover: 'change,5' }) },
+    { id: 'doc-history', title: '修改历史', code: ['DocHistory', 'DocHeader'], note: '在看一篇的页面点 History。每次修改一行，最新的在最上面：谁改的，加减了几行，什么时候改的。名字后面是改动的第一行（Bot 改的是它自己写的说明），不用逐个点开就认得出是哪一次；只减了几行的写成 Removed “…”。改了标题、恢复出来的和第一版，这里改成说明。同一分钟里存过几次的，时间带上秒，否则分不清。在 App 外面改的写成 Outside Agent Home，下次打开、保存或删除这一篇时才补记，中间改过几次的话只留最后的样子。标题和正文都没变的保存不算。', make: () => docs('history', { doc: 'Coupon rules', hover: 'change,5' }) },
     { id: 'doc-history-diff', title: '展开一次修改', code: ['DocHistory', 'DiffView'], note: '点一行就在它下面展开，可以同时展开几行。绿底和加号是加的，红底和减号是减的，左边两列是旧的和新的行号，复制时只带走文字。没改的行只留改动前后各 3 行，其余的收起来，点了再展开。改过的行再按词比一次，改了的词底色更深：中文一段就是一行，只按行比的话，整段都会标成改过。', make: () => docs('history', { doc: 'Coupon rules', opened: { 6: { shown: [] } } }) },
     { id: 'doc-history-compare', title: '和别的版本比', code: ['DocHistory', 'DiffView'], note: '默认和上一版比，可以换成任意一版。和 Current version 比，看到的就是恢复以后会怎么变：绿的会回来，红的会去掉。点 Restore this version 马上恢复，不弹窗确认，因为现在这一版也在历史里。只换正文，标题不变，然后回到看的页面。最新的一版不用恢复，那里写着 Current version。', make: () => docs('history', { doc: 'Coupon rules', opened: { 3: { base: 6, shown: [] } } }) },
     { id: 'doc-history-first', title: '只有一个版本', code: ['DocHistory'], note: '没有别的版本可以比，也不用恢复，所以没有那一排，直接是全文。', make: () => docs('history', { doc: 'Release checklist', opened: { 1: { shown: [] } } }) },
@@ -1358,7 +1416,20 @@ function work(item) {
         const read = step('Read', item.reads ? `Project docs/${item.reads}.md` : 'shop-web/src/pages/coupon.tsx', 'in_progress'), test = step('Run', 'pnpm test', 'in_progress')
         item.items.push(read)
         later(700, () => { read.status = 'completed'; item.items.push(test) })
-        later(1900, () => { test.status = 'completed'; item.items.push(reply('<p>Done. All tests pass.</p>')); endTurn(item) })
+        later(1900, () => {
+            test.status = 'completed'
+            // 说了以后都要这样的话，它会记下来。真实的由 agent 判断，这里只认两种说法
+            const [, rule] = /(?:from now on|remember that|remember),?\s+(.+)/i.exec(item.items.findLast((x) => x.kind === 'user').text) ?? []
+            if (rule) {
+                const text = rule[0].toUpperCase() + rule.slice(1)
+                changeMemory((list) => list.push({ text, when: 'Dec 24, 2026', by: bots()[s.b].name }))
+                // 是它自己写的，不用再告诉它一遍
+                delete item.knows
+                item.items.push(saved('memory', 'added', { text }))
+            }
+            item.items.push(reply(rule ? '<p>Done. All tests pass. I also saved that rule, so the other bots follow it too.</p>' : '<p>Done. All tests pass.</p>'))
+            endTurn(item)
+        })
         delete item.reads
     })
 }
@@ -1464,6 +1535,21 @@ const DO = {
     retry: () => { const item = currentChat(s); Object.assign(item, { error: '', broken: null }); if (item.items.length) begin(item); else Object.assign(item, { status: 'ready', ...settingsOf(bots()[s.b]) }) },
     startOver: () => { const text = currentChat(s).items.pop().text; s.c = -1; currentChat(s).text = text },
     reload: () => { if (s.load) Object.assign(s, s.load === 'projects' ? state({ c: -1 }) : { load: '' }); else currentChat(s).unread = false },
+
+    /** 点了存过的文档：新建的打开看，改过的去历史里，并且点开那一版 */
+    openSaved: (i) => {
+        const { did, title, n } = currentChat(s).items[i]
+        leavePage()
+        Object.assign(s, { docs: did === 'created' ? 'open' : 'history', doc: title, c: -1, opened: { [n]: { shown: [] } }, problem: '' })
+    },
+    /** 撤销 Bot 存的一条记忆。它后来又被改过或者删了，就不动 */
+    undoSaved: (i) => {
+        const item = currentChat(s).items[i], at = project().memory.findIndex(({ text }) => text === item.text)
+        item.problem = (at < 0) === (item.did === 'deleted') ? '' : 'changed'
+        if (item.problem) return
+        changeMemory((list) => { if (item.did === 'added') list.splice(at, 1); else if (item.did === 'deleted') list.push({ text: item.text, when: 'Dec 24, 2026' }); else list[at] = { text: item.before, when: 'Dec 24, 2026' } })
+        item.undone = true
+    },
 
     openDocs: () => { leavePage(); Object.assign(s, { docs: 'list', c: -1 }) },
     openDoc: (title) => { if (hasDraft(project(), title)) editDoc(title); else Object.assign(s, { docs: 'open', doc: title }) },
@@ -1621,8 +1707,8 @@ const PAGES = [
         [sample('line-height:22px', 'Expired codes now show an error under the field.'), '14', '22', '400', '消息正文，包括用户自己发的；文档的正文，包括写的时候和 diff 里'],
         [sample('line-height:20px;font-weight:500', 'Add a coupon page to the shop'), '14', '20', '500', '顶栏的标题、项目名、选中的 Bot'],
         [sample('line-height:20px', 'Create project'), '14', '20', '400', 'Bot 的名字、菜单项、输入框，对话框和空白页里的文字和按钮；历史里谁改的，以及它后面的说明'],
-        [sample('font-size:13px;line-height:20px', 'Edit bot'), '13', '20', '400', '侧栏里的 Bots 和会话、步骤、思考过程；输入框、顶栏和卡片里的按钮，以及 Add folder；表单里的名字、报错和安装提示；聊天里的进展，输入框上面的提示；历史里点开以后的选项、按钮和说明。选中的会话 500'],
-        [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '16', '400', '侧栏和菜单里的状态；菜单里的小标题和说明；表单里的说明；一轮结束的提示；推理强度和 Make main 按钮；历史里的时间、加减的行数、行号和收起来的行'],
+        [sample('font-size:13px;line-height:20px', 'Edit bot'), '13', '20', '400', '侧栏里的 Bots 和会话、步骤、思考过程；输入框、顶栏和卡片里的按钮，以及 Add folder；表单里的名字、报错和安装提示；聊天里的进展，Bot 存了什么，输入框上面的提示；历史里点开以后的选项、按钮和说明。选中的会话 500'],
+        [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '16', '400', '侧栏和菜单里的状态；菜单里的小标题和说明；表单里的说明；一轮结束的提示；推理强度和 Make main、Undo、View changes 按钮；记忆是哪个 Bot 写的；历史里的时间、加减的行数、行号和收起来的行'],
         [sample('font-family:var(--mono);font-size:12.5px;line-height:20px', 'pnpm test'), '12.5 等宽', '20', '400', '命令、路径、代码'],
         [sample('font-family:var(--mono);font-size:12px;line-height:16px', '~/code/shop-web'), '12 等宽', '16', '400', '对话框里，名字下面的路径'],
     ].map(([look, ...rest]) => [look, ...rest.map((text, i) => (i < 3 ? `<span class="num">${text}</span>` : text))])) },
@@ -1666,17 +1752,24 @@ const PAGES = [
         specs('填写用的，宽 520', '取消在左，主按钮在右；删除单独放在最左边，离主按钮远一些。', [spec('项目设置', projectDialog(editProject(samples()[0])), 'wide')]),
         specs('确认删除，宽 400', '标题写明删的是哪个，正文写明会一起删掉什么、不会动什么。', [spec('删除会话', deleteDialog({ what: 'chat', title: 'Delete this chat?', text: '“Add a coupon page to the shop” will be removed from Agent Home. This cannot be undone.', tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' })), spec('删除失败', deleteDialog({ what: 'bot', title: 'Delete “Frontend”?', text: 'This removes the bot and its 3 chats from Agent Home. It cannot be undone. Your folders are not touched.', failed: true }))]),
     ].join('') },
-    { id: 'message', group: '组件', title: '聊天记录', code: ['ChatView', 'Markdown', 'ThoughtBlock', 'ToolCallRow', 'PermissionCard'], note: '用户的消息靠右，有底色；agent 的回复靠左，没有底色，因为它最长，要最好读。其余的都比回复轻。', body: () => [
+    { id: 'message', group: '组件', title: '聊天记录', code: ['ChatView', 'Markdown', 'ThoughtBlock', 'ToolCallRow', 'PermissionCard', 'SavedRows'], note: '用户的消息靠右，有底色；agent 的回复靠左，没有底色，因为它最长，要最好读。其余的都比回复轻。', body: () => [
         specs('用户的消息', '按原文显示，不解析 Markdown。', [spec('最宽 560', '<div style="display:flex;flex-direction:column"><div class="user">Show an error when the code has expired.</div></div>', 'wide')]),
         specs('回复', '', [spec('标题、列表、代码、表格、引用、链接', `<div class="markdown">${ANSWER.html}</div>`, 'wide')]),
         specs('思考过程', '', [spec('正在思考', thoughtBlock(thought(PLAN_THOUGHT), { thinking: true }), 'wide'), spec('思考完，自动收起', thoughtBlock(thought(PLAN_THOUGHT), {}))]),
         specs('步骤', '进行中展开，结束后收成一行，有失败的不收。', [spec('进行中', stepGroup([...READ, step('Run', 'pnpm test', 'in_progress'), step('Edit', 'shop-web/src/pages/coupon.tsx', 'pending')], { active: true }), 'wide'), spec('有失败的', stepGroup([step('', 'Search for "coupon" in shop-web'), step('Run', 'pnpm test', 'failed')], {}), 'wide'), spec('结束后', stepGroup(READ, {}))]),
         specs('批准请求', '', [spec('等你选', permissionCard(INSTALL, { bot: 'Frontend' }), 'wide'), spec('选过了', permissionCard({ ...INSTALL, chosen: 0 }, {}), 'wide'), spec('没选就结束了', permissionCard({ ...INSTALL, expired: true }, {}), 'wide')]),
+        specs('Bot 存了什么', '记忆写出全文，太长就换行，在这里撤销；文档只占一行，点过去看。连着存的放在一个框里。一轮结束后不收起来。', [
+            spec('记忆：加了一条，改了一条（鼠标停在上面能看到原来的），删了一条', saveGroup([saved('memory', 'added', { text: TWO_DECIMALS }), saved('memory', 'changed', { text: 'The mobile app also uses shop-api. Keep existing endpoints working for at least two releases, and add a new version when a response has to change.', before: 'The mobile app also uses shop-api.' }), saved('memory', 'deleted', { text: 'Coupons are not live yet.' })]), 'wide'),
+            spec('文档：改了一篇，新建了一篇', saveGroup([saved('doc', 'edited', { title: 'Coupon rules', note: RAISED, added: 1, removed: 1, n: 7 }), saved('doc', 'created', { title: 'Endpoints the mobile app uses, and how to change them safely', note: 'Lists the endpoints and the rules for changing them', added: 24, n: 1 })]), 'wide'),
+            spec('撤销以后', saveGroup([saved('memory', 'added', { text: TWO_DECIMALS, undone: true })]), 'wide'),
+            spec('这一条后来又变了，没有撤销。没写成时是 This could not be undone. Try again.', saveGroup([saved('memory', 'added', { text: TWO_DECIMALS, problem: 'changed' })]), 'wide'),
+            spec('文档后来改了名或者删掉了，点了照样能找到。只有彻底删除了才打不开。读不出来时是 This doc could not be opened. Try again.', saveGroup([saved('doc', 'edited', { title: 'Coupon rules', note: RAISED, added: 1, removed: 1, n: 7, problem: 'gone' })]), 'wide'),
+            spec('没存成的和别的步骤一样，算失败的一步，展开着', stepGroup([step('Edit', 'shop-api/src/routes/coupons.ts'), step('', 'Edit project doc “Coupon rules”', 'failed')], {}), 'wide')]),
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
     ].join('') },
     { id: 'memory-parts', group: '组件', title: '记忆', code: ['MemoryPage', 'Sidebar', 'ChatView'], note: '一条记忆就是一行字，所以不用对话框，在列表里直接改。', body: () => [
         specs('侧栏底部的入口', '高 34，和 Bot 一样高，文字和 Bot 的名字对齐。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在 Memory 页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('memory', opts)), 'side-wide'))),
-        specs('一条记忆', '整行都能点，点了就改。右边是最后一次修改的日期；手动写进文件、没有时间的空着。', [spec('默认、悬停、很长、没有日期', `<div class="mem-list">${[{ text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' }, { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' }, { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' }, { text: 'Do not edit files in shop-api/generated.' }].map((item, i) => memoryRow(item, i, i === 1 ? 'is-hover' : '')).join('')}</div>`, 'wide')]),
+        specs('一条记忆', '整行都能点，点了就改。右边是最后一次修改的日期；手动写进文件、没有时间的空着。Bot 写的，日期前面有它的名字，太长就截断。', [spec('默认、悬停、很长、没有日期、Bot 写的', `<div class="mem-list">${[{ text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' }, { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' }, { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' }, { text: 'Do not edit files in shop-api/generated.' }, { text: TWO_DECIMALS, when: 'Dec 24, 2026', by: 'Frontend' }, { text: 'Test cards start with 4242.', when: 'Dec 24, 2026', by: 'Payments and refunds helper' }].map((item, i) => memoryRow(item, i, i === 1 ? 'is-hover' : '')).join('')}</div>`, 'wide')]),
         specs('正在写', '添加和修改一样。没有内容时不能保存。', [['空的', { text: '' }], ['写好了', { text: 'Prices already include tax.' }], ['保存失败', { text: 'Prices already include tax.', problem: 'failed' }], ['文件在别处被改过', { text: 'Prices already include tax.', problem: 'changed' }]].map(([label, edit]) => spec(label, `<div class="mem-list">${memoryEdit(edit)}</div>`, 'wide'))),
         specs('列表下面', '', [['平时', {}], ['删掉以后', { deleted: { text: 'Use pnpm, not npm.' } }], ['删除失败', { problem: 'failed' }], ['要删时，文件在别处被改过', { problem: 'changed' }]].map(([label, more]) => spec(label, `<div style="padding-top:12px">${memoryFoot(more)}</div>`, 'wide'))),
         specs('提示', '', [spec('太长了', memoryTip(4750), 'wide'), spec('聊天记录里，这条消息带上了新的记忆', MEMORY_LINE)]),
@@ -1686,7 +1779,7 @@ const PAGES = [
         specs('列表里的一篇', '整行都能点，点了就打开。', [spec('默认、悬停、标题很长、有没保存的内容', `<div class="mem-list">${docRow(SHOP_DOCS[0])}${docRow(SHOP_DOCS[1], { cls: 'is-hover' })}${docRow({ ...SHOP_DOCS[2], title: `${SHOP_DOCS[2].title}, with examples for every version` })}${docRow(SHOP_DOCS[3], { unsaved: true })}</div>`, 'wide'), spec('还没保存过的，排在最前面。没写标题时显示 Untitled', `<div class="mem-list">${newDocRow({ title: 'Gift cards' })}${newDocRow({ title: '' })}</div>`, 'wide')]),
         specs('顶栏', '左边的几级都能点。看的时候右边是 History 和 Edit，写的时候换成 Cancel 和 Save。', [spec('看一篇', docTop('Coupon rules', `<span class="xs t3">Dec 23, 2026</span>${HISTORY_BUTTON}<button class="btn s13">Edit</button>`), 'wide'), spec('看历史，标题太长时只缩短标题', historyTop(SHOP_DOCS[2].title), 'wide'), spec('看一篇删掉的', goneTop('Holiday sale plan', '<button class="btn s13 bad">Delete forever</button><button class="btn s13">Restore</button>'), 'wide'), spec('写一篇', docTop('Coupon rules', '<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>'), 'wide'), spec('按 ⌘S 存好以后，再打字就消失', docTop('Coupon rules', `${SAVED}<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>`), 'wide'), spec('新建，还没写标题', docTop('New doc', '<button class="btn s13">Cancel</button><button class="btn primary s13" disabled>Save</button>'), 'wide')]),
         specs('没保存成的原因', '写在标题下面，代替那行小字。', [['标题里有不能用的字符', 'name'], ['Windows 保留的名字，或者点开头的', 'reserved'], ['和别的重名', 'taken'], ['保存失败', 'failed'], ['文件在别处被存成了别的编码', 'encoding'], ['原来的那一版存不进历史，所以不盖掉', 'unkept'], ['文件在别处被改过或者删了', 'changed']].map(([label, problem]) => spec(label, `<div class="paper" style="padding:0"><p class="problem" style="margin:0">${DOC_PROBLEM[problem]}</p></div>`, 'wide'))),
-        specs('历史里的一次修改', '整行都能点，点了就在下面展开。名字后面是改动的第一行，放不下就截断，鼠标停在上面能看到完整的。没有加减的行就不写数字。以后 Bot 自己写的说明也放在这里。', [spec('默认、悬停、在 App 外面改的、改了标题、第一版', changes([6, {}], [5, { cls: 'is-hover' }], [4, {}], [3, {}], [1, {}]), 'wide'), spec('恢复出来的', `<div class="mem-list">${changeRow([{ ...COUPON_HISTORY[1], when: 'Dec 24, 2026, 4:02 PM', restored: COUPON_HISTORY[1].when }, ...COUPON_HISTORY], 7)}</div>`, 'wide')]),
+        specs('历史里的一次修改', '整行都能点，点了就在下面展开。名字后面是改动的第一行，放不下就截断，鼠标停在上面能看到完整的。没有加减的行就不写数字。Bot 改的，名字后面是它自己写的说明。', [spec('Bot 改的', `<div class="mem-list">${changeRow(keep({ history: COUPON_HISTORY }, 'Coupon rules', COUPON_RULES.replace('$12', '$15'), { by: 'Frontend', note: RAISED }).history, 7)}</div>`, 'wide'), spec('默认、悬停、在 App 外面改的、改了标题、第一版', changes([6, {}], [5, { cls: 'is-hover' }], [4, {}], [3, {}], [1, {}]), 'wide'), spec('恢复出来的', `<div class="mem-list">${changeRow([{ ...COUPON_HISTORY[1], when: 'Dec 24, 2026, 4:02 PM', restored: COUPON_HISTORY[1].when }, ...COUPON_HISTORY], 7)}</div>`, 'wide')]),
         specs('比较和恢复', '左边选和哪一版比，右边恢复。最新的一版没有恢复按钮。', [spec('以前的版本', changes([5, { open: { shown: [] } }]), 'wide'), spec('没恢复成', changes([5, { open: { shown: [], problem: 'failed' } }]), 'wide'), spec('没有差别时用一句话说明。还有 These two versions are the same. 和 This version is empty.', changes([3, { open: { shown: [] } }]), 'wide'), spec('有一版不是 UTF-8 的文字，比不了，但是能原样恢复。第一版没有别的可以比，写成 This version is not UTF\u20118 text, so it cannot be shown.', changeNote('One of these two versions is not UTF\u20118 text, so they cannot be compared.'), 'wide'), spec('有一版的文件读不出来。第一版写成 This version could not be loaded.', changeNote('One of these two versions could not be loaded. <button class="text-btn">Try again</button>', true), 'wide')]),
         specs('一行 diff', '正文用 14 的字，和写文档时一样。在加减的行上，行号用次要文字的颜色，否则深色模式下看不清。', [
             spec('改了几个词。两行有一半以上相同才标，否则就是减一行、加一行', diffView(diffLines('- The order has to be $10 or more.\n- Staff can use a coupon twice.', '- The order has to be $12 or more. Shipping does not count.\n- Gift cards do not count.')), 'wide'),

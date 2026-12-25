@@ -1,3 +1,6 @@
+import type { DocVersion } from './doc'
+import type { MemoryChange } from './memory'
+
 /** 权限请求里的一个选项，界面把它显示成一个按钮 */
 export type PermissionOption = {
     /** 用户选中后，把这个 id 发回 core */
@@ -94,11 +97,34 @@ export type MemoryUpdatedEvent = { type: 'memory_updated' }
 /** 刚发出的那条消息带上了新的文档列表，界面在它下面显示一行 Docs updated。和上面一样由主进程发出 */
 export type DocsUpdatedEvent = { type: 'docs_updated' }
 
+/** bot 改了项目的记忆，界面单独显示一行，可以撤销。由 projectTools.ts 产生。changeId 用来认出是哪一次 */
+export type MemorySavedEvent = { type: 'memory_saved'; changeId: string; change: MemoryChange }
+
+/** 上面的某一次被用户撤销了。只写进聊天记录，不推给界面：是界面自己点的，它已经知道 */
+export type MemoryUndoneEvent = { type: 'memory_undone'; changeId: string }
+
+/**
+ * bot 新建或修改了一篇文档，界面单独显示一行，点过去看改动。由 projectTools.ts 产生。
+ * 一轮里对同一篇改几次，每次都发，都是历史里的同一版：界面用后来的换掉前面的，不多加一行
+ */
+export type DocSavedEvent = {
+    type: 'doc_saved'
+    /** 那时的标题 */
+    title: string
+    /** 是不是这一轮新建的 */
+    created: boolean
+    note?: string
+    lines?: DocVersion['lines']
+    /** 历史里的哪一份、第几版。没能记进历史时没有 */
+    historyId?: string
+    version?: number
+}
+
 /**
  * 主进程发给界面的事件：在外面包一层，标明它属于哪个会话。
  * 同时开着多个会话时，界面按 sessionId 把事件分给对应的聊天窗口。
  */
 export type SessionEvent = {
     sessionId: string
-    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent
+    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | MemorySavedEvent | DocSavedEvent
 }

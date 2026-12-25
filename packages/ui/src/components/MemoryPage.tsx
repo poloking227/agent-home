@@ -1,6 +1,6 @@
 import type { Memory } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { readMemory, saveMemory } from '../bridge'
+import { onBotSaved, readMemory, saveMemory } from '../bridge'
 import { afterInsert, afterRemove, afterSave, applyEdit, canSave, formatDate, formatDateTime, hasChanges, insertAt, memoryLength, MEMORY_LIMIT, relocate, without, type MemoryEdit } from '../memory/memoryEdit'
 import { EmptyState } from './EmptyState'
 import { PlusIcon, TrashIcon } from './icons'
@@ -60,6 +60,21 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
         } catch (error) {
             console.error('[memory] loading failed:', error)
             if (isCurrent()) setLoadFailed(true)
+        }
+    }
+
+    // 开着的时候 bot 记了新的。只换列表，不动正在写的字，也不抢光标
+    useEffect(() => onBotSaved('memory_saved', () => void refresh()), [])
+
+    async function refresh() {
+        try {
+            const loaded = await readMemory(projectId)
+            setItems(loaded)
+            setLoadFailed(false)
+            if (editRef.current) changeEdit(relocate(editRef.current, loaded))
+        } catch (error) {
+            // 留着原来的列表，保存时会发现变过了
+            console.error('[memory] refreshing failed:', error)
         }
     }
 
@@ -161,6 +176,17 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
     const adding = edit !== undefined && edit.original === undefined
     const add = () => startEdit({ at: items?.length ?? 0, text: '' })
     const length = memoryLength(items ?? [])
+    // 正在写的那一行 key 是固定的，不管在第几条：bot 删掉了上面的一条，它的序号会变，跟着换 key 的话输入框会重建，光标就跳走了
+    const editing = <div key="edit">{editor}</div>
+    const rows = (items ?? []).map((item, index) =>
+        edit && !adding && edit.at === index ? (
+            editing
+        ) : (
+            // 用序号当 key：文字可能重复，而且每一行都没有自己的状态
+            <MemoryRow key={index} item={item} onEdit={() => startEdit({ at: index, original: item.text, text: item.text })} onDelete={() => void remove(index)} />
+        ),
+    )
+    if (adding) rows.push(editing)
 
     return (
         <main className="flex min-w-0 flex-1 flex-col">
@@ -178,34 +204,22 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
                 ) : items?.length === 0 && !edit && !deleted && !problem ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="No memory yet" action="Add memory" onAction={add} actionRef={addRef}>
-                            Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat.
+                            Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat. You can also tell a bot to remember something.
                         </EmptyState>
                     </div>
                 ) : (
                     items && (
                         <div className="mx-auto flex max-w-180 flex-col gap-5 pt-7 pb-6">
                             <p className="text-ink-2">
-                                Short facts and rules for every bot in this project. If two disagree, the newer one counts. A bot’s own instructions still come first. Existing chats get changes with your next
-                                message.
+                                Short facts and rules for every bot in this project. Bots add the ones you tell them in a chat. If two disagree, the newer one counts. A bot’s own instructions still come first.
+                                Existing chats get changes with your next message.
                             </p>
                             {length > MEMORY_LIMIT && (
                                 <div role="status" className="rounded-xl border border-line px-3.5 py-2.5 text-control text-ink-2">
                                     This memory is {length.toLocaleString('en-US')} characters long. Every chat carries all of it, so shorter works better. Try to stay under {MEMORY_LIMIT.toLocaleString('en-US')}.
                                 </div>
                             )}
-                            {(items.length > 0 || adding) && (
-                                <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">
-                                    {items.map((item, index) =>
-                                        edit && !adding && edit.at === index ? (
-                                            <div key={index}>{editor}</div>
-                                        ) : (
-                                            // 用序号当 key：文字可能重复，而且每一行都没有自己的状态
-                                            <MemoryRow key={index} item={item} onEdit={() => startEdit({ at: index, original: item.text, text: item.text })} onDelete={() => void remove(index)} />
-                                        ),
-                                    )}
-                                    {adding && <div>{editor}</div>}
-                                </div>
-                            )}
+                            {rows.length > 0 && <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">{rows}</div>}
                             <div className="-mt-3">
                                 {problem?.place === 'list' && (
                                     <p className="mx-3.5 mb-1">
@@ -237,18 +251,22 @@ export function MemoryPage({ projectId, projectName, initialEdit, onEditChange }
 
 /** 一条记忆。点整行开始改；平时右边是日期，鼠标移上来或者用键盘切过来时换成删除按钮 */
 function MemoryRow({ item, onEdit, onDelete }: { item: Memory; onEdit: () => void; onDelete: () => void }) {
-    const { text, updatedAt } = item
+    const { text, updatedAt, by } = item
     return (
         <div className="group relative">
             <button
                 type="button"
-                title={updatedAt === undefined ? 'Edit' : `Last changed ${formatDateTime(updatedAt)}`}
+                title={updatedAt === undefined ? 'Edit' : `Last changed ${by === undefined ? '' : `by ${by}, `}${formatDateTime(updatedAt)}`}
                 onClick={onEdit}
                 className="flex w-full items-baseline gap-4 px-3.5 py-2.5 text-left transition-colors duration-150 group-hover:bg-hover focus-visible:rounded-xl focus-visible:-outline-offset-2"
             >
                 <span className="min-w-0 flex-1 wrap-anywhere">{text}</span>
                 {/* 只是看不见，仍占着位置，否则文字会重新换行 */}
-                <span className="min-w-19 shrink-0 text-right text-xs text-ink-3 group-focus-within:invisible group-hover:invisible">{updatedAt !== undefined && formatDate(updatedAt)}</span>
+                <span className="min-w-19 shrink-0 text-right text-xs text-ink-3 group-focus-within:invisible group-hover:invisible">
+                    {/* bot 写的有名字，用户写的没有 */}
+                    {by !== undefined && <span className="mr-2 inline-block max-w-30 truncate align-bottom">{by}</span>}
+                    {updatedAt !== undefined && formatDate(updatedAt)}
+                </span>
             </button>
             <button
                 type="button"
@@ -337,7 +355,7 @@ function ProblemText({ problem: { what, reason }, onReload }: { problem: Problem
                 `This memory could not be ${what}. Try again.`
             ) : (
                 <>
-                    The memory file was changed outside Agent Home, so this was not {what}. <SmallButton onClick={onReload}>Reload</SmallButton>
+                    The memory has changed since you opened this page, so this was not {what}. <SmallButton onClick={onReload}>Reload</SmallButton>
                 </>
             )}
         </span>

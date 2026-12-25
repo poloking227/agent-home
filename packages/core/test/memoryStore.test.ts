@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { MemoryStore } from '../src/memoryStore.ts'
+import type { MemoryChange } from '../src/memory.ts'
+import { MemoryStore, type ChangeMemoryResult } from '../src/memoryStore.ts'
 import { createProject, createWorkspace, type Workspace } from './helpers.ts'
 
 const TIME = new Date(2026, 11, 24, 15, 30).getTime()
@@ -80,4 +81,128 @@ test('memory cannot be saved into a deleted project', async (t) => {
     assert.deepEqual(await store.save(projectId, [CENTS], []), { ok: false, error: 'This project no longer exists.' })
     assert.deepEqual(await readdir(path.join(dataDir, 'projects')), [])
     await assert.rejects(store.read('../..'), /no longer exists/)
+})
+
+/** 正在写的这一分钟，和写进文件的一样精确 */
+const thisMinute = (): number => Math.floor(Date.now() / 60_000) * 60_000
+/** 改成了的，没改成就报错 */
+function done(result: ChangeMemoryResult): MemoryChange {
+    assert.ok(result.ok, JSON.stringify(result))
+    return result.change
+}
+
+test('a bot adds a memory at the end, with its name', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: TIME + 42_000 })
+    const { store, projectId, file } = await openProject(t)
+    await store.save(projectId, [CENTS], [])
+    const added = await store.add(projectId, ' Prices\ninclude tax. ', 'Frontend')
+    const item = { text: 'Prices include tax.', updatedAt: TIME, by: 'Frontend' }
+    assert.deepEqual(added, { ok: true, change: { after: item, at: 1 }, before: [CENTS], items: [CENTS, item] })
+    assert.equal(await readFile(file, 'utf8'), '- 2026-12-24 15:30 Amounts are stored in cents.\n- 2026-12-24 15:30 [bot: Frontend] Prices include tax.\n')
+})
+
+test('a bot cannot add nothing, something too long, or the same thing twice', async (t) => {
+    const { store, projectId } = await openProject(t)
+    await store.save(projectId, [CENTS], [])
+    for (const [text, reason] of [[' \n ', /empty/], ['x'.repeat(501), /within 500 characters/], [CENTS.text, /already says this/]] as const) {
+        const result = await store.add(projectId, text, 'Frontend')
+        assert.match(result.ok ? '' : result.error, reason)
+    }
+    assert.ok((await store.add(projectId, 'x'.repeat(500), 'Frontend')).ok)
+    assert.equal((await store.read(projectId)).length, 2)
+})
+
+test('a bot changes and deletes what a bot wrote, but not what the user wrote', async (t) => {
+    const { store, projectId } = await openProject(t)
+    await store.save(projectId, [CENTS], [])
+    done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
+    for (const result of [await store.edit(projectId, CENTS.text, 'Amounts are in dollars.', 'Frontend'), await store.remove(projectId, CENTS.text)]) {
+        assert.match(result.ok ? '' : result.error, /The user wrote this/)
+    }
+    // 别的 bot 写的也能改，改完算它的
+    const before = (await store.read(projectId))[1]
+    assert.deepEqual(done(await store.edit(projectId, 'Prices include tax.', 'Prices do not include tax.', 'Reviewer')), { before, after: { text: 'Prices do not include tax.', updatedAt: thisMinute(), by: 'Reviewer' }, at: 1 })
+    done(await store.remove(projectId, 'Prices do not include tax.'))
+    assert.deepEqual(await store.read(projectId), [CENTS])
+    assert.match(JSON.stringify(await store.remove(projectId, 'Prices do not include tax.')), /no memory with this text/)
+})
+
+test('a bot may copy the whole line, with its time and name', async (t) => {
+    const { store, projectId, file } = await openProject(t)
+    done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
+    done(await store.edit(projectId, (await readFile(file, 'utf8')).trim(), 'Use pnpm.', 'Frontend'))
+    assert.equal((await store.read(projectId))[0]?.text, 'Use pnpm.')
+})
+
+test('a memory the user changed belongs to the user', async (t) => {
+    const { store, projectId } = await openProject(t)
+    done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
+    const written = await store.read(projectId)
+    // 界面保存时，改过的那条没有 by
+    assert.ok((await store.save(projectId, [{ text: 'All prices include tax.', updatedAt: TIME }], written)).ok)
+    assert.match(JSON.stringify(await store.remove(projectId, 'All prices include tax.')), /The user wrote this/)
+})
+
+test('undoing puts everything back, with the time and the name it had', async (t) => {
+    const { store, projectId } = await openProject(t)
+    const first = { text: 'Prices include tax.', updatedAt: TIME, by: 'Frontend' }
+    const items = [first, CENTS, PNPM]
+    assert.ok((await store.save(projectId, items, [])).ok)
+    const changes = [
+        () => store.add(projectId, 'Ship on Fridays.', 'Reviewer'),
+        () => store.edit(projectId, first.text, 'Prices do not include tax.', 'Reviewer'),
+        () => store.remove(projectId, first.text),
+    ]
+    for (const change of changes) {
+        const made = done(await change())
+        assert.notDeepEqual(await store.read(projectId), items)
+        assert.deepEqual(await store.undo(projectId, made), { ok: true })
+        assert.deepEqual(await store.read(projectId), items)
+    }
+})
+
+test('undoing still finds the memory after others were added or deleted', async (t) => {
+    const { store, projectId } = await openProject(t)
+    await store.save(projectId, [CENTS, PNPM], [])
+    const added = done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
+    const now = await store.read(projectId)
+    await store.save(projectId, now.slice(1), now)
+    assert.deepEqual(await store.undo(projectId, added), { ok: true })
+    assert.deepEqual(await store.read(projectId), [PNPM])
+
+    // 删掉的那条原来的位置已经没有了，放在最后
+    done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
+    const removed = done(await store.remove(projectId, 'Prices include tax.'))
+    await store.save(projectId, [], [PNPM])
+    assert.deepEqual(await store.undo(projectId, removed), { ok: true })
+    assert.deepEqual((await store.read(projectId)).map(({ text }) => text), ['Prices include tax.'])
+})
+
+test('a memory that changed since is left alone', async (t) => {
+    const { store, projectId } = await openProject(t)
+    const added = done(await store.add(projectId, 'Prices include tax.', 'Frontend'))
+    const edited = done(await store.edit(projectId, 'Prices include tax.', 'Prices are net.', 'Frontend'))
+    const removed = done(await store.remove(projectId, 'Prices are net.'))
+    await store.save(projectId, [{ text: 'Prices are net.', updatedAt: TIME }], [])
+    for (const change of [added, edited, removed]) {
+        const result = await store.undo(projectId, change)
+        assert.ok(!result.ok && result.changed)
+    }
+    assert.deepEqual(await store.read(projectId), [{ text: 'Prices are net.', updatedAt: TIME }])
+})
+
+test('two bots that write at the same moment both get through', async (t) => {
+    const { store, projectId } = await openProject(t)
+    await Promise.all(Array.from({ length: 20 }, (_, index) => store.add(projectId, `Fact ${index}.`, 'Frontend')))
+    assert.equal((await store.read(projectId)).length, 20)
+})
+
+test('a bot cannot write into a deleted project or over a file that cannot be read', async (t) => {
+    const { store, projects, projectId, file } = await openProject(t)
+    const gbk = Buffer.from([0xbd, 0xf0, 0xb6, 0xee])
+    await writeFile(file, gbk)
+    await assert.rejects(store.add(projectId, 'Use pnpm.', 'Frontend'))
+    assert.deepEqual(await readFile(file), gbk)
+    await projects.delete(projectId)
+    assert.deepEqual(await store.add(projectId, 'Use pnpm.', 'Frontend'), { ok: false, error: 'This project no longer exists.' })
 })

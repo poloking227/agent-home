@@ -1,6 +1,6 @@
 import type { DeletedDoc, DocInfo } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { deleteDoc, listDeletedDocs, listDocs } from '../bridge'
+import { deleteDoc, listDeletedDocs, listDocs, onBotSaved } from '../bridge'
 import { draftKey, findUnsaved, startDraft, unlistedDrafts, type DocDraft, type DocDrafts } from '../docs/docDraft'
 import { formatDate, formatDateTime } from '../memory/memoryEdit'
 import { DeleteDialog } from './DeleteDialog'
@@ -49,6 +49,9 @@ export function DocList({ projectId, projectName, drafts, returned, onOpen, onEd
             ignore = true
         }
     }, [attempt])
+
+    // 开着的时候 bot 改了文档
+    useEffect(() => onBotSaved('doc_saved', () => setAttempt((count) => count + 1)), [])
 
     /** 每次打开列表都重新读：文件可能在别处被改过 */
     async function load(isCurrent: () => boolean) {
@@ -116,15 +119,15 @@ export function DocList({ projectId, projectName, drafts, returned, onOpen, onEd
                 ) : docs?.length === 0 && unlisted.length === 0 && !hasDeleted ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="No docs yet" action="New doc" onAction={addNew} actionRef={newRef}>
-                            Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it.
+                            Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it. You can also ask a bot to write one.
                         </EmptyState>
                     </div>
                 ) : (
                     docs && (
                         <div className="mx-auto flex max-w-180 flex-col gap-5 pt-7 pb-6">
                             <p className="text-ink-2">
-                                Longer documents for every bot in this project. Bots see the titles and open a doc when they need it, so say in the title what it covers. Existing chats get changes with your next
-                                message.
+                                Longer documents for every bot in this project. Bots see the titles and open a doc when they need it, so say in the title what it covers. They also update a doc when their work
+                                makes it out of date. Existing chats get changes with your next message.
                             </p>
                             {(docs.length > 0 || unlisted.length > 0) && (
                                 <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">

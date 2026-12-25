@@ -1,8 +1,8 @@
 import type { AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
-import type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, SaveDocResult } from './doc.ts'
-import type { SessionEvent } from './event.ts'
-import type { Memory, SaveMemoryResult } from './memory.ts'
+import type { DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, SaveDocResult } from './doc.ts'
+import type { MemorySavedEvent, SessionEvent } from './event.ts'
+import type { Memory, SaveMemoryResult, UndoMemoryResult } from './memory.ts'
 import type { ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
@@ -74,6 +74,11 @@ export type AgentHomeApi = {
      * 新会话一开始就带着；已有的会话在下次发消息时更新，那时会收到 memory_updated 事件。
      */
     saveMemory: (projectId: string, items: Memory[], previous: Memory[]) => Promise<SaveMemoryResult>
+    /**
+     * 撤销 bot 在某个会话里对记忆的一次修改，saved 是那时收到的事件。会话不用开着，过多久都可以。
+     * 这一条后来又变过的话不撤销，见 UndoMemoryResult 的 changed。撤销以后写进聊天记录，下次打开还看得到。
+     */
+    undoMemory: (projectId: string, sessionId: string, saved: MemorySavedEvent) => Promise<UndoMemoryResult>
 
     /** 项目的全部文档，最近改过的在前，不含正文。读不出来时抛出错误 */
     listDocs: (projectId: string) => Promise<DocInfo[]>
@@ -104,6 +109,8 @@ export type AgentHomeApi = {
      * 和现在的一样时不多算一个版本。删掉的文档也用它找回；标题已经被别的文档占用时不找回，返回可以直接显示的说明。
      */
     restoreDoc: (projectId: string, historyId: string, number: number) => Promise<SaveDocResult>
+    /** 一份历史是哪一篇的，用来从聊天里找到 bot 改过的文档：它后来可能改了名，或者删掉了。已经彻底删除了时返回 null，读不出来时抛出错误 */
+    findDoc: (projectId: string, historyId: string) => Promise<FoundDoc | null>
     /** 删掉了、还能找回的文档，最近删的在前，不知道是什么时候删的在最后。读不出来时抛出错误 */
     listDeletedDocs: (projectId: string) => Promise<DeletedDoc[]>
     /**
@@ -116,6 +123,7 @@ export type AgentHomeApi = {
      * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。
      * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动，并带上项目的记忆和文档的列表。之后修改项目或 bot，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
+     * agent 能用 App 的工具改项目的记忆和文档，不会来问；改了什么会收到 memory_saved 和 doc_saved。Codex 太旧时没有这些工具。
      * 发出第一条消息时才保存，之后的聊天记录边聊边存。
      */
     createSession: (projectId: string, botId: string) => Promise<CreateSessionResult>

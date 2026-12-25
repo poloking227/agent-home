@@ -25,7 +25,7 @@ export type StoredHistory = {
 }
 
 /** 要记的一个版本，其余几项由 addVersion 算出来 */
-export type NewVersion = Pick<DocVersion, 'savedAt' | 'by' | 'title' | 'restored'> & { data: Uint8Array }
+export type NewVersion = Pick<DocVersion, 'savedAt' | 'by' | 'bot' | 'note' | 'title' | 'restored'> & { data: Uint8Array }
 
 const FOLDER = 'doc-history'
 const FILE = 'history.json'
@@ -73,32 +73,41 @@ export async function readVersion(projectFolder: string, { id, versions }: Store
 /**
  * 记一个版本，返回记好以后的历史。标题和内容都和最新的一版一样时什么也不写，原样返回。写不进去时抛出错误，原来的历史不变。
  * @param history 还没有历史的文档不给，这时新建一份
+ * @param merge 最新的一版是第 merge 版的话，不新加一版，把它换掉：bot 一轮对话里改几次只算一版，中间的样子不留
  */
-export async function addVersion(projectFolder: string, history: StoredHistory | undefined, { data, savedAt, by, title, restored }: NewVersion): Promise<StoredHistory> {
+export async function addVersion(projectFolder: string, history: StoredHistory | undefined, { data, savedAt, by, bot, note, title, restored }: NewVersion, merge?: number): Promise<StoredHistory> {
     const { id, versions, deletedAt } = history ?? { id: randomUUID(), versions: [] }
-    const last = versions.at(-1)
-    const previous =
+    const readContent = async (version: DocVersion | undefined): Promise<Uint8Array | undefined> =>
         history &&
-        last &&
-        (await readVersion(projectFolder, history, last.number).catch((error: unknown) => {
+        version &&
+        readVersion(projectFolder, history, version.number).catch((error: unknown) => {
             // 上一版读不出来，不能连新的也不让存。当成不一样的，多记一个版本没有坏处
-            console.warn(`[doc-history] could not read version ${last.number} of ${id}:`, error)
+            console.warn(`[doc-history] could not read version ${version.number} of ${id}:`, error)
             return undefined
-        }))
-    if (history && last?.title === title && previous && isSameContent(previous, data)) return history
+        })
+    const last = versions.at(-1)
+    const latest = await readContent(last)
+    if (history && last?.title === title && latest && isSameContent(latest, data)) return history
 
+    const merged = last !== undefined && last.number === merge ? last : undefined
+    const earlier = merged ? versions.slice(0, -1) : versions
+    const base = earlier.at(-1)
+    const previous = merged ? await readContent(base) : latest
     // 第一版和空白比。有一版不是文字，或者上一版读不出来的，比不了
-    const before = last ? previous && toText(previous) : ''
+    const before = base ? previous && toText(previous) : ''
     const after = toText(data)
+    const notes = [...(merged?.note?.split('; ') ?? []), note].filter((item) => item)
     const version: DocVersion = {
-        number: versions.length + 1,
+        number: earlier.length + 1,
         savedAt,
         by,
+        ...(bot !== undefined && { bot }),
+        ...(notes.length > 0 && { note: [...new Set(notes)].join('; ') }),
         title,
         ...(before !== undefined && after !== undefined && describeChange(before, after)),
         ...(restored !== undefined && { restored }),
     }
-    const updated: StoredHistory = { id, versions: [...versions, version], deletedAt }
+    const updated: StoredHistory = { id, versions: [...earlier, version], deletedAt }
     const folder = folderOf(projectFolder, id)
     try {
         await mkdir(folder, { recursive: true, mode: 0o700 })
@@ -143,11 +152,12 @@ function isStoredHistory(data: unknown): data is Omit<StoredHistory, 'id'> {
 
 function isVersion(data: unknown, index: number): data is DocVersion {
     if (typeof data !== 'object' || data === null) return false
-    const { number, savedAt, by, title, lines, summary, restored } = data as Record<string, unknown>
+    const { number, savedAt, by, bot, note, title, lines, summary, restored } = data as Record<string, unknown>
     return (
         number === index + 1 &&
         isTime(savedAt) &&
-        (by === 'user' || by === 'outside') &&
+        (by === 'bot' ? typeof bot === 'string' : by === 'user' || by === 'outside') &&
+        (note === undefined || typeof note === 'string') &&
         isTitle(title) &&
         (lines === undefined || isLineCount(lines)) &&
         (summary === undefined || typeof summary === 'string') &&
@@ -168,7 +178,8 @@ function isTime(value: unknown): boolean {
     return typeof value === 'number' && !Number.isNaN(new Date(value).getTime())
 }
 
-function isLineCount(data: unknown): boolean {
+/** 加减了几行。聊天记录里也存着它，sessionStore.ts 读的时候也用这个检查 */
+export function isLineCount(data: unknown): boolean {
     if (typeof data !== 'object' || data === null) return false
     const { added, removed } = data as Record<string, unknown>
     return isCount(added) && isCount(removed)
