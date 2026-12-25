@@ -115,6 +115,21 @@ test('a folder reached through a link gives the same list as the folder itself',
     assert.equal((await store.forAgent(projectId, [path.join(root, 'link')])).list, (await store.forAgent(projectId, [app])).list)
 })
 
+test('the agent is told where the scripts of a skill are', async (t) => {
+    const { store, projectId, home, app } = await openSkills(t)
+    const notes = await putSkill(path.join(home, '.agents', 'skills'), 'notes')
+    const own = await putSkill(path.join(app, '.agents', 'skills'), 'own')
+    for (const file of [notes, own]) await putFiles(path.join(path.dirname(file), 'scripts'), { 'run.sh': 'echo hi' })
+    await store.save(projectId, ['notes'])
+    // 只说 SKILL.md 在哪的话，agent 常常去项目的文件夹里找脚本
+    assert.equal(
+        (await store.forAgent(projectId, [app])).list,
+        `- notes: Does notes. (file: ${notes}, scripts: ${path.join(path.dirname(notes), 'scripts')})\n- own: Does own. (file: ${own}, scripts: ${path.join(path.dirname(own), 'scripts')})`,
+    )
+    // 界面用不着路径
+    assert.deepEqual((await store.list(projectId)).installed, [{ name: 'notes', description: 'Does notes.', from: '~/.agents/skills' }])
+})
+
 test('the page shows the ones of the project folders apart, named after the folder', async (t) => {
     const { store, projectId, home, app } = await openSkills(t)
     await putSkill(path.join(app, '.agents', 'skills'), 'add-endpoint')
