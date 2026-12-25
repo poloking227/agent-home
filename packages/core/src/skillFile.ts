@@ -28,7 +28,7 @@ export type SkillFile = Skill & {
 }
 
 /**
- * 找出一个目录里的全部 skill，顺序不定。目录不存在就是没有；读不出来时抛出错误，不能当成没有。
+ * 找出一个目录里的全部 skill，按文件夹的名字排。目录不存在就是没有；读不出来时抛出错误，不能当成没有。
  * 某一个 skill 有问题时跳过它并记日志，不影响别的。
  * @param from 见 Skill.from
  */
@@ -38,7 +38,9 @@ export async function findSkills(folder: string, from: string, depth = MAX_DEPTH
         throw error
     })
     // 不看隐藏的文件夹：各家自带的放在那里，比如 Codex 的 .system，要靠它自己的功能才能用
-    const folders = entries.filter((entry) => !entry.name.startsWith('.') && mayBeFolder(entry)).map((entry) => path.join(folder, entry.name))
+    // 系统列出来的顺序不一定，同名的 skill 用最前面的，所以要排好
+    const names = entries.filter((entry) => !entry.name.startsWith('.') && mayBeFolder(entry)).map((entry) => entry.name)
+    const folders = names.sort().map((name) => path.join(folder, name))
     const found = await Promise.all(
         folders.map(async (inner) => {
             const file = path.join(inner, 'SKILL.md')
@@ -100,11 +102,15 @@ function readValue(lines: string[], key: string): string | undefined {
     const next = lines.findIndex((line, index) => index > start && /^\S/.test(line))
     const rest = lines.slice(start + 1, next < 0 ? undefined : next)
     const isBlock = /^[>|][-+\d]*(\s+#.*)?$/.test(first)
-    const value = oneLine((isBlock ? rest : [first, ...rest]).join(' '))
-    return isBlock ? value : unquote(value)
+    if (isBlock) return oneLine(rest.join('\n'))
+    // 冒号后面只有注释的，内容从下一行开始
+    return unquote((first.startsWith('#') ? rest : [first, ...rest]).join('\n').trim())
 }
 
-function unquote(value: string): string {
+/** 直接写的，或者加了引号的一项，变成一行。text 里还有换行 */
+function unquote(text: string): string {
+    // 双引号里，行尾的反斜杠表示接着下一行写。前面还有一个反斜杠的，是文字里真的有反斜杠
+    const value = oneLine(text.startsWith('"') ? text.replace(/(?<!\\)\\\n\s*/g, '') : text)
     const single = /^'((?:[^']|'')*)'/.exec(value)?.[1]
     if (single !== undefined) return oneLine(single.replaceAll("''", "'"))
     const double = /^"(?:[^"\\]|\\.)*"/.exec(value)?.[0]

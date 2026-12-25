@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises'
+import fsPromises, { chmod, mkdir, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { findSkills, parseSkillHead } from '../src/skillFile.ts'
-import { createWorkspace, muteConsole, putFiles } from './helpers.ts'
+import { applyFsMocks, createWorkspace, muteConsole, putFiles } from './helpers.ts'
 
 const isWin = process.platform === 'win32'
 const head = (...lines: string[]): string => `---\n${lines.join('\n')}\n---\n\n# Steps\n\ndescription: not this one\n`
@@ -35,6 +35,11 @@ test('details that are easy to get wrong', () => {
     assert.equal(read('翻译界面上的文字，保留占位符'), '翻译界面上的文字，保留占位符')
     // 用 > 写的，引号和井号都是文字
     assert.equal(read('>\n  "Quick" notes # 1'), '"Quick" notes # 1')
+    // 冒号后面只有注释，内容从下一行开始
+    assert.equal(read('# what it does\n  Write notes.'), 'Write notes.')
+    // 双引号里，行尾的反斜杠表示接着下一行写，不是文字的一部分
+    assert.equal(read('"Write \\\n    notes."'), 'Write notes.')
+    assert.equal(read('"Write notes. \\\\\n  Then stop."'), 'Write notes. \\ Then stop.')
     // JSON 没有的转义，去掉引号就好，不能读不出来
     assert.equal(read('"a \\x41"'), 'a \\x41')
     assert.equal(read('"not closed'), '"not closed')
@@ -68,6 +73,17 @@ test('skills are found in the folder and one level below, hidden ones are left o
         file: path.join(folder, 'one', 'SKILL.md'),
         realFile: path.join(folder, 'one', 'SKILL.md'),
     })
+})
+
+test('skills come in the order of their folders, whatever order the disk lists them in', async (t) => {
+    const { root } = await createWorkspace(t)
+    const folder = path.join(root, 'skills')
+    for (const name of ['b', 'a', 'c']) await putFiles(path.join(folder, name), { 'SKILL.md': head('name: same', `description: From ${name}.`) })
+    const { readdir } = fsPromises
+    t.mock.method(fsPromises, 'readdir', async (...args: Parameters<typeof readdir>) => (await readdir(...args)).reverse())
+    applyFsMocks(t)
+    // 同名的用最前面的，所以顺序不能靠运气
+    assert.deepEqual((await findSkills(folder, 'x')).map(({ description }) => description), ['From a.', 'From b.', 'From c.'])
 })
 
 test('a skill that is linked in is found with where it really is, a broken link is not', { skip: isWin && 'links need extra rights on Windows' }, async (t) => {
