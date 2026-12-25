@@ -2,13 +2,13 @@ import type { Bot } from '@agent-home/core'
 import { useState, type ReactNode } from 'react'
 import { isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
-import { ChevronRightIcon, DocIcon, MemoryIcon, PlusIcon, TrashIcon } from './icons'
+import { ChevronRightIcon, DocIcon, MemoryIcon, PlusIcon, SkillIcon, TrashIcon } from './icons'
 
 /** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
 
 /** 整个项目共用的东西，侧栏底部每样一个入口，点了右边换成它的页面 */
-export type Asset = 'docs' | 'memory'
+export type Asset = 'docs' | 'memory' | 'skills'
 
 type SidebarProps = {
     /** 顶部的项目菜单；还没有项目时没有，侧栏是空的 */
@@ -20,7 +20,7 @@ type SidebarProps = {
     botId: string
     /** 正在看哪个会话；null 表示停在 bot 自己的页面 */
     sessionId: string | null
-    /** 正在看 Docs 或 Memory 的页面，这时 bot 和会话都不算选中；null 表示都不是 */
+    /** 正在看 Docs、Memory 或 Skills 的页面，这时 bot 和会话都不算选中；null 表示都不是 */
     asset: Asset | null
     onNewBot: () => void
     onOpenBot: (botId: string) => void
@@ -67,6 +67,7 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, asset, 
                         <div className="shrink-0 border-t border-line px-3 py-2">
                             <AssetRow icon={<DocIcon />} name="Docs" selected={asset === 'docs'} onOpen={() => onOpenAsset('docs')} />
                             <AssetRow icon={<MemoryIcon />} name="Memory" selected={asset === 'memory'} onOpen={() => onOpenAsset('memory')} />
+                            <AssetRow icon={<SkillIcon />} name="Skills" selected={asset === 'skills'} onOpen={() => onOpenAsset('skills')} />
                         </div>
                     )}
                 </>

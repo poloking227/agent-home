@@ -116,6 +116,14 @@ export function MemoryIcon(props: IconProps) {
     )
 }
 
+export function SkillIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M2.7 13A1.7 1.7 0 0 1 4.3 11.3h9M4.3 1.3h9v13.4h-9A1.7 1.7 0 0 1 2.7 13V3a1.7 1.7 0 0 1 1.6-1.7z" />
+        </Svg>
+    )
+}
+
 export function TrashIcon(props: IconProps) {
     return (
         <Svg {...props}>

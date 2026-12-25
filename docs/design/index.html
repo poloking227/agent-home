@@ -327,6 +327,30 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* 要用户选的，按钮单独一行，文字和上面的左边对齐 */
 .paper .choices { display: flex; gap: 4px; margin: 2px 0 0 -8px; }
 
+/* ---------- Skill ---------- */
+/* 一行两层：名字和从哪来，下面是说明。用的也是 mem-list 和 mem-row，只是不能点开 */
+.skill { padding: 10px 14px; }
+.skill .name { display: flex; align-items: baseline; gap: 16px; }
+.skill .about { display: -webkit-box; overflow: hidden; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.skill .about.bad { color: var(--color-bad); }
+.skill .when { min-width: 0; }
+.mem-row.fixed:is(:hover, :focus-within) .when { visibility: visible; }
+.skill-group { display: flex; flex-direction: column; gap: 8px; }
+.skill-group > .xs { padding: 0 14px; color: var(--color-ink-3); }
+/* 选 Skill 的窗口。搜索和按钮不动，只有中间的列表滚动；高度固定，搜索时窗口才不会忽大忽小 */
+.dialog.pick { display: flex; flex-direction: column; height: min(640px, calc(100% - 48px)); overflow: hidden; }
+.dialog.pick > * { flex: none; }
+.dialog.pick .input { margin-top: 12px; }
+.dialog.pick .list { flex: 1; min-height: 0; margin: 8px -8px 0; overflow-y: auto; }
+.dialog.pick .list .none { padding: 24px 8px; text-align: center; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
+.dialog.pick .foot { align-items: center; margin-top: 12px; }
+.dialog.pick .foot .count { margin-right: auto; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
+.pick .menu-item { background: transparent; }
+.pick .menu-item:is(:hover, .is-hover) { background: var(--color-hover); }
+.pick .tick { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin-top: 2px; border: 1px solid color-mix(in oklab, var(--color-ink) 45%, transparent); border-radius: 4px; }
+.pick [aria-checked=true] .tick { border-color: transparent; background: var(--color-link); color: var(--color-page); }
+.app .pick .tick svg { width: 12px; height: 12px; stroke-width: 2; }
+
 /* ---------- 文档的版本历史 ---------- */
 /* 一次修改一行，点开以后 diff 就在它下面，左右都顶到卡片的边 */
 .change-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 14px; text-align: left; transition: background-color .15s; }
@@ -505,15 +529,12 @@ const ICON = {
     folder: '<path d="M13.2 13.3a1.3 1.3 0 0 0 1.3-1.3V5.3A1.3 1.3 0 0 0 13.2 4H8L6.6 2.3H2.8A1.3 1.3 0 0 0 1.5 3.6V12a1.3 1.3 0 0 0 1.3 1.3z"/>',
     memory: '<path d="m12.7 14-4.7-2.7L3.3 14V3.3A1.3 1.3 0 0 1 4.7 2h6.6a1.3 1.3 0 0 1 1.4 1.3z"/>',
     doc: '<path d="M10 1.3H4A1.3 1.3 0 0 0 2.7 2.7v10.6A1.3 1.3 0 0 0 4 14.7h8a1.3 1.3 0 0 0 1.3-1.4V4.7zM9.3 1.3v4h4M5.3 8.7h5.4M5.3 11.3h3.4"/>',
+    skill: '<path d="M2.7 13A1.7 1.7 0 0 1 4.3 11.3h9M4.3 1.3h9v13.4h-9A1.7 1.7 0 0 1 2.7 13V3a1.7 1.7 0 0 1 1.6-1.7z"/>',
     trash: '<path d="M2 4h12M5.3 4V2.7c0-.4.3-.7.7-.7h4c.4 0 .7.3.7.7V4M12.7 4 12 13.3c0 .4-.3.7-.7.7H4.7c-.4 0-.7-.3-.7-.7L3.3 4M6.7 7.3v3.4M9.3 7.3v3.4"/>',
     updown: '<path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6"/>',
     settings: '<path d="M13.3 4.7h-6M9.3 11.3h-6"/><circle cx="11.3" cy="11.3" r="2"/><circle cx="4.7" cy="4.7" r="2"/>',
 }
-/** 计划中的功能用的图标，代码里还没有 */
-const PLAN_ICON = {
-    skill: '<path d="M2.7 13A1.7 1.7 0 0 1 4.3 11.3h9M4.3 1.3h9v13.4h-9A1.7 1.7 0 0 1 2.7 13V3a1.7 1.7 0 0 1 1.6-1.7z"/>',
-}
-const icon = (name, cls = '') => `<svg viewBox="0 0 16 16" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] ?? PLAN_ICON[name]}</svg>`
+const icon = (name, cls = '') => `<svg viewBox="0 0 16 16" class="${cls}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`
 
 /** Codex 的 logo，和 packages/ui/src/assets/agents/codex.svg 相同。来源和许可见那个文件夹里的说明 */
 const CODEX_LOGO = `<img class="logo" alt="" src="data:image/svg+xml,${encodeURIComponent(`<svg height="1em" style="flex:none;line-height:1" viewBox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><title>Codex</title><path d="M19.503 0H4.496A4.496 4.496 0 000 4.496v15.007A4.496 4.496 0 004.496 24h15.007A4.496 4.496 0 0024 19.503V4.496A4.496 4.496 0 0019.503 0z" fill="#fff"></path><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#lobe-icons-codex-_R_0_)"></path><defs><linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-codex-_R_0_" x1="12" x2="12" y1="3" y2="21"><stop stop-color="#B1A7FF"></stop><stop offset=".5" stop-color="#7A9DFF"></stop><stop offset="1" stop-color="#3941FF"></stop></linearGradient></defs></svg>`)}">`
@@ -618,7 +639,7 @@ const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
 /** 每个 bot 默认只列最近这么多个会话。正在运行、等用户处理和正打开着的不受限制 */
 const RECENT = 5
 function botGroup(bot, b, s) {
-    const here = b === s.b && !s.memory && !s.docs
+    const here = b === s.b && !s.memory && !s.docs && !s.skills
     const shown = bot.chats.map((chat, c) => ({ chat, c })).filter(({ chat, c }) => bot.all || c < RECENT || chat.running || (here && c === s.c))
     const more = bot.all ? bot.chats.length > RECENT : shown.length < bot.chats.length
     // 收起时看不到会话，把最要紧的状态提到 bot 这一行
@@ -630,7 +651,7 @@ function botGroup(bot, b, s) {
 
 /** 项目共用的东西，在侧栏底部，每样一行 */
 const ASSETS = { doc: 'Docs', memory: 'Memory', skill: 'Skills' }
-const assetRow = (name, { selected = false, cls = '' } = {}) => `<button class="asset-row ${selected ? 'sel' : ''} ${cls}" ${{ doc: act('openDocs'), memory: act('openMemory') }[name] ?? ''}>${icon(name)}${ASSETS[name]}</button>`
+const assetRow = (name, { selected = false, cls = '' } = {}) => `<button class="asset-row ${selected ? 'sel' : ''} ${cls}" ${{ doc: act('openDocs'), memory: act('openMemory'), skill: act('openSkills') }[name]}>${icon(name)}${ASSETS[name]}</button>`
 
 function sidebar(s) {
     const project = s.projects[s.p]
@@ -641,7 +662,7 @@ function sidebar(s) {
         <div class="side-project">${projectButton(project.name, { dot: waiting.some((x, p) => x && p !== s.p), open: s.menu === 'project' })}${s.menu === 'project' ? projectMenu(s, waiting) : ''}</div>
         <div class="side-label">Bots${failed ? '' : `<button class="icon-btn" title="New bot" ${act('newBot')}>${icon('plus', 's14')}</button>`}</div>
         <nav class="side-list">${failed ? '' : project.bots.map((bot, b) => botGroup(bot, b, s)).join('')}</nav>
-        ${s.assets.length && !failed ? `<div class="side-foot">${s.assets.map((name) => assetRow(name, { selected: Boolean({ doc: s.docs, memory: s.memory }[name]) })).join('')}</div>` : ''}</aside>`
+        ${s.assets.length && !failed ? `<div class="side-foot">${s.assets.map((name) => assetRow(name, { selected: Boolean({ doc: s.docs, memory: s.memory, skill: s.skills }[name]) })).join('')}</div>` : ''}</aside>`
 }
 
 /* ---------- 菜单 ---------- */
@@ -696,6 +717,8 @@ const noticeLine = (reason) => `<div class="notice ${['cancelled', 'interrupted'
 const MEMORY_LINE = '<div class="notice t3">Memory updated</div>'
 /** 上面那条消息带上了新的文档列表 */
 const DOCS_LINE = '<div class="notice t3">Docs updated</div>'
+/** 上面那条消息带上了新的 Skill 列表 */
+const SKILLS_LINE = '<div class="notice t3">Skills updated</div>'
 
 /** Bot 存的一样东西。what 是 memory 或 doc；did 是 added、changed、deleted，或者 created、edited */
 const saved = (what, did, more) => ({ kind: 'saved', what, did, ...more })
@@ -727,6 +750,7 @@ function chatItems(chat, bot) {
         if (item.kind === 'notice') html += noticeLine(item.reason)
         if (item.kind === 'memory') html += MEMORY_LINE
         if (item.kind === 'docs') html += DOCS_LINE
+        if (item.kind === 'skills') html += SKILLS_LINE
         if (item.kind === 'saved') {
             const group = [item]
             while (chat.items[i + group.length]?.kind === 'saved') group.push(chat.items[i + group.length])
@@ -984,6 +1008,39 @@ const goneRow = (doc, i, cls = '') => `<div class="mem-row draft ${cls}"><button
 /** 删掉的文档，最近删的在前。最后一篇也没有了就回到文档列表，所以不会是空的 */
 const goneList = ({ gone }) => `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="col"><p class="t2">Bots can no longer read these docs. Open one to see its history, restore it, or delete it forever.</p><div class="mem-list">${gone.map((doc, i) => goneRow(doc, i)).join('')}</div></div></div></main>`
 
+/* ---------- Skill ---------- */
+/** 一个 Skill。from 是从哪来的；代码仓库自带的不能在这里移除，所以没有按钮；missing 是选过、但这台电脑上已经没有了 */
+const skillRow = ({ name, about, from }, { fixed = false, missing = false, cls = '' } = {}) => `<div class="mem-row ${fixed ? 'fixed' : ''} ${cls}"><div class="skill"><div class="name"><span class="grow cut">${esc(name)}</span><span class="when cut">${esc(from)}</span></div>
+    <p class="about ${missing ? 'bad' : ''}" title="${esc(about)}">${missing ? 'Not found on this computer, so bots cannot use it. Install it again, or remove it from the list.' : esc(about)}</p></div>${fixed ? '' : `<button class="icon-btn" title="Remove from project" aria-label="Remove skill: ${esc(name)}" ${act('dropSkill', name)}>${icon('x', 's14')}</button>`}</div>`
+const skillFoot = (problem) => `<div class="mem-foot">${problem ? '<p class="problem" role="alert">This skill could not be removed. Try again.</p>' : ''}<div><button class="add-btn" ${act('chooseSkills')}>${icon('plus')}Choose skills</button></div></div>`
+
+function skillsPage(s) {
+    const { name, skills, repoSkills } = s.projects[s.p], chosen = skills.map((item) => INSTALLED.find((skill) => skill.name === item) ?? { name: item, about: '', from: '' })
+    const list = (rows) => `<div class="mem-list">${rows.join('')}</div>`
+    const added = chosen.map((item, i) => skillRow(item, { missing: !item.about, cls: s.hover === `skill,${i}` ? 'is-hover' : '' })), own = repoSkills.map((item) => skillRow(item, { fixed: true }))
+    let body
+    if (s.skills === 'failed') body = `<div class="fill">${empty({ title: 'Skills could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder and the folders with skills in your home folder. Until then, new chats start without skills.', button: 'Try again', action: act('reloadSkills') })}</div>`
+    else if (!chosen.length && !own.length) body = `<div class="fill">${empty({ title: 'No skills yet', text: 'A skill tells a bot how to do one kind of task, step by step. Choose from the ones on this computer. Bots in this project are told only about those.', button: 'Choose skills', action: act('chooseSkills') })}</div>`
+    else body = `<div class="col"><p class="t2">Steps for certain kinds of tasks, for every bot in this project. Bots see the names and descriptions, and open a skill when a task needs it. They are not told about other skills on this computer. Existing chats get changes with your next message.</p>
+        ${added.length ? list(added) : ''}${skillFoot(s.dropProblem)}
+        ${own.length ? `<div class="skill-group"><p class="xs">From this project’s folders. Always included.</p>${list(own)}</div>` : ''}</div>`
+    return `<main class="main"><header class="top"><span class="title">Skills</span><span class="where cut">${esc(name)}</span></header><div class="scroll">${body}</div></main>`
+}
+
+/** 选 Skill 的窗口里的一项。勾是方的，因为可以选几个；菜单里只能选一个的那种没有框 */
+const skillChoice = ({ name, about }, checked) => `<button class="menu-item" role="checkbox" aria-checked="${checked}" title="${esc(about)}" ${act('tickSkill', name)}><span class="tick">${checked ? icon('check') : ''}</span><span class="grow"><span class="cut">${esc(name)}</span><span class="cut xs t3">${esc(about)}</span></span></button>`
+/** 从哪些目录里找。写在窗口里，用户才知道为什么有的没列出来 */
+const SKILL_FOLDERS = '.agents/skills, .codex/skills and .claude/skills in your home folder'
+/** none 是这台电脑上一个也没有 */
+function skillDialog({ picked, find = '', failure, none }) {
+    const words = find.trim().toLowerCase(), shown = INSTALLED.filter(({ name, about }) => `${name} ${about}`.toLowerCase().includes(words))
+    if (none) return `<div class="dialog small" role="dialog" aria-label="Choose skills"><h2>No skills on this computer</h2><p class="say">Agent Home looks in ${SKILL_FOLDERS}. Install a skill there, then open this window again.</p><div class="foot"><button class="btn" ${act('close')}>Close</button></div></div>`
+    return `<div class="dialog pick" role="dialog" aria-label="Choose skills"><h2>Choose skills</h2><p class="tip">From ${SKILL_FOLDERS}.</p><input class="input" data-field="find" value="${esc(find)}" placeholder="Search ${INSTALLED.length} skills" aria-label="Search skills">
+        <div class="list">${shown.map((item) => skillChoice(item, picked.includes(item.name))).join('') || `<p class="none">No skills match “${esc(find.trim())}”.</p>`}</div>
+        ${failure ? '<p class="problem" role="alert">Your choice could not be saved. Try again.</p>' : ''}
+        <div class="foot"><span class="count" role="status">${picked.length} selected</span><button class="btn" ${act('close')}>Cancel</button><button class="btn primary" ${act('saveSkills')}>Save</button></div></div>`
+}
+
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
@@ -993,6 +1050,7 @@ function content(s) {
 
     if (s.memory) return memoryPage(s)
     if (s.docs) return docsPage(s)
+    if (s.skills) return skillsPage(s)
 
     const bot = project.bots[s.b], chat = currentChat(s), page = s.c < 0
     const head = page
@@ -1078,7 +1136,7 @@ const deleteDialog = ({ what, title, text, tip, failed, problem = `The ${what} c
 
 function deleteContent(s) {
     const project = s.projects[s.p], { what, at, failed } = s.dialog, rest = 'from Agent Home. It cannot be undone. Your folders are not touched.'
-    if (what === 'project') return { what, failed, title: `Delete “${project.name}”?`, text: `This removes the project with its bots, chats, memory and docs ${rest}` }
+    if (what === 'project') return { what, failed, title: `Delete “${project.name}”?`, text: `This removes the project with its bots, chats, memory, docs and list of skills ${rest}` }
     if (what === 'bot') {
         const { name, chats } = project.bots[s.b], n = chats.length
         return { what, failed, title: `Delete “${name}”?`, text: `This removes the bot${n ? ` and its ${n === 1 ? 'chat' : `${n} chats`}` : ''} ${rest}` }
@@ -1096,7 +1154,7 @@ const discardDialog = (title) => `<div class="dialog small" role="dialog" aria-l
 function dialog(s) {
     if (!s.dialog) return ''
     const { kind } = s.dialog
-    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : kind === 'discard' ? discardDialog(s.doc) : deleteDialog(deleteContent(s))}</div>`
+    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : kind === 'discard' ? discardDialog(s.doc) : kind === 'skills' ? skillDialog(s.dialog) : deleteDialog(deleteContent(s))}</div>`
 }
 
 /** 整个窗口。同样的 s 总是画出同样的界面，所以缩略图和大图用的是同一个函数 */
@@ -1156,9 +1214,27 @@ const SHOP_GONE = [
     { title: 'Old checkout notes', history: [{ title: 'Old checkout notes', text: 'The old checkout had four steps.', when: 'Dec 1, 2026, 9:40 AM', by: 'Outside Agent Home' }] },
 ]
 
+/** 这台电脑上的 Skill，名字和说明都是 Skill 自己写的。真实的由 App 去这几个目录里找，没写的是第一个 */
+const INSTALLED = [
+    ['accessibility-check', 'Check a page for keyboard use, contrast and screen reader names. Use before a page ships, or when the user asks about accessibility.'],
+    ['api-docs', 'Write reference docs for HTTP endpoints from the code that serves them.'],
+    ['changelog', 'Turn merged changes into a changelog entry that customers can read.'],
+    ['commit-message', 'Write a commit message from the staged changes.', '~/.claude/skills'],
+    ['email-copy', 'Write the emails a shop sends, such as order updates and receipts.'],
+    ['image-compress', 'Make images smaller without a visible loss of quality.'],
+    ['release-notes', 'Write release notes for a version. Use when the user asks for release notes, a changelog entry, or a summary of what is new. Groups the changes, leaves out internal ones, and links each change to its pull request.'],
+    ['seo-review', 'Review titles, descriptions and links of public pages.', '~/.codex/skills'],
+    ['test-data', 'Create realistic sample customers, products and orders for tests.'],
+    ['translate-strings', '翻译界面上的文字，保留占位符和换行。Use when the user asks to translate strings files.'],
+    ['ui-polish', 'Fix spacing, color, type and copy on a page so that it looks designed. Use when the user asks to clean up or polish a page.'],
+    ['upgrade-packages', 'Upgrade packages one at a time, reading the notes of each new version first.'],
+].map(([name, about, from = '~/.agents/skills']) => ({ name, about, from }))
+/** 代码仓库自带的，放在文件夹的 .agents/skills 里 */
+const SHOP_REPO_SKILLS = [{ name: 'add-endpoint', about: 'Add an endpoint to shop-api: route, validation, tests and the entry in the API list.', from: 'shop-api' }]
+
 const READ = [step('Read', 'shop-web/src/pages/checkout.tsx'), step('Read', 'shop-api/src/routes/coupons.ts')]
 const samples = () => [
-    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], docs: SHOP_DOCS, gone: SHOP_GONE, drafts: {}, memory: [
+    { name: 'Shop', folders: ['~/Projects/shop-web', '~/Projects/shop-api'], docs: SHOP_DOCS, gone: SHOP_GONE, drafts: {}, skills: ['commit-message', 'release-notes', 'ui-polish'], repoSkills: SHOP_REPO_SKILLS, memory: [
         { text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' },
         { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' },
         { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' },
@@ -1180,8 +1256,8 @@ const samples = () => [
             chat('Review the tax change', [user('Review the tax change'), step('Read', 'shop-api/src/tax.ts'), reply('<p>No problems found.</p>')], { mode: 'Auto review', model: '6.2 Sol', effort: 'Medium' }),
         ] },
     ] },
-    { name: 'Blog', folders: ['~/Projects/blog'], docs: [], gone: [], drafts: {}, memory: [], bots: [{ ...GENERAL, chats: [chat('Make the headline larger', [user('Make the headline larger')]), chat('Upgrade the build script', [user('Upgrade the build script'), reply('<p>Done.</p>')])] }] },
-    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], docs: [], gone: [], drafts: {}, memory: [], bots: [{ ...GENERAL, chats: [] }] },
+    { name: 'Blog', folders: ['~/Projects/blog'], docs: [], gone: [], drafts: {}, skills: [], repoSkills: [], memory: [], bots: [{ ...GENERAL, chats: [chat('Make the headline larger', [user('Make the headline larger')]), chat('Upgrade the build script', [user('Upgrade the build script'), reply('<p>Done.</p>')])] }] },
+    { name: 'Design system', folders: ['~/Projects/tokens', '~/Projects/components', '~/Projects/docs-site'], docs: [], gone: [], drafts: {}, skills: [], repoSkills: [], memory: [], bots: [{ ...GENERAL, chats: [] }] },
 ]
 
 /**
@@ -1192,10 +1268,11 @@ const samples = () => [
  * docs 是停在文档的哪个页面：list 列表、open 看一篇、edit 写一篇，failed 是列表读不出来，broken 是这一篇读不出来；doc 是哪一篇的标题，新建的是空字符串，
  * history 是这一篇的历史，no-history 是历史读不出来，gone-list 是删掉的文档，gone-failed 是它们读不出来，gone 是其中第 s.gone 篇；opened 是点开了哪几版，键是第几版，见 changeRow；problem 是没找回来的原因，
  * docOutside 是这一篇在别处被改成了什么，saved 表示刚按 ⌘S 存好。没保存的内容在项目的 drafts 里。
+ * skills 是 list 表示停在 Skills 页面，failed 表示查不出来。项目里的 skills 是选用的名字，repoSkills 是文件夹自带的。
  * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
 function state(more = {}, change) {
-    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['doc', 'memory'], memory: false, edit: null, deleted: null, dropProblem: '', outside: null, saveFails: false, docs: '', doc: '', docOutside: null, saved: false, gone: 0, opened: {}, problem: '', ...more }
+    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['doc', 'memory', 'skill'], skills: '', memory: false, edit: null, deleted: null, dropProblem: '', outside: null, saveFails: false, docs: '', doc: '', docOutside: null, saved: false, gone: 0, opened: {}, problem: '', ...more }
     change?.(s)
     // 有些示例数据是几个画面共用的，复制一份，在一个画面里点了什么才不会影响别的
     return structuredClone(s)
@@ -1214,6 +1291,9 @@ const talk = (items, more = {}, view = {}) => state(view, (s) => Object.assign(s
 const memory = (more = {}, change) => state({ c: -1, memory: true, ...more }, change)
 /** 停在 Shop 的文档页面 */
 const docs = (page = 'list', more = {}, change) => state({ c: -1, docs: page, ...more }, change)
+/** 停在 Shop 的 Skills 页面 */
+const skills = (more = {}, change) => state({ c: -1, skills: 'list', ...more }, change)
+const pick = (more = {}) => ({ kind: 'skills', picked: ['commit-message', 'release-notes', 'ui-polish'], ...more })
 /** 正在改 Coupon rules，改的是最低金额，还加了一条 */
 const NEW_RULES = COUPON_RULES.replace('$12 or more', '$15 or more').replace('discounts.', 'discounts.\n- Gift cards do not count toward the minimum.')
 const editRules = (more = {}, draft = {}) => docs('edit', { doc: 'Coupon rules', ...more }, (s) => { s.projects[0].drafts['Coupon rules'] = { title: 'Coupon rules', text: NEW_RULES, ...draft } })
@@ -1270,6 +1350,7 @@ const GROUPS = [
     ['chat', '对话', '一轮对话从开始到结束：思考、步骤、批准、回复，以及中途切换模型和权限。'],
     ['memory', '记忆', '项目的记忆：在哪里写，怎么改，出错时怎么办，以及聊天时怎么看出它变了。'],
     ['doc', '文档', '项目的文档：在哪里写，怎么看和改，每次改了什么，怎么找回来，以及聊天时怎么看出 Bot 用到了它。'],
+    ['skill', 'Skill', '项目选用哪些 Skill：从这台电脑上已有的里面选，加上代码仓库自带的。没选的，Bot 不知道。'],
     ['plan', '计划中', '还没有做，用来确认以后布局放得下。做之前要先把设计稿补全，经人同意。'],
 ]
 /** done：和代码一致。review：新设计，等人确认，还不能照着写代码。plan：以后的想法 */
@@ -1384,9 +1465,22 @@ const SCREENS = [
     { id: 'doc-deleted-taken', title: '找回时标题被占用', code: ['DocHistory'], note: '删掉以后又新建了同名的，算两篇，各有各的历史。这时不能直接找回，要先给现在那一篇改名。没找回成功的原因，点的是右上角的 Restore 就写在这里，点的是某一版里的就写在那一版的按钮下面。', make: () => docs('gone', { problem: 'taken' }, (s) => { const { docs } = s.projects[0]; s.projects[0].docs = [{ title: 'Holiday sale plan', text: 'Draft for next year.', when: 'Dec 23, 2026', history: [{ title: 'Holiday sale plan', text: 'Draft for next year.', when: 'Dec 23, 2026, 9:05 AM' }] }, ...docs] }) },
     { id: 'doc-deleted-forever', title: '彻底删除', code: ['DocHistory', 'DeleteDialog'], note: '不能撤销，所以要确认。这一篇和它的全部版本都从磁盘上删掉。如果不小心把密钥写进了文档，要这样才能删干净。', make: () => docs('gone', { dialog: { kind: 'delete', what: 'forever', title: 'Holiday sale plan' } }) },
 
+    /* ---------- Skill ---------- */
+    { id: 'skill-list', title: 'Skills 页面', code: ['SkillsPage', 'Sidebar'], note: '从侧栏底部的 Skills 进来，整个项目共用。这里有哪些，Bot 就只知道哪些：Codex 本来会把这台电脑上的全部列给它，现在不列了。每个写着名字、在哪个目录，以及最多两行说明，鼠标停住能看全。移上去出现移除按钮，只是从项目里去掉，不会删这台电脑上的，所以不用确认。代码仓库自带的单独一组，自动算进来，右边写着是哪个文件夹的，不能在这里移除。没有自带的就没有这一组。可以真的试：增减几个以后打开一个以前的会话，发一条消息，就会看到 Skills updated。', make: () => skills({ hover: 'skill,1' }) },
+    { id: 'skill-empty', title: '还没有选', code: ['SkillsPage', 'EmptyState'], note: '写明 Skill 是什么、从哪里选，以及没选的 Bot 不知道。新项目和以前的项目都从这里开始。', make: () => skills({ p: 1, b: 0 }) },
+    { id: 'skill-choose', title: '选择', code: ['SkillPicker', 'Dialog'], note: '点 Choose skills。这台电脑上的全部列在这里，按名字排，已经选了的打着勾，打勾和去掉都行，点 Save 才算数。标题下面写明从哪几个目录里找，用户才知道为什么有的没列出来。同一个 Skill 在几个目录里都有的只列一次。Codex 插件带的不列：它们要靠 Codex 自己的程序。代码仓库自带的也不在这里，因为它们一直算进来。', make: () => skills({ dialog: pick({ picked: ['commit-message', 'release-notes', 'ui-polish', 'accessibility-check'] }) }) },
+    { id: 'skill-search', title: '搜索', code: ['SkillPicker'], note: '名字和说明都搜。已经打了勾、但没搜出来的仍然算数，左下角一直写着一共选了几个。窗口的高度不变。', make: () => skills({ dialog: pick({ find: 'page' }) }) },
+    { id: 'skill-no-match', title: '没搜到', code: ['SkillPicker'], note: '只说没有，不提供安装：这个版本只能选电脑上已经有的。', make: () => skills({ dialog: pick({ find: 'kubernetes' }) }) },
+    { id: 'skill-none', title: '电脑上一个也没有', code: ['SkillPicker', 'Dialog'], note: '点 Choose skills 以后才知道没有可选的，写明去哪里装。', make: () => skills({ p: 1, b: 0, dialog: pick({ picked: [], none: true }) }) },
+    { id: 'skill-missing', title: '选过的找不到了', code: ['SkillsPage'], note: '在这台电脑上卸载了，或者改了名字。留在列表里并写明原因，不悄悄去掉；重新装上就自动恢复。Bot 那边不列它。', make: () => skills({}, (s) => { s.projects[0].skills = ['commit-message', 'release-notes', 'store-listing', 'ui-polish'] }) },
+    { id: 'skill-save-failed', title: '保存失败', code: ['SkillPicker', 'SkillsPage'], note: '勾选还在，可以直接再点一次。在列表里移除失败时，在列表下面用同样的红字说明。', make: () => skills({ dialog: pick({ failure: true }) }) },
+    { id: 'skill-not-loaded', title: '查不出来', code: ['SkillsPage', 'EmptyState'], note: '比如没有权限打开那些文件夹。哪个目录都不存在不算出错，只是没有。不能显示成“还没有”，用户会以为选过的都没了。', make: () => skills({ skills: 'failed' }) },
+    { id: 'skill-used', title: 'Bot 用了一个', code: ['ChatView', 'ToolCallRow'], note: '它觉得这件事合适，或者你点了名，就先读那一份再动手。步骤里写 Skills 和名字，不写很长的完整路径。', make: () => state({}, (s) => { const read = step('Read', 'Skills/release-notes/SKILL.md'); read.open = true; shop(s)[1].chats[0].items.push(user('Write up what is new in this version.'), read, step('Run', 'git log --oneline v2.3.0..HEAD'), reply('<p><strong>New:</strong> customers can enter a coupon code at checkout.</p><p><strong>Fixed:</strong> the cart total is no longer rounded twice.</p>')) }) },
+    { id: 'skill-updated', title: '旧会话收到新的列表', code: ['ChatView'], note: '和记忆、文档一样：增减以后，在以前的会话里发消息，新的列表跟着这条消息一起发给 agent，下面写一行 Skills updated。加这个功能之前的会话也会收到，从那以后只用列表里的。', make: () => state({}, (s) => { const read = step('Read', 'Skills/ui-polish/SKILL.md'); read.open = true; shop(s)[1].chats[0].items.push(user('Polish the coupon page.'), { kind: 'skills' }, read, step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'), reply('<p>The spacing now follows one scale, and the button says “Apply coupon” instead of “Submit”.</p>')) }) },
+    { id: 'skill-skipped', title: '新会话没带上 Skill', code: ['Composer'], note: '查不出来时，会话照样能开始，在输入框上面说明，发出消息后消失。这时 Codex 自己的那份也不列，免得 Bot 忽然用起没选过的。', make: () => state({ c: -1 }, (s) => { const bot = shop(s)[1]; bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'Skills could not be loaded, so this chat started without them.' } }) },
+
     /* ---------- 计划中 ---------- */
     { id: 'plan-agents', status: 'plan', title: '多个 agent', code: [], note: '接入 Claude Code 和 Gemini CLI 以后，每个一行，点了切换。这两个还没有放 logo，先用首字母代替。', make: () => state({ c: -1, agent: 'many', dialog: newBot({ name: 'Frontend' }) }) },
-    { id: 'plan-assets', status: 'plan', title: 'Skill', code: [], note: '和 Docs、Memory 放在一起，固定在侧栏底部，整个项目共用。点进去以后的画面还没有设计。', make: () => state({ assets: ['doc', 'memory', 'skill'] }) },
 ]
 
 /* ---------- 画面里的操作。键就是按钮上的 data-do，参数是 data-a ---------- */
@@ -1448,7 +1542,7 @@ function begin(item) {
 /** 离开 Memory 或文档的页面，没保存的文字留到下次 */
 function leavePage() {
     if (s.memory) project().unsaved = s.edit
-    Object.assign(s, { memory: false, edit: null, deleted: null, dropProblem: '', docs: '' })
+    Object.assign(s, { memory: false, edit: null, deleted: null, dropProblem: '', docs: '', skills: '' })
 }
 /** 开始写一条。上一条改了还没保存的话，不换，光标回到那里 */
 function startEdit(at, text) {
@@ -1480,6 +1574,11 @@ const docsText = () => project().docs.map(({ title, when, text }) => `${title}\n
 function changeDocs(change) {
     for (const bot of bots()) for (const item of bot.chats) item.knowsDocs ??= docsText()
     change(project().docs)
+}
+/** 增减 Skill。和记忆一样，先记下每个会话知道的是哪一份 */
+function changeSkills(change) {
+    for (const bot of bots()) for (const item of bot.chats) item.knowsSkills ??= project().skills.join('\n')
+    project().skills = change(project().skills)
 }
 const docAt = (title) => project().docs.findIndex((item) => item.title === title)
 /** 存成一个新的版本，返回改好的文档。和最新的一版完全一样就不算 */
@@ -1528,6 +1627,8 @@ const DO = {
         delete item.knows
         if (item.knowsDocs && item.knowsDocs !== docsText()) { item.items.push({ kind: 'docs' }); item.reads = project().docs[0]?.title }
         delete item.knowsDocs
+        if (item.knowsSkills !== undefined && item.knowsSkills !== project().skills.join('\n')) item.items.push({ kind: 'skills' })
+        delete item.knowsSkills
         s.c = 0
         begin(item)
     },
@@ -1597,7 +1698,14 @@ const DO = {
     openGone: (i) => Object.assign(s, { docs: 'gone', gone: Number(i), opened: {}, problem: '' }),
     askForever: (title) => { s.dialog = { kind: 'delete', what: 'forever', title } },
 
-    openMemory: () => Object.assign(s, { memory: true, docs: '', c: -1, edit: project().unsaved ?? null }),
+    openSkills: () => { leavePage(); Object.assign(s, { skills: 'list', c: -1 }) },
+    reloadSkills: () => { s.skills = 'list' },
+    chooseSkills: () => { s.dialog = { kind: 'skills', picked: [...project().skills] }; s.focusEdit = 'find' },
+    tickSkill: (name) => { const { picked } = s.dialog, at = picked.indexOf(name); if (at < 0) picked.push(name); else picked.splice(at, 1) },
+    saveSkills: () => { const { picked } = s.dialog; changeSkills(() => [...picked].sort()); s.dialog = null },
+    dropSkill: (name) => changeSkills((list) => list.filter((item) => item !== name)),
+
+    openMemory: () => Object.assign(s, { memory: true, docs: '', skills: '', c: -1, edit: project().unsaved ?? null }),
     addMemory: () => startEdit(project().memory.length, ''),
     editMemory: (i) => startEdit(Number(i), project().memory[i].text),
     cancelMemory: () => { s.edit = null },
@@ -1637,7 +1745,7 @@ const DO = {
     mainFolder: (i) => s.dialog.folders.unshift(...s.dialog.folders.splice(i, 1)),
     saveProject: () => {
         const { isNew, name, folders } = s.dialog, saved = { name: name.trim() || base(folders[0]), folders }
-        if (isNew) { s.projects.push({ ...saved, docs: [], gone: [], drafts: {}, memory: [], bots: [{ ...GENERAL, chats: [] }] }); Object.assign(s, { p: s.projects.length - 1, b: 0, c: -1 }) } else Object.assign(project(), saved)
+        if (isNew) { s.projects.push({ ...saved, docs: [], gone: [], drafts: {}, skills: [], repoSkills: [], memory: [], bots: [{ ...GENERAL, chats: [] }] }); Object.assign(s, { p: s.projects.length - 1, b: 0, c: -1 }) } else Object.assign(project(), saved)
         s.dialog = null
     },
     newBot: () => { s.dialog = newBot({ icon: nextCharacter(bots()) }) },
@@ -1706,16 +1814,16 @@ const PAGES = [
         [sample('font-size:16px;line-height:24px;font-weight:500', 'Project settings'), '16', '24', '500', '对话框的标题'],
         [sample('line-height:22px', 'Expired codes now show an error under the field.'), '14', '22', '400', '消息正文，包括用户自己发的；文档的正文，包括写的时候和 diff 里'],
         [sample('line-height:20px;font-weight:500', 'Add a coupon page to the shop'), '14', '20', '500', '顶栏的标题、项目名、选中的 Bot'],
-        [sample('line-height:20px', 'Create project'), '14', '20', '400', 'Bot 的名字、菜单项、输入框，对话框和空白页里的文字和按钮；历史里谁改的，以及它后面的说明'],
-        [sample('font-size:13px;line-height:20px', 'Edit bot'), '13', '20', '400', '侧栏里的 Bots 和会话、步骤、思考过程；输入框、顶栏和卡片里的按钮，以及 Add folder；表单里的名字、报错和安装提示；聊天里的进展，Bot 存了什么，输入框上面的提示；历史里点开以后的选项、按钮和说明。选中的会话 500'],
+        [sample('line-height:20px', 'Create project'), '14', '20', '400', 'Bot 的名字、菜单项、输入框，对话框和空白页里的文字和按钮；每个 Skill 的名字；历史里谁改的，以及它后面的说明'],
+        [sample('font-size:13px;line-height:20px', 'Edit bot'), '13', '20', '400', '侧栏里的 Bots 和会话、步骤、思考过程；输入框、顶栏和卡片里的按钮，以及 Add folder；表单里的名字、报错和安装提示；聊天里的进展，Bot 存了什么，输入框上面的提示；Skill 的说明；历史里点开以后的选项、按钮和说明。选中的会话 500'],
         [sample('font-size:12px;line-height:16px', 'Commands run in the main folder.'), '12', '16', '400', '侧栏和菜单里的状态；菜单里的小标题和说明；表单里的说明；一轮结束的提示；推理强度和 Make main、Undo、View changes 按钮；记忆是哪个 Bot 写的；历史里的时间、加减的行数、行号和收起来的行'],
         [sample('font-family:var(--mono);font-size:12.5px;line-height:20px', 'pnpm test'), '12.5 等宽', '20', '400', '命令、路径、代码'],
         [sample('font-family:var(--mono);font-size:12px;line-height:16px', '~/code/shop-web'), '12 等宽', '16', '400', '对话框里，名字下面的路径'],
     ].map(([look, ...rest]) => [look, ...rest.map((text, i) => (i < 3 ? `<span class="num">${text}</span>` : text))])) },
     { id: 'shape', group: '基础', title: '形状和间距', note: '间距用 4 的倍数，同一类东西用同样的高度和间距。不用胶囊形按钮。靠细线和深浅区分层次，只有浮在内容上面的东西才有很淡的阴影。', body: () => `
-        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码')}${shape(6, '6', '图标按钮、文字按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
+        <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码、打勾的方框')}${shape(6, '6', '图标按钮、文字按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
         <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
-        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['Docs 和 Memory 入口', '高 34'], ['Docs 和 Memory 页面', '内容最宽 720，和聊天内容一样'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
+        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400，选 Skill 的高 640'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['Docs、Memory 和 Skills 入口', '高 34'], ['Docs、Memory 和 Skills 页面', '内容最宽 720，和聊天内容一样'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
     { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。Bot 用的小机器人见“Bot 的图标”。', body: () => `
         <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['doc', '文档'], ['memory', '记忆'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
         <section class="doc-group"><h2>动效</h2><p>只用来说明变化。系统开启“减弱动态效果”时，菜单直接出现，加载图标转得更慢。</p>${table(['什么时候', '怎么动'], [['悬停', '底色在 150ms 内变化'], ['菜单出现', '180ms，从下方 4px 处移上来并淡入'], ['正在进行', '加载图标一直转，这是唯一的循环动画']])}</section>` },
@@ -1789,6 +1897,13 @@ const PAGES = [
         specs('删掉的文档', '整行都能点，点了看它的历史。', [spec('在 App 里删的、在外面删的', `<div class="mem-list">${SHOP_GONE.map((doc, i) => goneRow(doc, i)).join('')}</div>`, 'wide')]),
         specs('聊天记录里', '', [spec('这条消息带上了新的文档列表', DOCS_LINE), spec('agent 读了文档', stepGroup([step('Read', 'Project docs/Coupon rules.md'), step('Read', 'shop-web/docs/coupons.md'), step('Run', "sed -n '1,240p' 'Project docs/Coupon rules.md' && rg coupon src")], { active: true }), 'wide')]),
     ].join('') },
+    { id: 'skill-parts', group: '组件', title: 'Skill', code: ['SkillsPage', 'SkillPicker', 'Sidebar', 'ChatView'], note: '列表和记忆的一个样子。只是选用，不能在这里改，所以一行不能点开，只能移除。', body: () => [
+        specs('侧栏底部的入口', '在 Memory 下面，同样高 34。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在 Skills 页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('memory') + assetRow('skill', opts)), 'side-wide'))),
+        specs('一个 Skill', '右边是它在哪个目录，说明最多两行，鼠标停住能看全。', [spec('默认、悬停、说明很长、找不到了', `<div class="mem-list">${skillRow(INSTALLED[1])}${skillRow(INSTALLED[2], { cls: 'is-hover' })}${skillRow({ ...INSTALLED[6], about: `${INSTALLED[6].about} ${INSTALLED[0].about}` })}${skillRow({ name: 'store-listing', about: '', from: '' }, { missing: true })}</div>`, 'wide'), spec('文件夹自带的，右边是哪个文件夹，没有移除按钮', `<div class="mem-list">${SHOP_REPO_SKILLS.map((item) => skillRow(item, { fixed: true })).join('')}</div>`, 'wide')]),
+        specs('选择窗口里的一项', '整行都能点。勾在方框里，因为可以选几个。', [spec('没选、选了', `<div class="pick">${skillChoice(INSTALLED[1], false)}${skillChoice(INSTALLED[2], true)}</div>`, 'wide')]),
+        specs('列表下面', '', [spec('平时', `<div style="padding-top:12px">${skillFoot('')}</div>`, 'wide'), spec('移除失败', `<div style="padding-top:12px">${skillFoot('failed')}</div>`, 'wide')]),
+        specs('聊天记录里', '', [spec('这条消息带上了新的 Skill 列表', SKILLS_LINE), spec('agent 用了一个 Skill', stepGroup([step('Read', 'Skills/release-notes/SKILL.md'), step('Run', 'Skills/release-notes/scripts/version.sh')], { active: true }), 'wide')]),
+    ].join('') },
     { id: 'composer', group: '组件', title: '输入框', code: ['Composer'], note: '回车发送，Shift 加回车换行，最高 160 再多就滚动。没发出去的文字按 Bot 和会话分别保留。', body: () => specs('状态', '', [['空的', {}], ['有光标', { cls: 'is-focus' }], ['可以发送', { text: 'Also trim spaces around the code.' }], ['正在运行', { running: true }], ['还没启动好，没有模型和权限', { mode: '', model: '' }], ['权限是 Full access', { mode: 'Full access' }], ['启动时有设定用不了', { notice: 'gpt-5-sol is no longer available. This chat uses the default model.' }], ['切换失败', { switchFailed: 'model' }]].map(([label, more]) => spec(label, composer({ bot: 'Frontend', ...settings, ...more }), 'wide'))) },
     { id: 'empty', group: '组件', title: '空白页', code: ['EmptyState'], note: '没有内容，或者内容读不出来时，放在正中。标题说现在是什么情况，下面说为什么或者怎么办，最多一个按钮。', body: () => specs('几种用法', '', [spec('还没有内容', empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project' })), spec('Bot 的页面', empty({ top: character('browser', 'large'), title: 'Frontend', text: 'Builds pages in shop-web. Follows the design guide and reuses existing components.' })), spec('出错了', empty({ title: 'Codex could not start', error: NOT_SIGNED_IN, button: 'Try again' }))]) },
 ]
@@ -1850,12 +1965,15 @@ function draw() {
     const same = held?.dataset.do ? `[data-do="${held.dataset.do}"]${held.dataset.a === undefined ? '' : `[data-a="${CSS.escape(held.dataset.a)}"]`}` : held?.dataset.field ? `[data-field="${held.dataset.field}"]${held.dataset.n ? `[data-n="${held.dataset.n}"]` : ''}` : held?.matches('textarea') ? '.composer textarea' : ''
     // 只有能打字的才有光标位置，按钮和下拉框没有
     const caret = held?.matches('input, textarea') ? [held.selectionStart, held.selectionEnd] : null
-    const wasOpen = Boolean(win.querySelector('.dialog')), before = win.querySelector('.mem-list')?.closest('.scroll').scrollTop ?? 0
-    const place = [s.p, s.memory, s.docs, s.doc, s.gone].join(), samePage = win.dataset.place === place
+    const wasOpen = Boolean(win.querySelector('.dialog')), listAt = win.querySelector('.dialog.pick .list')?.scrollTop ?? 0, before = win.querySelector('.mem-list')?.closest('.scroll').scrollTop ?? 0
+    const place = [s.p, s.memory, s.docs, s.skills, s.doc, s.gone].join(), samePage = win.dataset.place === place
     win.dataset.place = place
     win.innerHTML = windowHtml(s)
     const scroll = win.querySelector('.scroll')
-    if ((s.memory || s.docs) && scroll && samePage) scroll.scrollTop = before
+    if ((s.memory || s.docs || s.skills) && scroll && samePage) scroll.scrollTop = before
+    // 打勾以后列表停在原处；搜索的字变了就从头看起，见 input 里的处理
+    const picking = win.querySelector('.dialog.pick .list')
+    if (picking) picking.scrollTop = listAt
     // 会话停在最新的内容；bot 的页面从头看起
     if (scroll && s.c >= 0) scroll.scrollTop = scroll.scrollHeight
     if (s.focusEdit) {
@@ -1954,12 +2072,16 @@ document.addEventListener('input', (event) => {
         return
     }
     s.dialog[name] = target.value
+    // 边打字边搜。拼音还没选好字的时候不重画，否则会打断输入法
+    if (name === 'find') { if (!event.isComposing) { document.querySelector('#win .dialog.pick .list').scrollTop = 0; draw() } return }
     // 换模型后，原来的强度不一定支持，回到默认
     if (name === 'model' && !effortsOf(target.value).includes(s.dialog.effort)) s.dialog.effort = ''
     if (target.tagName === 'SELECT') draw()
     // 打字时不重画，否则光标会跳；只更新按钮能不能点
     else if (s.dialog.kind === 'bot') document.querySelector('#win .foot .primary').disabled = !s.dialog.name.trim()
 })
+// 拼音选好字以后再搜，见上面的 find
+document.addEventListener('compositionend', ({ target }) => { if (target.matches('#win [data-field="find"]')) target.dispatchEvent(new Event('input', { bubbles: true })) })
 document.addEventListener('keydown', (event) => {
     const typing = event.target.matches('input, textarea, select')
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target.matches('#win .composer textarea')) { event.preventDefault(); DO.send(); draw() }

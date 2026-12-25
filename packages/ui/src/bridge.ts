@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, ProjectDraft, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, ProjectDraft, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
 
 /**
  * 告诉 TypeScript：网页的 window 上有一个 agentHome，它符合 AgentHomeApi 的约定。
@@ -159,6 +159,24 @@ export async function listDeletedDocs(projectId: string): Promise<DeletedDoc[]> 
 /** 彻底删除一篇已经删掉的文档。在浏览器里预览时不真的删除，直接当作成功 */
 export async function deleteDocForever(projectId: string, historyId: string): Promise<void> {
     await window.agentHome?.deleteDocForever(projectId, historyId)
+}
+
+/** 项目能用哪些 skill，以及可以选哪些。在浏览器里预览时有两个假的 */
+export async function listSkills(projectId: string): Promise<ProjectSkills> {
+    return window.agentHome?.listSkills(projectId) ?? {
+        chosen: ['release-notes'],
+        installed: [
+            { name: 'release-notes', description: 'Write release notes for a version.', from: '~/.agents/skills' },
+            { name: 'ui-polish', description: 'Fix spacing, color, type and copy on a page so that it looks designed.', from: '~/.claude/skills' },
+        ],
+        fromFolders: [],
+        searched: ['.agents/skills', '.claude/skills'],
+    }
+}
+
+/** 换成选用这些 skill。在浏览器里预览时不真的保存，直接当作成功 */
+export async function saveSkills(projectId: string, names: string[]): Promise<SaveSkillsResult> {
+    return window.agentHome?.saveSkills(projectId, names) ?? { ok: true, chosen: [...names].sort() }
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */

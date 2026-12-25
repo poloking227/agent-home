@@ -46,6 +46,10 @@ const api: AgentHomeApi = {
     listDeletedDocs: (projectId) => ipcRenderer.invoke('agent-home:list-deleted-docs', projectId),
     deleteDocForever: (projectId, historyId) => ipcRenderer.invoke('agent-home:delete-doc-forever', projectId, historyId),
 
+    /** 项目的 skill，主进程那边在 main/skills.ts 里登记 */
+    listSkills: (projectId) => ipcRenderer.invoke('agent-home:list-skills', projectId),
+    saveSkills: (projectId, names) => ipcRenderer.invoke('agent-home:save-skills', projectId, names),
+
     /** 下面这组是会话相关的方法，主进程那边在 main/sessions.ts 里登记，参数原样转过去 */
     createSession: (projectId, botId) => ipcRenderer.invoke('agent-home:create-session', projectId, botId),
     listSessions: (projectId) => ipcRenderer.invoke('agent-home:list-sessions', projectId),
