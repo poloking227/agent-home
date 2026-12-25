@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DocRef } from '@agent-home/core'
-import { hasSharedTwin, isSameDoc, keyOf, refOf } from '../src/docs/docRef.ts'
+import type { DocInfo, DocRef } from '@agent-home/core'
+import { hasSharedTwin, isAsItWas, isSameDoc, keyOf, refOf } from '../src/docs/docRef.ts'
 
 const OWN: DocRef = { title: 'Coupon rules' }
 const SHARED: DocRef = { title: 'Coupon rules', shared: true }
@@ -26,4 +26,12 @@ test('only your own doc says that a shared one has the same title', () => {
     assert.equal(hasSharedTwin(OWN, [OWN, { title: 'Coupons', shared: true }]), false)
     // 不分大小写，é 写成一个字符还是两个也一样：在 macOS 和 Windows 上是同一个文件名
     assert.equal(hasSharedTwin({ title: 'Caf\u00e9' }, [{ title: 'CAFE\u0301', shared: true }]), true)
+})
+
+test('a doc is as it was only while it is on the same side and has not been changed', () => {
+    const moved: DocInfo = { ...OWN, updatedAt: 1 }
+    assert.equal(isAsItWas(moved, [{ ...SHARED, updatedAt: 2 }, { ...OWN, updatedAt: 1 }]), true)
+    assert.equal(isAsItWas(moved, [{ ...OWN, updatedAt: 2 }]), false)
+    assert.equal(isAsItWas(moved, [{ ...SHARED, updatedAt: 1 }]), false)
+    assert.equal(isAsItWas(moved, []), false)
 })

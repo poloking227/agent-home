@@ -2,7 +2,7 @@ import type { DeletedDoc, DocInfo, DocRef, ProjectDocs } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import { deleteDoc, listDeletedDocs, listDocs, onBotSaved } from '../bridge'
 import { draftKey, findUnsaved, keepAsOwn, moveWithDraft, startNewDraft, unlistedDrafts, type DocDraft, type DocDrafts } from '../docs/docDraft'
-import { describeConflict, hasSharedTwin, isSameDoc, keyOf, refOf } from '../docs/docRef'
+import { describeConflict, hasSharedTwin, isAsItWas, isSameDoc, keyOf, refOf } from '../docs/docRef'
 import { formatDate, formatDateTime, otherSide, sideOf, type Side } from '../memory/memoryEdit'
 import { DeleteDialog } from './DeleteDialog'
 import { EmptyState } from './EmptyState'
@@ -37,12 +37,12 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
     const [attempt, setAttempt] = useState(0)
     /** 正要删除的那一篇 */
     const [deleting, setDeleting] = useState<DocInfo>()
-    /** 刚挪走的一篇，是挪过去以后的样子，可以撤销。做下一件事就没有了 */
+    /** 刚挪走的一篇，是挪过去以后的样子，可以撤销。做下一件事，或者它后来又变过，就没有了 */
     const [moved, setMoved] = useState<DocInfo>()
     /** 没挪成的原因，写在点的那一组下面 */
     const [moveProblem, setMoveProblem] = useState<{ side: Side; error: string }>()
-    /** 正在挪，连点时只算一次 */
-    const movingRef = useRef(false)
+    /** 正在挪的那一篇，连点时只算一次 */
+    const movingRef = useRef<DocInfo>(undefined)
     /** 两组各有一个 New doc。空页面上的也算自己的，它和列表下面的不会同时出现 */
     const newRefs = { shared: useRef<HTMLButtonElement>(null), own: useRef<HTMLButtonElement>(null) }
     const undoRef = useRef<HTMLButtonElement>(null)
@@ -76,6 +76,8 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
             if (!loaded.sharing) keepAsOwn(drafts)
             // 团队的这次看不到了，也就不能撤销
             if (!loaded.sharing || loaded.sharedFailed) clearMoved()
+            // 挪完以后又变过的也不能撤销：新写的可能只和用户自己有关，不能跟着放回仓库里
+            setMoved((prev) => (prev && isAsItWas(prev, loaded.items) ? prev : undefined))
             setDocs(loaded)
             setDeletedDocs(loadedDeleted)
             setLoadFailed(false)
@@ -110,7 +112,18 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
         setMoveProblem(undefined)
     }
 
+    /** 正在挪的那一篇，挪完之前不能打开也不能删：这里写的还是原来那一边，接着写的会存错地方 */
+    const isMoving = (doc: DocInfo) => movingRef.current !== undefined && isSameDoc(movingRef.current, doc)
+
+    function open(doc: DocInfo) {
+        if (isMoving(doc)) return
+        const unsaved = findUnsaved(drafts, doc)
+        if (unsaved) onEdit(unsaved)
+        else onOpen(refOf(doc))
+    }
+
     function askDelete(doc: DocInfo) {
+        if (isMoving(doc)) return
         clearMoved()
         setDeleting(doc)
     }
@@ -131,10 +144,10 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
     /** 把一篇换到另一边，返回换好以后的样子。没换成时，在 side 那一组的下面写原因 */
     async function changeSide(doc: DocInfo, side: Side): Promise<DocInfo | undefined> {
         if (movingRef.current) return undefined
-        movingRef.current = true
+        movingRef.current = doc
         setMoveProblem(undefined)
         const result = await moveWithDraft(projectId, drafts, doc)
-        movingRef.current = false
+        movingRef.current = undefined
         if (!result.ok) {
             setMoveProblem({ side, error: result.error })
             return undefined
@@ -178,15 +191,14 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
                 .filter((doc) => sideOf(doc) === side)
                 .map((doc) => {
                     if (doc.problem) return <ConflictRow key={keyOf(doc)} title={doc.title} />
-                    const unsaved = findUnsaved(drafts, doc)
                     return (
                         <DocRow
                             key={keyOf(doc)}
                             title={doc.title}
                             hint={`Last changed ${formatDateTime(doc.updatedAt)}`}
                             date={formatDate(doc.updatedAt)}
-                            note={unsaved ? 'Unsaved changes' : hasSharedTwin(doc, items) ? 'Same title as a shared doc' : undefined}
-                            onOpen={() => (unsaved ? onEdit(unsaved) : onOpen(refOf(doc)))}
+                            note={findUnsaved(drafts, doc) ? 'Unsaved changes' : hasSharedTwin(doc, items) ? 'Same title as a shared doc' : undefined}
+                            onOpen={() => open(doc)}
                             move={canMove ? { side, onMove: (byKeyboard) => void move(doc, byKeyboard) } : undefined}
                             onDelete={() => askDelete(doc)}
                         />
