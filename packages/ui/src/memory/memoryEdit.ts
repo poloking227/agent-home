@@ -67,13 +67,13 @@ export function applyEdit(items: Memory[], edit: MemoryEdit, now: number): Memor
 }
 
 /**
- * 列表变了，找到正在改的那条现在的位置，只在它原来的那一组里找。
+ * 列表变了，找到正在改的那条现在的位置，只在它原来的那一组里找。团队的只认原来的文件：别的文件里可能有一样的文字，那是另一条。
  * 它已经不在了的话，当作新加的一条，写好的文字不能丢。
  */
 export function relocate(edit: MemoryEdit, items: Memory[]): MemoryEdit {
     const isSame = (item: Memory | undefined): boolean => item !== undefined && item.text === edit.original && sideOf(item) === sideOf(edit)
-    let at = edit.file === undefined ? -1 : items.findIndex((item) => item.file === edit.file && isSame(item))
-    if (at < 0) at = isSame(items[edit.at]) ? edit.at : items.findIndex(isSame)
+    const isSameFile = (item: Memory): boolean => item.file === edit.file && isSame(item)
+    const at = edit.file !== undefined ? items.findIndex(isSameFile) : isSame(items[edit.at]) ? edit.at : items.findIndex(isSame)
     const item = items[at]
     return item ? { ...editOf(item, at), text: edit.text } : newEdit(items, sideOf(edit), edit.text)
 }
@@ -124,6 +124,8 @@ export function afterSave(edit: MemoryEdit, sent: Memory[], at: number, saved: M
  * moved 是挪到另一边的那条，它在 sent 里是新的对象，所以要写明从第几条变成了第几条。
  */
 export function follow(edit: MemoryEdit, before: Memory[], sent: Memory[], saved: Memory[], moved?: { from: number; to: number }): MemoryEdit {
+    // 团队的这次没读出来，正在写的是它的一条：不在列表里，先留着不动，见 afterLoad
+    if (edit.file !== undefined && !before.some(({ file }) => file === edit.file)) return edit
     const item = before[edit.at]
     if (edit.original === undefined || item?.text !== edit.original || sideOf(item) !== sideOf(edit)) return relocate(edit, saved)
     const at = findSaved(sent, edit.at === moved?.from ? moved.to : sent.indexOf(item), saved)

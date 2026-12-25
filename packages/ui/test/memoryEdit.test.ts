@@ -286,3 +286,27 @@ test('teammates are named, with their bots', () => {
     assert.equal(writerOf(ME), 'Frontend')
     assert.equal(writerOf(PORT), undefined)
 })
+
+test('an edit of a shared file never goes over to another file with the same text', () => {
+    const first: Memory = { text: 'Use npm.', updatedAt: 1, shared: true, file: 'a.md' }
+    const edit = { ...editOf(first, 0), text: 'Use pnpm.' }
+    const other: Memory = { ...first, file: 'b.md' }
+    // 队友改了 a.md，或者删了，剩下的 b.md 文字一样
+    for (const items of [[{ ...first, text: 'Use yarn.' }, other], [other]]) assert.deepEqual(relocate(edit, items), { at: items.length, text: 'Use pnpm.', shared: true })
+    assert.deepEqual(relocate(edit, [other, first]), { ...edit, at: 1 })
+})
+
+test('an edit that waits for the shared memory is not touched by changes to the user’s own', () => {
+    const edit = { ...editOf({ text: 'Use npm.', updatedAt: 1, shared: true, file: 'a.md' }, 2), text: 'Use pnpm.' }
+    const own = [A, B]
+    const waiting = afterLoad(edit, { items: own, sharing: true, sharedFailed: true })
+    assert.deepEqual(waiting, edit)
+    // 删掉自己的一条，再撤销
+    const next = without(own, 0)
+    const after = follow(edit, own, next, structuredClone(next))
+    assert.deepEqual(after, edit)
+    assert.deepEqual(follow(after, next, own, structuredClone(own)), edit)
+    // 读出来以后接着改原来的那个文件
+    const items: Memory[] = [A, { text: 'Use npm.', updatedAt: 1, shared: true, file: 'a.md' }]
+    assert.deepEqual(afterLoad(after, { items, sharing: true }), { ...edit, at: 1 })
+})
