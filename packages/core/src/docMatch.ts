@@ -98,8 +98,8 @@ export async function releaseTitle(projectFolder: string, histories: StoredHisto
  */
 export async function record(projectFolder: string, side: DocSide, known: StoredHistory | undefined, version: NewVersion, merge?: ReadonlyMap<string, { number: number }>): Promise<StoredHistory | undefined> {
     try {
-        // 新建的也可能有历史：同名的在 App 外面删掉过，算同一篇，接着用
-        const history = known ?? (await findHistory(projectFolder, await listHistories(projectFolder), side, version.title, version.data))
+        // 新建的也可能有历史：同名的在 App 外面删掉过，算同一篇，接着用。在 App 里删掉过的不算，内容一样也不算，所以不用 findHistory
+        const history = known ?? findByTitle(await listHistories(projectFolder), side, version.title)
         return await addVersion(projectFolder, history, side.sharedIn, version, history && merge?.get(history.id)?.number)
     } catch (error) {
         console.warn('[doc-store] could not add a saved doc to its history:', error)
