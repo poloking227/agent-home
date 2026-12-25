@@ -203,11 +203,13 @@ function parseItem(file: string, data: Uint8Array, you: string | undefined): Tea
     }
 }
 
-/** 有没有还没解决的合并冲突 */
+/** 有没有还没解决的合并冲突。标记一般是 7 个符号，仓库可以用 .gitattributes 的 conflict-marker-size 改长，开头和结尾一样长 */
 function hasConflict(text: string): boolean {
     const lines = text.split('\n')
-    const start = lines.findIndex((line) => line.startsWith('<<<<<<< '))
-    return start >= 0 && lines.some((line, index) => index > start && line.startsWith('>>>>>>> '))
+    return lines.some((line, start) => {
+        const [, marker] = /^(<{7,}) /.exec(line) ?? []
+        return marker !== undefined && lines.some((other, index) => index > start && other.startsWith(`${'>'.repeat(marker.length)} `))
+    })
 }
 
 /** 不会被看错的直接写，别的加引号，写法和 YAML 一样，见 readValue */

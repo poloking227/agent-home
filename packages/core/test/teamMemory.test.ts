@@ -238,3 +238,11 @@ test('a missing main folder, a file in the way or a relative path is an error, a
     await assert.rejects(new TeamMemory('', YOU).read(), /not a full path/)
     for (const folder of [main, path.join(root, 'gone'), '', '.']) assert.equal(await hasSharedContent(folder), false)
 })
+
+test('a conflict is also found when the repository uses longer markers', async (t) => {
+    const { team, folder } = await openTeam(t)
+    // .gitattributes 里的 conflict-marker-size
+    const marked = (size: number, end = size): string => `${'<'.repeat(size)} HEAD\nUse npm.\n${'='.repeat(size)}\nUse yarn.\n${'>'.repeat(end)} other\n`
+    await putFiles(folder, { 'a.md': marked(10), 'b.md': marked(32), 'c.md': marked(6), 'd.md': marked(10, 7) })
+    assert.deepEqual((await team.read()).map(({ problem }) => problem), ['conflict', 'conflict', undefined, undefined])
+})
