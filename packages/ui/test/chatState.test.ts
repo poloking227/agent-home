@@ -21,6 +21,7 @@ import {
     setStatus,
     startingSession,
     unsentMessage,
+    type ChatItem,
     type SessionView,
 } from '../src/chat/chatState.ts'
 
@@ -252,6 +253,15 @@ test('only the unsent message is taken to a new chat', () => {
     // 再点一次，不能把以前发过的那条当成没发的
     assert.equal(unsentMessage(dropped), undefined)
     assert.equal(only(dropUnsentMessage([dropped], dropped.id)).items.length, dropped.items.length)
+})
+
+test('a tool with the same id as the unsent message is not mistaken for it', () => {
+    const waiting = resuming()
+    // 工具的 id 是 agent 给的，格式由它定
+    const earlier: ChatItem = { kind: 'tool', id: waiting.unsentId ?? '', title: 'a.ts', status: 'completed' }
+    const session: SessionView = { ...waiting, items: [earlier, ...waiting.items] }
+    assert.equal(unsentMessage(session)?.text, 'again')
+    assert.deepEqual(only(dropUnsentMessage([session], session.id)).items, session.items.slice(0, -1))
 })
 
 const REMEMBERED: MemorySavedEvent = { type: 'memory_saved', changeId: 'm', change: { after: { text: 'Use pnpm.', by: 'Frontend' }, at: 0 } }

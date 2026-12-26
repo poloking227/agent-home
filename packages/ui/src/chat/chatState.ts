@@ -277,13 +277,12 @@ export function markSent(sessions: SessionView[], id: string): SessionView[] {
 
 /** 去掉那条没交给 agent 的消息：接不上的会话要改到新会话里发时用 */
 export function dropUnsentMessage(sessions: SessionView[], id: string): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, unsentId: undefined, items: session.items.filter((item) => item.id !== session.unsentId) } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, unsentId: undefined, items: session.items.filter((item) => item !== unsentMessage(session)) } : session))
 }
 
 /** 还没交给 agent 的那条用户消息，没有就是 undefined。见 SessionView.unsentId */
 export function unsentMessage(session: SessionView): Extract<ChatItem, { kind: 'user' }> | undefined {
-    const item = session.items.find(({ id }) => id === session.unsentId)
-    return item?.kind === 'user' ? item : undefined
+    return session.items.find((item): item is Extract<ChatItem, { kind: 'user' }> => item.kind === 'user' && item.id === session.unsentId)
 }
 
 /** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。有消息等着发的，这一轮重新开始。folders 是换成项目现在的文件夹，保存过的会话不换，不给 */
