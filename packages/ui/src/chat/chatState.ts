@@ -80,6 +80,11 @@ export type SessionView = {
      * 和 draft 不一样：启动时就点了停止的，消息没有交出去，但会话已经不是草稿了
      */
     sent: boolean
+    /**
+     * 还没交给 agent 的那条用户消息的 id，等 agent 启动好以后补发。交出去、点了停止或者拿到新会话里发以后就没有了。
+     * 不能靠"最后一项是用户消息"来判断：恢复会话期间 agent 也会发来内容，比如警告，会排在那条消息后面
+     */
+    unsentId?: string
     /** 保存过的会话，聊天记录要打开时才读。读完以后没有这一项，这之前 items 是空的 */
     history?: 'unloaded' | 'loading' | 'failed'
     /** 最近一次发消息的时间，毫秒。侧栏按它排序，新的在前 */
@@ -161,7 +166,7 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
         case 'turn_end': {
             const items = settleItems(session.items, event.reason === 'end_turn')
             if (event.reason !== 'end_turn') items.push({ kind: 'notice', id: makeId('notice'), reason: event.reason })
-            return { ...session, running: false, items }
+            return { ...session, running: false, unsentId: undefined, items }
         }
         case 'memory_updated':
             return { ...session, items: [...session.items, { kind: 'memory', id: makeId('memory') }] }
@@ -267,25 +272,23 @@ export function setStatus(sessions: SessionView[], id: string, status: 'idle' | 
 
 /** 消息已经交给 agent，以后可以恢复。id 是界面自己的 id */
 export function markSent(sessions: SessionView[], id: string): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, sent: true } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, sent: true, unsentId: undefined } : session))
 }
 
-/** 去掉最后那条没交给 agent 的消息：接不上的会话要改到新会话里发时用 */
+/** 去掉那条没交给 agent 的消息：接不上的会话要改到新会话里发时用 */
 export function dropUnsentMessage(sessions: SessionView[], id: string): SessionView[] {
-    return sessions.map((session) => (session.id === id && hasUnsentMessage(session) ? { ...session, items: session.items.slice(0, -1) } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, unsentId: undefined, items: session.items.filter((item) => item.id !== session.unsentId) } : session))
 }
 
-/**
- * 是否有消息还没交给 agent。只在启动完成之前有意义：那时最后一项是用户消息，就是在等着发；
- * 用户点过停止的话，最后一项是停止的提示，那条消息不该再发出去。
- */
-export function hasUnsentMessage(session: SessionView): boolean {
-    return session.items.at(-1)?.kind === 'user'
+/** 还没交给 agent 的那条用户消息，没有就是 undefined。见 SessionView.unsentId */
+export function unsentMessage(session: SessionView): Extract<ChatItem, { kind: 'user' }> | undefined {
+    const item = session.items.find(({ id }) => id === session.unsentId)
+    return item?.kind === 'user' ? item : undefined
 }
 
 /** 启动失败的会话再试一次：回到"启动中"，之后同样用 finishStarting 更新。有消息等着发的，这一轮重新开始。folders 是换成项目现在的文件夹，保存过的会话不换，不给 */
 export function retryStarting(sessions: SessionView[], id: string, folders: string[] | undefined): SessionView[] {
-    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, folders: folders ?? session.folders, running: hasUnsentMessage(session) } : session))
+    return sessions.map((session) => (session.id === id ? { ...session, status: 'starting', error: undefined, folders: folders ?? session.folders, running: session.unsentId !== undefined } : session))
 }
 
 /** 会话是否在等用户批准。只要还有没回答的请求就算，不能只看最后一项：请求之后可能又来了别的消息，或者同时有两个请求 */
@@ -328,13 +331,14 @@ export function failSwitch(sessions: SessionView[], id: string, what: 'permissio
     return sessions.map((session) => (session.id === id ? { ...session, switchFailed: what } : session))
 }
 
-/** 用户发出一条消息：加进聊天记录，并标记这一轮开始；第一条消息同时成为会话的标题。id 是界面自己的 id */
+/** 用户发出一条消息：加进聊天记录，并标记这一轮开始，消息在 markSent 之前都算没交出去；第一条消息同时成为会话的标题。id 是界面自己的 id */
 export function addUserMessage(sessions: SessionView[], id: string, text: string): SessionView[] {
     return sessions.map((session) => {
         if (session.id !== id) return session
         const isFirst = !session.items.some((item) => item.kind === 'user')
         const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
-        return { ...session, title, draft: false, updatedAt: Date.now(), notice: undefined, running: true, items: [...session.items, { kind: 'user', id: makeId('user'), text }] }
+        const messageId = makeId('user')
+        return { ...session, title, draft: false, updatedAt: Date.now(), notice: undefined, running: true, unsentId: messageId, items: [...session.items, { kind: 'user', id: messageId, text }] }
     })
 }
 
