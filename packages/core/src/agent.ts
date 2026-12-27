@@ -1,6 +1,9 @@
 /** 支持的 agent。会存进 Bot 和会话的文件，只能增加，不能改名 */
-export const AGENT_IDS = ['codex'] as const
+export const AGENT_IDS = ['codex', 'antigravity'] as const
 export type AgentId = (typeof AGENT_IDS)[number]
+
+/** 以前存的 Bot 和会话没有写用哪个，都是 Codex */
+export const DEFAULT_AGENT: AgentId = 'codex'
 
 /** 检查一个值是不是支持的 agent。网页传来的参数和文件里的内容都不可信 */
 export function isAgentId(value: unknown): value is AgentId {

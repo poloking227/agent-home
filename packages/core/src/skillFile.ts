@@ -11,7 +11,7 @@ import { isNotFound } from './storage.ts'
  * 本机的 skill 从用户目录下的这些目录里找。.agents/skills 是几家 agent 通用的，后面的是各家自己的。
  * 接进新的 agent 时，把它放 skill 的目录加在最后就行，界面上写的也会跟着变。同名的用前面目录里的。
  */
-export const SKILL_FOLDERS = ['.agents/skills', '.codex/skills', '.claude/skills']
+export const SKILL_FOLDERS = ['.agents/skills', '.codex/skills', '.claude/skills', '.gemini/config/skills']
 
 /** 项目的文件夹里，自带的 skill 放在这里 */
 export const REPOSITORY_SKILLS = '.agents/skills'

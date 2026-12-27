@@ -1,6 +1,7 @@
 import type { AgentCapabilities, NewSessionRequest, ToolCallUpdate } from '@agentclientprotocol/sdk/unstable'
 import type { AgentId } from './agent.ts'
-import type { AgentProgram } from './agentProgram.ts'
+import type { AgentProgram, FoundProgram } from './agentProgram.ts'
+import type { AgentModel } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 
 /**
@@ -20,15 +21,27 @@ export type AgentDriver = {
     launch: (command: string, searchPath: string) => { command: string; args: string[]; env: NodeJS.ProcessEnv }
     /** 启动会话时额外要告诉 agent 的话，和用户、项目都无关，没有就是 undefined。cwd 是会话的主文件夹 */
     startNote: (cwd: string) => Promise<string | undefined>
-    /** App 的工具怎么给它，不支持就是 undefined，这时照样能聊，只是不能存东西 */
-    toolTransport: (capabilities: AgentCapabilities | undefined) => 'acp' | undefined
+    /** App 的工具怎么给它：acp 是走已有的连接，http 是另外开一个本机的端口，见 toolServer.ts。不支持就是 undefined，这时照样能聊，只是不能存东西 */
+    toolTransport: (capabilities: AgentCapabilities | undefined) => 'acp' | 'http' | undefined
     /**
      * 新建和恢复会话时，请求里和这一家有关的部分：说明放在哪里。
      * 有说明却放不进去时返回 undefined，算启动失败：忽略职责的话，bot 会做它不该做的事，用户却看不出来
      */
-    sessionExtras: (instructions: string | undefined, capabilities: AgentCapabilities | undefined) => Pick<NewSessionRequest, 'systemPrompt'> | undefined
+    sessionExtras: (instructions: string | undefined, capabilities: AgentCapabilities | undefined) => Pick<NewSessionRequest, 'systemPrompt' | '_meta'> | undefined
     /** 我们的权限模式对应它的哪个 mode */
     modeIds: Record<PermissionMode, string>
     /** 一个步骤是不是在调用 App 给它的工具，是的话返回哪个工具和参数 */
     toOwnToolCall: (step: Pick<ToolCallUpdate, 'name' | 'rawInput'>) => { tool: string; input: unknown } | undefined
+    /**
+     * 它来请求批准时，不问用户、直接同意的有哪些。没有这一项就全部问用户。
+     * 给自己不会区分的 agent 用：比如它每改一个文件都来问，而 Ask me 说的是文件夹里的可以直接改。
+     * @param folders 会话能用的文件夹，都是真实路径
+     */
+    allowsWithoutAsking?: (mode: PermissionMode, step: ToolCallUpdate, folders: string[]) => Promise<boolean>
+    /**
+     * 当前的模型一定在它给的列表里，切走以后换得回来。没有这一项的，要看模型有没有说明，见 session.ts 的 readEfforts
+     */
+    listsEveryModel?: true
+    /** 不启动会话就能问到有哪些模型的才有。要联网，可能要好几秒，问不到时抛出错误 */
+    listModels?: (program: Required<FoundProgram>) => Promise<AgentModel[]>
 }

@@ -80,8 +80,9 @@ export function toAgentEvent(update: SessionUpdate, folders: string[], named: Na
  * 确定不了就保留原话，不去解析标题里的文字：各家 agent 的说法不同，猜错比啰嗦更糟。
  */
 function describeStep(step: ToolCall | ToolCallUpdate, title: string, folders: string[], named: NamedFolder[]): { kind?: ToolCallKind; title: string } {
-    // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，靠这个区分
-    if (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal')) return { kind: 'run', title: nameFolders(title, named) }
+    // ACP 的 execute 不只是命令：Codex 调用插件（MCP）工具也用它，标题是工具名。真正的命令会附带一个终端，或者在参数里写着命令，靠这个区分
+    const command = commandOf(step)
+    if (command !== undefined || (step.kind === 'execute' && step.content?.some((item) => item.type === 'terminal'))) return { kind: 'run', title: nameFolders(command ?? title, named) }
     const names = stepFiles(step)
         .map((file) => shortenPath(file, folders, named))
         .join(', ')
@@ -103,8 +104,15 @@ function nameFolders(title: string, named: NamedFolder[]): string {
     }, title)
 }
 
+/** 参数里写着的命令原文，Antigravity 是这样给的。标题可能只是它的一部分，所以有的话以它为准 */
+function commandOf({ kind, rawInput }: ToolCall | ToolCallUpdate): string | undefined {
+    if (kind !== 'execute' || typeof rawInput !== 'object' || rawInput === null) return undefined
+    const { CommandLine: command } = rawInput as Record<string, unknown>
+    return typeof command === 'string' ? command : undefined
+}
+
 /** 一个步骤涉及的文件，完整路径，去掉重复的 */
-function stepFiles(step: ToolCall | ToolCallUpdate): string[] {
+export function stepFiles(step: ToolCall | ToolCallUpdate): string[] {
     return [
         ...new Set([
             ...(step.locations ?? []).map((location) => location.path),
@@ -120,7 +128,7 @@ function stepFiles(step: ToolCall | ToolCallUpdate): string[] {
  */
 export function toPermissionTitle(step: ToolCallUpdate): string {
     const files = stepFiles(step)
-    if (step.kind !== 'edit' || files.length === 0) return step.title ?? 'The agent wants to perform an action'
+    if (step.kind !== 'edit' || files.length === 0) return commandOf(step) ?? step.title ?? 'The agent wants to perform an action'
     // 写完整路径，只把用户目录缩成 ~。步骤里的短路径可能分不清是哪个文件（两个同名的文件夹），批准之前必须看清楚
     const home = homedir()
     return `Edit ${files.map((file) => (isInside(file, home) ? path.join('~', path.relative(home, file)) : file)).join(', ')}`

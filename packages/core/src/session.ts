@@ -26,6 +26,7 @@ import { matchesCommand } from './commands.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
+import { openToolServer, type ToolServer } from './toolServer.ts'
 import { toAgentEvent, toModelSettings, toPermissionTitle, toTurnEnd, type NamedFolder } from './translate.ts'
 
 /** 接收会话事件的函数，由创建会话的一方传进来（playground 里是 console.log，App 里是主进程推给界面的函数） */
@@ -138,6 +139,8 @@ export class AgentSession {
     namedFolders: NamedFolder[]
     /** agent 能用的 App 的工具，不支持时是空的 */
     private readonly tools: AgentTool[]
+    /** 工具走 HTTP 的 agent 才有，会话关闭时一起关掉 */
+    private readonly toolServer?: ToolServer
     /** agent 正在调用的 App 的工具，键是 toolCallId，值是没做成时显示的话 */
     private readonly ownCalls = new Map<string, string>()
     private readonly onEvent: AgentEventListener
@@ -155,6 +158,9 @@ export class AgentSession {
     private commands?: string[]
     /** 命令报来时调用，让正在等的 isCommand 继续 */
     private onCommands: () => void = () => {}
+    /** 用户选的权限模式，和这一轮用的那个：中途切换的，下一轮才生效 */
+    private mode: PermissionMode = 'ask'
+    private turnMode: PermissionMode = 'ask'
     /** 是否有一轮对话正在进行；ACP 规定同一个会话一次只能进行一轮 */
     private running = false
     /** 用户点了停止，agent 还没有真正停下。这期间它还能发来工具调用，不能再让它改东西 */
@@ -182,6 +188,7 @@ export class AgentSession {
         tools: AgentTool[],
         onEvent: AgentEventListener,
         stderr: () => string,
+        toolServer: ToolServer | undefined,
     ) {
         this.driver = driver
         this.child = child
@@ -192,6 +199,7 @@ export class AgentSession {
         this.tools = tools
         this.onEvent = onEvent
         this.stderr = stderr
+        this.toolServer = toolServer
         this.configOptions = configOptions
     }
 
@@ -236,6 +244,9 @@ export class AgentSession {
         // 会话建好之前 agent 不会发权限请求；万一发了，就回答取消。
         let instance: AgentSession | undefined
         const toolProvider = new McpOverAcpProvider()
+        let toolServer: ToolServer | undefined
+        /** 已经放弃启动。握手的几步停不下来，会继续往下走，这时不能再打开新的东西 */
+        let abandoned = false
         const app = client({ name: 'agent-home' })
             .onRequest(methods.client.mcp.message, toolProvider.handleRequest)
             .onRequest(methods.client.session.requestPermission, ({ params }) => (instance ? instance.askPermission(params) : CANCELLED))
@@ -261,13 +272,23 @@ export class AgentSession {
                 throw new Error('This agent can only work in one folder')
             }
             // 比如 Codex 太旧。这时照样能聊，只是不能存东西，说明里也不能提
-            const supported = driver.toolTransport(agentCapabilities) ? tools : []
+            const transport = driver.toolTransport(agentCapabilities)
+            const supported = transport ? tools : []
             // 没有职责的 bot（比如 General）也要忽略用户全局的说明，所以两段各自可以没有
             const startInstructions = [instructions?.(supported.length > 0), startNote].filter(Boolean).join('\n\n')
             const extras = driver.sessionExtras(startInstructions || undefined, agentCapabilities)
             if (!extras) throw new Error(`This version of ${driver.name} does not support instructions. Update it, then try again.`)
             const handler = serveTools(supported, () => instance !== undefined && instance.running && !instance.stopping && !instance.closed)
-            const mcpServers = supported.length > 0 ? [toolProvider.registerServer(connection.agent, { name: TOOL_SERVER_NAME, handler }).declaration] : []
+            const mcpServers: NewSessionRequest['mcpServers'] = []
+            if (supported.length > 0 && transport === 'acp') mcpServers.push(toolProvider.registerServer(connection.agent, { name: TOOL_SERVER_NAME, handler }).declaration)
+            if (supported.length > 0 && transport === 'http') {
+                toolServer = await openToolServer(handler)
+                if (abandoned) {
+                    toolServer.close()
+                    throw new Error('The start was abandoned')
+                }
+                mcpServers.push({ type: 'http', name: TOOL_SERVER_NAME, url: toolServer.url, headers: toolServer.headers })
+            }
             const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers, ...extras }
             let id = resumeId
             let configOptions: SessionConfigOption[] | null | undefined
@@ -282,7 +303,7 @@ export class AgentSession {
                 })
                 configOptions = response.configOptions
             }
-            instance = new AgentSession(driver, child, connection, id, configOptions ?? [], realFolders, namedFolders, supported, onEvent, stderr)
+            instance = new AgentSession(driver, child, connection, id, configOptions ?? [], realFolders, namedFolders, supported, onEvent, stderr, toolServer)
             // agent 有自己的默认模式，比如 Codex 默认自己审批，这里换成设定的。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
@@ -306,10 +327,12 @@ export class AgentSession {
         try {
             return await Promise.race([handshake(), gaveUp])
         } catch (error) {
+            abandoned = true
             // 主动放弃不是故障，不用记日志
             if (!signal?.aborted) console.error('[agent-session] start failed:', error, stderr())
             connection.close()
             child.kill()
+            toolServer?.close()
             if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
                 throw new Error(driver.signIn)
             }
@@ -343,6 +366,7 @@ export class AgentSession {
         }
         this.running = true
         this.stopping = false
+        this.turnMode = this.mode
         try {
             // 整轮结束才会返回，中途的事件由 handleUpdate 交给 onEvent。
             // SDK 按收到的顺序逐条处理消息，所以返回时，这一轮的事件都已经处理完了
@@ -434,8 +458,16 @@ export class AgentSession {
      * 发出 permission_request 事件让界面显示卡片，返回一个暂时不兑现的 Promise：
      * agent 会一直等它，直到 respondPermission 或取消时才兑现。
      */
-    private askPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> | RequestPermissionResponse {
+    private async askPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
         if (this.closed) return CANCELLED
+        // 有的 agent 什么都来问，不用问用户的由我们直接同意。没给"只同意这一次"的话，还是问用户，不能替用户同意以后的
+        const once = params.options.find(({ kind }) => kind === 'allow_once')
+        if (once && this.driver.allowsWithoutAsking) {
+            const allowed = await this.driver.allowsWithoutAsking(this.turnMode, params.toolCall, this.folders)
+            // 判断的时候用户可能点了停止，或者会话关了
+            if (this.closed || this.stopping) return CANCELLED
+            if (allowed) return { outcome: { outcome: 'selected', optionId: once.optionId } }
+        }
         const requestId = randomUUID()
         const options: PermissionOption[] = params.options.map((option) => ({ id: option.optionId, label: option.name, kind: option.kind }))
         return new Promise((resolve) => {
@@ -461,6 +493,7 @@ export class AgentSession {
      */
     async setPermissionMode(mode: PermissionMode): Promise<void> {
         await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.id, modeId: this.driver.modeIds[mode] })
+        this.mode = mode
     }
 
     /** 当前的模型设置。agent 不支持选模型时是 undefined */
@@ -491,7 +524,7 @@ export class AgentSession {
         if (!original) return
         this.effortsByModel.set(original.modelId, original.efforts)
         // 用户在 agent 的配置里自己填的模型不在官方列表里，也没有说明，切走以后就换不回来了。这时不查
-        if (!original.models.find((model) => model.id === original.modelId)?.description) return
+        if (!this.driver.listsEveryModel && !original.models.find((model) => model.id === original.modelId)?.description) return
         try {
             for (const { id } of original.models) {
                 if (id !== original.modelId) this.effortsByModel.set(id, (await this.setModel(id)).efforts)
@@ -556,5 +589,6 @@ export class AgentSession {
         this.cancelPendingPermissions()
         this.connection.close()
         this.child.kill()
+        this.toolServer?.close()
     }
 }
