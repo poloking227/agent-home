@@ -7,17 +7,21 @@ import {
     changeModelSettings,
     changePermissionMode,
     choosePermission,
+    dropUnsentMessage,
     endTurnLocally,
     failSwitch,
     finishMove,
     finishStarting,
     finishUndo,
-    hasUnsentMessage,
     isWaitingForUser,
+    markSent,
     restoreHistory,
     retryStarting,
     savedSessionView,
+    setStatus,
     startingSession,
+    unsentMessage,
+    type ChatItem,
     type SessionView,
 } from '../src/chat/chatState.ts'
 
@@ -193,13 +197,71 @@ test('a message sent while the agent fails to start is sent again on retry', () 
     const failed = only(finishStarting([say(draft, 'hi')], draft.id, { ok: false, error: 'Codex CLI not found' }))
     assert.equal(failed.status, 'failed')
     assert.equal(failed.running, false)
-    assert.equal(hasUnsentMessage(failed), true)
+    assert.equal(unsentMessage(failed)?.text, 'hi')
     assert.equal(only(retryStarting([failed], draft.id, ['/work/api'])).running, true)
 
     // 等启动时点了停止：那条消息不能再发出去
     const stopped = only(endTurnLocally([say(draft, 'hi')], draft.id, 'cancelled'))
-    assert.equal(hasUnsentMessage(stopped), false)
+    assert.equal(unsentMessage(stopped), undefined)
     assert.equal(only(retryStarting([stopped], draft.id, undefined)).running, false)
+})
+
+/** codex-acp 把 Codex 的警告变成一段 agent 的文字，没有 messageId。恢复会话期间也会来 */
+const WARNING: AgentEvent = { type: 'message_delta', text: 'Warning: Under-development features enabled.\n\n' }
+
+/** 聊过一轮的旧会话，又发了一条消息，正在恢复 */
+function resuming(): SessionView {
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const restored = only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, { type: 'message_delta', messageId: 'a', text: 'OK.' }, { type: 'turn_end', reason: 'end_turn' }]))
+    assert.equal(unsentMessage(restored), undefined)
+    return only(setStatus([say(restored, 'again')], saved.id, 'starting'))
+}
+
+test('a message still waits to be sent when something arrives while the chat is resumed', () => {
+    const waiting = receive(resuming(), WARNING)
+    assert.equal(waiting.items.at(-1)?.kind, 'agent')
+    assert.equal(unsentMessage(waiting)?.text, 'again')
+
+    const resumed = only(finishStarting([waiting], waiting.id, { ok: true, sessionId: SESSION_ID, permissionMode: 'ask' }))
+    assert.equal(unsentMessage(resumed)?.text, 'again')
+    assert.equal(resumed.running, true)
+    // 交出去以后就不再等了，否则会发两次
+    assert.equal(unsentMessage(only(markSent([resumed], resumed.id))), undefined)
+
+    // 没恢复成的，再试一次时仍然要发
+    const failed = only(finishStarting([waiting], waiting.id, { ok: false, error: 'x' }))
+    const retried = only(retryStarting([failed], failed.id, undefined))
+    assert.equal(retried.running, true)
+    assert.equal(unsentMessage(retried)?.text, 'again')
+})
+
+test('a message stopped while the chat is resumed is never sent, whatever arrives', () => {
+    const stop = (session: SessionView) => only(endTurnLocally([session], session.id, 'cancelled'))
+    for (const stopped of [stop(receive(resuming(), WARNING)), receive(stop(resuming()), WARNING)]) {
+        assert.equal(unsentMessage(stopped), undefined)
+        assert.equal(only(retryStarting([stopped], stopped.id, undefined)).running, false)
+        // 停止以后又写了一条，等着发的是新的这条
+        assert.equal(unsentMessage(say(stopped, 'something else'))?.text, 'something else')
+    }
+})
+
+test('only the unsent message is taken to a new chat', () => {
+    const waiting = receive(resuming(), WARNING)
+    const gone = only(finishStarting([waiting], waiting.id, { ok: false, error: 'x', gone: true }))
+    const dropped = only(dropUnsentMessage([gone], gone.id))
+    assert.deepEqual(withoutIds(dropped), withoutIds(gone).filter((item) => !(item.kind === 'user' && item.text === 'again')))
+    // 再点一次，不能把以前发过的那条当成没发的
+    assert.equal(unsentMessage(dropped), undefined)
+    assert.equal(only(dropUnsentMessage([dropped], dropped.id)).items.length, dropped.items.length)
+})
+
+test('a tool with the same id as the unsent message is not mistaken for it', () => {
+    const waiting = resuming()
+    // 工具的 id 是 agent 给的，格式由它定
+    const earlier: ChatItem = { kind: 'tool', id: waiting.unsentId ?? '', title: 'a.ts', status: 'completed' }
+    const session: SessionView = { ...waiting, items: [earlier, ...waiting.items] }
+    assert.equal(unsentMessage(session)?.text, 'again')
+    assert.deepEqual(only(dropUnsentMessage([session], session.id)).items, session.items.slice(0, -1))
 })
 
 const REMEMBERED: MemorySavedEvent = { type: 'memory_saved', changeId: 'm', change: { after: { text: 'Use pnpm.', by: 'Frontend' }, at: 0 } }

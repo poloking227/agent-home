@@ -13,7 +13,6 @@ import {
     finishMove,
     finishStarting,
     finishUndo,
-    hasUnsentMessage,
     markSent,
     restoreHistory,
     retryStarting,
@@ -21,6 +20,7 @@ import {
     setHistoryState,
     setStatus,
     startingSession,
+    unsentMessage,
     type SessionView,
 } from './chatState'
 
@@ -113,12 +113,12 @@ export function useSessions(viewedId: string | null) {
         if (result.ok && session?.running) deliver(result.sessionId, session)
     }
 
-    /** 把会话的最后一条用户消息交给主进程 */
+    /** 把会话里还没交出去的那条消息交给主进程 */
     function deliver(sessionId: string, session: SessionView) {
-        const last = session.items.at(-1)
-        if (last?.kind !== 'user') return
+        const message = unsentMessage(session)
+        if (!message) return
         update((prev) => markSent(prev, session.id))
-        window.agentHome?.sendPrompt(sessionId, last.text).catch((error: unknown) => {
+        window.agentHome?.sendPrompt(sessionId, message.text).catch((error: unknown) => {
             // 消息没发出去，主进程就不会发 turn_end，要自己补一个，否则界面会一直显示 is working
             console.error('[sessions] sendPrompt failed:', error)
             update((prev) => endTurnLocally(prev, session.id, 'error'))
@@ -208,10 +208,10 @@ export function useSessions(viewedId: string | null) {
     /** 接不上的会话里那条没发出去的消息，拿出来放到新会话里发 */
     function takeUnsent(id: string): string {
         const session = find(id)
-        const last = session?.items.at(-1)
-        if (!session || !hasUnsentMessage(session) || last?.kind !== 'user') return ''
+        const message = session && unsentMessage(session)
+        if (!message) return ''
         update((prev) => dropUnsentMessage(prev, id))
-        return last.text
+        return message.text
     }
 
     /**
