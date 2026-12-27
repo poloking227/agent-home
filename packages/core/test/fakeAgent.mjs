@@ -37,6 +37,9 @@ async function callTool(name, args) {
 }
 
 async function run(text) {
+    // 命令：什么都不说就做完了，除了让它失败的那个
+    if (text === '/compact now') throw new Error('Could not compact')
+    if (text.startsWith('/')) return { stopReason: 'end_turn' }
     const log = []
     for (const action of JSON.parse(text)) {
         if (action.permission) {

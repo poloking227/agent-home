@@ -140,6 +140,24 @@ test('a permission switched during a turn applies from the next one', async (t) 
     assert.ok(!session.busy)
 })
 
+test('compacting is shown, although the agent says nothing about it', async (t) => {
+    muteConsole(t, 'error')
+    const { session, events } = await open(t)
+    let compacted = 0
+    session.onCompacted = () => (compacted += 1)
+    const seen = async (text: string): Promise<unknown[]> => {
+        const before = events.length
+        await session.prompt(text)
+        return events.slice(before).map((event) => ('status' in event ? [event.type, event.status] : [event.type]))
+    }
+    assert.deepEqual(await seen('/compact'), [['tool_call', 'in_progress'], ['tool_call_update', 'completed'], ['turn_end']])
+    assert.equal(compacted, 1)
+    // 没压缩成的不算，别的命令也不算
+    assert.deepEqual(await seen('/compact now'), [['tool_call', 'in_progress'], ['tool_call_update', 'failed'], ['turn_end']])
+    assert.deepEqual(await seen('/goal'), [['turn_end']])
+    assert.equal(compacted, 1)
+})
+
 test('the tools of the app work without asking, and only while the chat is open', async (t) => {
     const { run, session } = await open(t, {}, denyAll)
     const [allowed, result, report] = (await run({ permission: { kind: 'other', name: 'mcp_agent_home_add_note', title: 'Run', rawInput: { text: 'x' } } }, { tool: 'add_note', args: { text: 'x' } }, { report: true })) as [

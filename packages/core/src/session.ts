@@ -367,14 +367,22 @@ export class AgentSession {
         this.running = true
         this.stopping = false
         this.turnMode = this.mode
+        // 当成 agent 自己报告的来处理：显示成一个步骤，完成以后通知 onCompacted
+        const compactionId = this.driver.compactsSilently && matchesCommand(text, ['compact']) ? randomUUID() : undefined
+        const reportCompaction = (status: 'in_progress' | 'completed' | 'failed'): void => {
+            if (compactionId !== undefined) this.handleUpdate({ sessionUpdate: 'compaction_update', compactionId, status })
+        }
         try {
+            reportCompaction('in_progress')
             // 整轮结束才会返回，中途的事件由 handleUpdate 交给 onEvent。
             // SDK 按收到的顺序逐条处理消息，所以返回时，这一轮的事件都已经处理完了
             const prompt: ContentBlock[] = [note, text].filter((part) => part !== undefined).map((part) => ({ type: 'text', text: part }))
             const { stopReason } = await this.connection.agent.request(methods.agent.session.prompt, { sessionId: this.id, prompt })
+            reportCompaction(stopReason === 'end_turn' ? 'completed' : 'failed')
             this.onEvent(toTurnEnd(stopReason))
         } catch (error) {
             // 走到这里有两种情况：close() 关掉了会话，或者 agent 出错（进程崩溃、请求失败等）
+            reportCompaction('failed')
             if (this.closed) {
                 this.onEvent({ type: 'turn_end', reason: 'cancelled' })
             } else {

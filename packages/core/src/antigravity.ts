@@ -127,6 +127,7 @@ export const antigravity: AgentDriver = {
     toOwnToolCall,
     allowsWithoutAsking,
     listsEveryModel: true,
+    compactsSilently: true,
     listModels: async ({ command, searchPath }) => {
         const models = parseModels((await runProgram(command, ['models'], searchPath, MODELS_TIMEOUT_MS)).stdout)
         if (models.length === 0) throw new Error('Antigravity listed no models')
