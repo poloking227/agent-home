@@ -4,7 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { codexConfig, globalAgentsMdNote, matchesCommand } from '../src/codex.ts'
+import { codexConfig, globalAgentsMdNote } from '../src/codex.ts'
+import { matchesCommand } from '../src/commands.ts'
 import { createWorkspace } from './helpers.ts'
 
 test('without a global AGENTS.md there is no note, or Codex would ignore the one in the project', async (t) => {

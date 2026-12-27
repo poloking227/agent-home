@@ -16,10 +16,13 @@ import {
     type RequestPermissionResponse,
     type SessionConfigOption,
     type SessionUpdate,
-    type SystemPrompt,
 } from '@agentclientprotocol/sdk/unstable'
+import type { AgentId } from './agent.ts'
+import type { AgentDriver } from './agentDriver.ts'
+import { findProgram } from './agentProgram.ts'
+import { AGENTS } from './agents.ts'
 import { readArguments, serveTools, TOOL_SERVER_NAME, type AgentTool } from './agentTools.ts'
-import { CODEX_MODE_IDS, codexAcpEntry, codexConfig, findCodex, globalAgentsMdNote, matchesCommand, toOwnToolCall } from './codex.ts'
+import { matchesCommand } from './commands.ts'
 import type { AgentEvent, PermissionOption } from './event.ts'
 import type { ModelChoice, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
@@ -30,6 +33,8 @@ export type AgentEventListener = (event: AgentEvent) => void
 
 /** 启动会话时的设定，来自项目和 bot */
 export type SessionOptions = {
+    /** 用哪个 agent */
+    agentId: AgentId
     /** agent 能读写的文件夹，至少一个，完整路径。第一个是主文件夹，命令默认在这里运行 */
     folders: string[]
     permissionMode: PermissionMode
@@ -44,23 +49,23 @@ export type SessionOptions = {
     effortId?: string
     /**
      * 恢复以前的会话：它的 AgentSession.id。文件夹要和当时的一样。没有就是新建。
-     * 恢复时换了 instructions 也不会报错，但 Codex 仍然照以前的做，直到它压缩聊天内容，那时才换成新的
+     * 恢复时换了 instructions 也不会报错，但 agent 可能仍然照以前的做，比如 Codex，直到它压缩聊天内容，那时才换成新的
      */
     resumeId?: string
 }
 
 /** 要恢复的会话 agent 打不开了：它自己的记录被删掉或者归档了，重试也没有用 */
 export class SessionGoneError extends Error {
-    constructor() {
-        super('Codex can no longer open this chat. It may have been archived or deleted in Codex. You can still read it here.')
+    constructor(agentName: string) {
+        super(`${agentName} can no longer open this chat. It may have been archived or deleted in ${agentName}. You can still read it here.`)
     }
 }
 
-/** codex-acp 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
+/** agent 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
 const STDERR_LIMIT = 8_000
 
 /**
- * 启动 codex-acp 后，最多等这么久（正常约 6 秒）。
+ * 启动 agent 后，最多等这么久（正常约 6 秒）。
  * ACP 的请求没有自带超时，不限时的话，对方卡住时会话会永远停在"启动中"。
  */
 const START_TIMEOUT_MS = 30_000
@@ -111,10 +116,10 @@ async function isListed(connection: ClientConnection, cwd: string, id: string | 
 
 /**
  * 和一个 agent 的一次会话，也就是左侧列表里的一个对话。
- * 每个会话各自启动一个 codex-acp 进程，会话关闭时进程一起结束。
+ * 每个会话各自启动一个 agent 进程，会话关闭时进程一起结束。
  *
  * 用法：
- *   const session = await AgentSession.start({ folders, permissionMode: 'ask' }, onEvent)
+ *   const session = await AgentSession.start({ agentId: 'codex', folders, permissionMode: 'ask' }, onEvent)
  *   await session.prompt('...')   // 这一轮的事件陆续交给 onEvent，最后一个一定是 turn_end
  *   session.respondPermission(requestId, optionId)   // 收到 permission_request 事件后，用户选好时调用
  *   session.close()
@@ -122,6 +127,7 @@ async function isListed(connection: ClientConnection, cwd: string, id: string | 
  * 这个类只认 AgentEvent，不知道 Electron 和界面的存在；事件最后去哪，由 onEvent 决定。
  */
 export class AgentSession {
+    private readonly driver: AgentDriver
     private readonly child: ChildProcessWithoutNullStreams
     private readonly connection: ClientConnection
     /** ACP 的会话 id，由 agent 生成。以后恢复会话时要用它 */
@@ -135,7 +141,7 @@ export class AgentSession {
     /** agent 正在调用的 App 的工具，键是 toolCallId，值是没做成时显示的话 */
     private readonly ownCalls = new Map<string, string>()
     private readonly onEvent: AgentEventListener
-    /** 取得 codex-acp 最近的错误输出，出错时打印出来 */
+    /** 取得 agent 最近的错误输出，出错时打印出来 */
     private readonly stderr: () => string
     /** agent 提供的会话设置（模型、推理强度等）和它们当前的值，每次切换后换成 agent 返回的最新一份 */
     private configOptions: SessionConfigOption[]
@@ -166,6 +172,7 @@ export class AgentSession {
      * 因为启动要 await 好几步，而 constructor 不能是 async 的。
      */
     private constructor(
+        driver: AgentDriver,
         child: ChildProcessWithoutNullStreams,
         connection: ClientConnection,
         id: string,
@@ -176,6 +183,7 @@ export class AgentSession {
         onEvent: AgentEventListener,
         stderr: () => string,
     ) {
+        this.driver = driver
         this.child = child
         this.connection = connection
         this.id = id
@@ -188,13 +196,14 @@ export class AgentSession {
     }
 
     /**
-     * 启动一个会话：找到 codex → 启动 codex-acp 进程 → 建立 ACP 连接 → 初始化 → 新建或恢复会话 → 设置权限模式和模型。
+     * 启动一个会话：找到 agent 的程序 → 启动会说 ACP 的进程 → 建立 ACP 连接 → 初始化 → 新建或恢复会话 → 设置权限模式和模型。
      * 任何一步失败都会关掉已经启动的进程，然后抛出错误，错误信息可以直接给用户看。
      *
      * @param onEvent 之后每一轮对话的事件都交给它
      * @param signal 可选，用来中途放弃启动（比如窗口关了）：触发后立刻结束进程并抛出错误。启动成功以后再触发没有作用，要用 close()
+     * @param driver 只有测试才给，用来换成假的 agent
      */
-    static async start({ folders, permissionMode, instructions, tools = [], namedFolders = [], modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal): Promise<AgentSession> {
+    static async start({ agentId, folders, permissionMode, instructions, tools = [], namedFolders = [], modelId, effortId, resumeId }: SessionOptions, onEvent: AgentEventListener, signal?: AbortSignal, driver = AGENTS[agentId]): Promise<AgentSession> {
         // 先检查文件夹：不存在时 spawn 只会报出看不懂的 EPIPE，这里提前给出明确的提示。
         // 同时换成真实路径：用户选的可能是符号链接，而 agent 报告的都是真实路径，不统一的话步骤里的路径缩短不了
         const realFolders = await Promise.all(
@@ -208,21 +217,13 @@ export class AgentSession {
         const [cwd, ...additionalDirectories] = realFolders
         if (cwd === undefined) throw new Error('No folder to work in')
 
-        const [{ command, searchPath }, agentsMdNote] = await Promise.all([findCodex(), globalAgentsMdNote(cwd)])
-        if (!command) {
-            throw new Error('Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).')
-        }
-        // 查找 codex 要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
+        const [{ command, searchPath }, startNote] = await Promise.all([findProgram(driver.program), driver.startNote(cwd)])
+        if (!command) throw new Error(driver.notFound)
+        // 查找程序要读取登录 shell，可能花几秒；这期间如果已经放弃启动，就不要再启动进程了
         signal?.throwIfAborted()
 
-        // codex-acp 是个 Node 程序，用当前正在运行的程序（process.execPath）来启动它，用户不需要另装 Node。
-        // 在 Electron 主进程里，process.execPath 是 Electron 本身，直接运行会再打开一个 App；
-        // 加上 ELECTRON_RUN_AS_NODE=1，它才会像普通的 node 一样只运行脚本。在普通 Node 里这个变量没有作用。
-        const child = spawn(process.execPath, [codexAcpEntry()], {
-            cwd,
-            stdio: ['pipe', 'pipe', 'pipe'],
-            env: { ...process.env, PATH: searchPath, CODEX_PATH: command, CODEX_CONFIG: codexConfig(), ELECTRON_RUN_AS_NODE: '1' },
-        })
+        const program = driver.launch(command, searchPath)
+        const child = spawn(program.command, program.args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: program.env })
         // 进程启动失败时会触发 error 事件。没人监听的 error 事件会让整个主进程崩溃，
         // 所以这里一定要监听。具体的失败会表现为下面的连接请求出错，在 catch 里统一处理。
         child.on('error', () => {})
@@ -260,17 +261,14 @@ export class AgentSession {
                 throw new Error('This agent can only work in one folder')
             }
             // 比如 Codex 太旧。这时照样能聊，只是不能存东西，说明里也不能提
-            const supported = agentCapabilities?.mcpCapabilities?.acp ? tools : []
-            // 没有职责的 bot（比如 General）也要忽略全局的 AGENTS.md，所以两段各自可以没有
-            const startInstructions = [instructions?.(supported.length > 0), agentsMdNote].filter(Boolean).join('\n\n')
-            // 同样宁可报错：忽略职责的话，bot 会做它不该做的事，用户却看不出来
-            if (startInstructions && !agentCapabilities?.sessionCapabilities?.systemPrompt) {
-                throw new Error('This agent does not support instructions')
-            }
-            const systemPrompt: SystemPrompt | undefined = startInstructions ? { mode: 'append', content: [{ type: 'text', text: startInstructions }] } : undefined
+            const supported = driver.toolTransport(agentCapabilities) ? tools : []
+            // 没有职责的 bot（比如 General）也要忽略用户全局的说明，所以两段各自可以没有
+            const startInstructions = [instructions?.(supported.length > 0), startNote].filter(Boolean).join('\n\n')
+            const extras = driver.sessionExtras(startInstructions || undefined, agentCapabilities)
+            if (!extras) throw new Error(`This version of ${driver.name} does not support instructions. Update it, then try again.`)
             const handler = serveTools(supported, () => instance !== undefined && instance.running && !instance.stopping && !instance.closed)
             const mcpServers = supported.length > 0 ? [toolProvider.registerServer(connection.agent, { name: TOOL_SERVER_NAME, handler }).declaration] : []
-            const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers, systemPrompt }
+            const request: NewSessionRequest = { cwd, additionalDirectories, mcpServers, ...extras }
             let id = resumeId
             let configOptions: SessionConfigOption[] | null | undefined
             if (id === undefined) {
@@ -280,15 +278,15 @@ export class AgentSession {
             } else {
                 // 恢复后 agent 记得之前聊过的内容，但不会把聊天记录再发一遍，记录由我们自己保存
                 const response = await connection.agent.request(methods.agent.session.resume, { ...request, sessionId: id }).catch(async (error: unknown) => {
-                    throw (await isListed(connection, cwd, resumeId)) ? error : new SessionGoneError()
+                    throw (await isListed(connection, cwd, resumeId)) ? error : new SessionGoneError(driver.name)
                 })
                 configOptions = response.configOptions
             }
-            instance = new AgentSession(child, connection, id, configOptions ?? [], realFolders, namedFolders, supported, onEvent, stderr)
-            // codex-acp 默认由 Codex 自己审批，这里换成设定的模式。恢复的会话也会变回默认，同样要换。
+            instance = new AgentSession(driver, child, connection, id, configOptions ?? [], realFolders, namedFolders, supported, onEvent, stderr)
+            // agent 有自己的默认模式，比如 Codex 默认自己审批，这里换成设定的。恢复的会话也会变回默认，同样要换。
             // 失败时必须算启动失败：继续下去的话，界面写着 Ask me，实际却没有人来问用户
             await instance.setPermissionMode(permissionMode).catch((error: unknown) => {
-                throw new Error('Could not set the permission mode, so the chat was not started. The codex-acp version may be incompatible.', { cause: error })
+                throw new Error(`${driver.name} did not accept the permission of this chat, so it was not started. Choose another permission, or update ${driver.name}.`, { cause: error })
             })
             await instance.readEfforts()
             if (modelId !== undefined) await instance.useModel(modelId, effortId)
@@ -301,7 +299,7 @@ export class AgentSession {
         const gaveUp = new Promise<never>((_resolve, reject) => {
             giveUp = reject
         })
-        const timer = setTimeout(() => giveUp(new Error(`Codex did not start within ${START_TIMEOUT_MS / 1000} seconds. Try again.`)), START_TIMEOUT_MS)
+        const timer = setTimeout(() => giveUp(new Error(`${driver.name} did not start within ${START_TIMEOUT_MS / 1000} seconds. Try again.`)), START_TIMEOUT_MS)
         const handleAbort = (): void => giveUp(signal?.reason)
         signal?.addEventListener('abort', handleAbort)
 
@@ -313,7 +311,7 @@ export class AgentSession {
             connection.close()
             child.kill()
             if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
-                throw new Error('Codex needs you to sign in. Run `codex login` in a terminal, then try again.')
+                throw new Error(driver.signIn)
             }
             throw error
         } finally {
@@ -400,7 +398,7 @@ export class AgentSession {
     private takeOwnStep(update: SessionUpdate): AgentEvent | null | undefined {
         if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return undefined
         const { toolCallId, status } = update
-        const call = toOwnToolCall(update.rawInput)
+        const call = this.driver.toOwnToolCall(update)
         if (call) {
             const tool = this.tools.find(({ name }) => name === call.tool)
             this.ownCalls.set(toolCallId, tool?.describe(readArguments(tool, call.input)) ?? 'Save to the project')
@@ -462,7 +460,7 @@ export class AgentSession {
      * 从下一轮开始生效：正在进行的这一轮仍按原来的模式走完，想马上拦住它只能 cancel()。
      */
     async setPermissionMode(mode: PermissionMode): Promise<void> {
-        await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.id, modeId: CODEX_MODE_IDS[mode] })
+        await this.connection.agent.request(methods.agent.session.setMode, { sessionId: this.id, modeId: this.driver.modeIds[mode] })
     }
 
     /** 当前的模型设置。agent 不支持选模型时是 undefined */
@@ -471,7 +469,7 @@ export class AgentSession {
     }
 
     /**
-     * 切换模型，只影响这个会话，不改用户的 Codex 配置。从下一轮开始生效。
+     * 切换模型，只影响这个会话，不改用户的 agent 配置。从下一轮开始生效。
      * 返回切换后的整份设置：换模型后可选的推理强度可能变化，原来的强度不支持时 agent 会换一个。
      * agent 不接受时抛出错误，设置保持不变。
      */
@@ -549,7 +547,7 @@ export class AgentSession {
     }
 
     /**
-     * 关闭会话：不再接收消息，断开连接，结束 codex-acp 进程。之后这个对象不能再用。
+     * 关闭会话：不再接收消息，断开连接，结束 agent 进程。之后这个对象不能再用。
      * 如果有一轮正在进行，它会以 reason 为 'cancelled' 的 turn_end 结束。
      */
     close(): void {

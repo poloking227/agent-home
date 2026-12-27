@@ -1,75 +1,16 @@
 /**
- * 和 Codex 有关、换成别的 agent 就不适用的东西。
+ * 和 Codex 有关、换成别的 agent 就不适用的东西，合起来是文件最后的 codex。
  *
  * 启动会话需要的两样东西：
  * - 用户自己安装的 codex 命令（真正干活的程序）
  * - 项目依赖里 codex-acp 的入口文件（把 codex 包装成 ACP 协议的 Node 程序）
- *
- * 逻辑从 M0 脚本 scripts/acp-smoke.ts 搬过来，没有改动，只是从"脚本顶层代码"变成了"调用时才执行的函数"。
- * 由 session.ts 在启动会话时调用。
- *
- * 另外还有权限模式的翻译表 CODEX_MODE_IDS、让 Codex 忽略全局 AGENTS.md 的说明 globalAgentsMdNote，关掉它自带的 skill 列表的 codexConfig，怎么认命令 matchesCommand，以及怎么认 App 自己的工具 toOwnToolCall。
  */
-import { execFile } from 'node:child_process'
-import { access, constants, readFile, stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { promisify } from 'node:util'
-import type { AgentInfo } from './agent.ts'
+import type { AgentDriver } from './agentDriver.ts'
 import { TOOL_SERVER_NAME } from './agentTools.ts'
-import type { PermissionMode } from './permission.ts'
-import { isNotFound } from './storage.ts'
-
-const execFileAsync = promisify(execFile)
-const isWin = process.platform === 'win32'
-
-/**
- * 我们的权限模式对应 codex-acp 的哪个 mode（切换时发给它的 modeId）。
- * codex-acp 还有一个 'read-only'：改每个文件都要问用户，太打扰，没有提供。
- * 注意 codex-acp 自己的默认值是 'agent'，不是 'workspace-write'，所以会话启动后要主动切换一次。
- */
-export const CODEX_MODE_IDS: Record<PermissionMode, string> = {
-    ask: 'workspace-write',
-    auto: 'agent',
-    'full-access': 'agent-full-access',
-}
-
-/**
- * 找到 codex 命令，返回它的完整路径 command，找不到时是 undefined。
- * 优先用环境变量 CODEX_PATH；没有再到登录 shell 的 PATH 里找。
- *
- * searchPath 是查找时用的 PATH，运行 codex 时也要用它：用 npm 安装的 codex 是一个 Node 脚本，
- * 要能找到 node 才能运行，而从 Finder 或 Dock 打开的 App 自己的 PATH 里往往没有。
- *
- * 找不到时怎么办由调用方决定：core 是库，不能替调用方退出程序。
- *
- * 每次调用都会启动一次登录 shell 读取 PATH，大约要几百毫秒。
- */
-export async function findCodex(): Promise<{ command?: string; searchPath: string }> {
-    const searchPath = await loginShellPath()
-    return { command: process.env.CODEX_PATH || (await findOnPath('codex', searchPath)), searchPath }
-}
-
-/**
- * 查本机的 Codex 在哪、是什么版本，给界面显示。和会话一样用 findCodex 找，所以就是会话实际启动的那个。
- * 每次都重新查，要几百毫秒。不联网，不消耗用量。
- */
-export async function describeCodex(): Promise<AgentInfo> {
-    const { command, searchPath } = await findCodex()
-    const info: AgentInfo = { id: 'codex', name: 'Codex', path: command }
-    if (!command) return info
-    try {
-        const { stdout } = await execFileAsync(command, ['--version'], { timeout: 5_000, env: { ...process.env, PATH: searchPath } })
-        // 输出形如 codex-cli 0.172.0
-        return { ...info, version: /\d+\.\d+\S*/.exec(stdout)?.[0] }
-    } catch (error) {
-        // CODEX_PATH 指向的文件可能不存在，这时会话也启动不了，算找不到
-        if (isNotFound(error)) return { ...info, path: undefined }
-        console.warn('[codex] could not read the version:', error)
-        return info
-    }
-}
 
 /**
  * 返回 codex-acp 入口文件的完整路径。
@@ -119,15 +60,6 @@ export async function globalAgentsMdNote(cwd: string, codexHome = process.env.CO
 }
 
 /**
- * 一条消息是不是命令，比如 "/compact"。认法和 codex-acp 一样：不管大小写，斜杠前后可以有空格。
- * @param names codex-acp 报来的命令，不在里面的只是普通的文字，比如 "/login 打不开"。没有给的话，斜杠后面是一个词就算，"/Users/…" 这样的路径不算
- */
-export function matchesCommand(text: string, names?: string[]): boolean {
-    const name = /^\s*\/\s*([\w-]+)(?=\s|$)/.exec(text)?.[1]?.toLowerCase()
-    return name !== undefined && (names?.includes(name) ?? true)
-}
-
-/**
  * 一个步骤是不是在调用 App 给它的工具（见 agentTools.ts）。codex-acp 只在步骤刚开始时说明调用的是什么，后面的更新里没有。
  * @param rawInput ACP 的 tool_call 里的，每家 agent 写的都不一样
  */
@@ -146,51 +78,28 @@ async function readRegularFile(file: string): Promise<string> {
     }
 }
 
-/**
- * 读取登录 shell 里的 PATH（系统查找命令的目录列表）。
- * 原因：macOS 上从 Finder 或 Dock 打开的 App 拿不到终端里配置的 PATH，
- * 比如 Homebrew 的 /opt/homebrew/bin 不在里面，就会找不到 codex。
- * 做法：用 `zsh -ilc` 启动一个"登录 + 交互"的 shell，让它加载用户的配置后把 PATH 打印出来。
- * 前后加上标记字符串，是为了从可能混进来的其他输出（比如 shell 启动时打印的欢迎语）里准确截出 PATH。
- * 标记和 $PATH 要分开传给 printf：连在一起写时，标记开头的下划线会被 shell 当成变量名的一部分，读到的就是空值。
- * Windows 没有这个问题，直接用当前的 PATH。读取失败（超时等）时也退回当前的 PATH。
- */
-async function loginShellPath(): Promise<string> {
-    const current = process.env.PATH ?? ''
-    if (isWin) return current
-    const marker = '__AGENT_HOME_PATH__'
-    try {
-        const { stdout } = await execFileAsync(process.env.SHELL || '/bin/zsh', ['-ilc', `printf '%s%s%s' '${marker}' "$PATH" '${marker}'`], {
-            timeout: 10_000,
-        })
-        const found = stdout.split(marker)[1]
-        if (found) return `${found}${path.delimiter}${current}`
-    } catch {
-        // 读取失败就算了，用下面的当前 PATH 兜底
-    }
-    return current
-}
-
-/**
- * 在 searchPath 列出的目录里逐个查找 command，返回第一个找到的完整路径；都没有就返回 undefined。
- * Windows 上命令文件带扩展名（codex.cmd、codex.exe），所以要把 PATHEXT 里的每个扩展名都试一遍。
- */
-async function findOnPath(command: string, searchPath: string): Promise<string | undefined> {
-    const exts = isWin ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : ['']
-    const projectBin = path.join('node_modules', '.bin')
-    for (const dir of searchPath.split(path.delimiter)) {
-        // 跳过 node_modules/.bin：用 pnpm 运行脚本时，pnpm 会把它放在 PATH 最前面，
-        // 里面那个 codex 是 codex-acp 依赖带来的空壳（真正的程序被我们禁止下载了），不能用。
-        if (!dir || path.normalize(dir).endsWith(projectBin)) continue
-        for (const ext of exts) {
-            const candidate = path.join(dir, command + ext)
-            try {
-                await access(candidate, isWin ? constants.F_OK : constants.X_OK)
-                return candidate
-            } catch {
-                // 这个目录里没有，或者没有执行权限，接着找下一个
-            }
-        }
-    }
-    return undefined
+export const codex: AgentDriver = {
+    id: 'codex',
+    name: 'Codex',
+    program: { command: 'codex', override: 'CODEX_PATH' },
+    notFound: 'Codex CLI not found. Install it first (for example `brew install codex` or `npm install -g @openai/codex`).',
+    signIn: 'Codex needs you to sign in. Run `codex login` in a terminal, then try again.',
+    // codex-acp 是个 Node 程序，用当前正在运行的程序（process.execPath）来启动它，用户不需要另装 Node。
+    // 在 Electron 主进程里，process.execPath 是 Electron 本身，直接运行会再打开一个 App；
+    // 加上 ELECTRON_RUN_AS_NODE=1，它才会像普通的 node 一样只运行脚本。在普通 Node 里这个变量没有作用。
+    launch: (command, searchPath) => ({
+        command: process.execPath,
+        args: [codexAcpEntry()],
+        env: { ...process.env, PATH: searchPath, CODEX_PATH: command, CODEX_CONFIG: codexConfig(), ELECTRON_RUN_AS_NODE: '1' },
+    }),
+    startNote: (cwd) => globalAgentsMdNote(cwd),
+    toolTransport: (capabilities) => (capabilities?.mcpCapabilities?.acp ? 'acp' : undefined),
+    sessionExtras: (instructions, capabilities) => {
+        if (!instructions) return {}
+        return capabilities?.sessionCapabilities?.systemPrompt ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: instructions }] } } : undefined
+    },
+    // codex-acp 还有一个 'read-only'：改每个文件都要问用户，太打扰，没有提供。
+    // 它自己的默认值是 'agent'，不是 'workspace-write'，所以会话启动后要主动切换一次
+    modeIds: { ask: 'workspace-write', auto: 'agent', 'full-access': 'agent-full-access' },
+    toOwnToolCall: ({ rawInput }) => toOwnToolCall(rawInput),
 }

@@ -111,7 +111,7 @@ export function registerSessionHandlers(): void {
             // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
             const problem = await findFolderProblem(project.folders)
             if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
-            return { options: { folders: project.folders, permissionMode: bot.permissionMode, modelId: bot.modelId, effortId: bot.effortId }, role: toInstructions(bot) }
+            return { options: { agentId: 'codex', folders: project.folders, permissionMode: bot.permissionMode, modelId: bot.modelId, effortId: bot.effortId }, role: toInstructions(bot) }
         })
     })
 
@@ -131,7 +131,7 @@ export function registerSessionHandlers(): void {
             info.botId = saved.botId
             const problem = await findFolderProblem(saved.folders)
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
-            const options = { ...choice, folders: saved.folders, resumeId: saved.agentSessionId }
+            const options = { agentId: 'codex' as const, ...choice, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
             const { memory = '', docs = '', skills = '', saving = '' } = saved
             return { options, role: saved.instructions, known: { memory, docs, skills, saving } }

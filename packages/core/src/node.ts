@@ -6,7 +6,7 @@
  * 所以：类型和界面也能用的东西放 index.ts；要启动进程、读文件的东西放这里。
  */
 export { AgentSession, SessionGoneError, type AgentEventListener, type SessionOptions } from './session.ts'
-export { describeCodex } from './codex.ts'
+export { describeAgents } from './agents.ts'
 export { ProjectStore } from './projectStore.ts'
 export { SessionStore, type SessionRecorder, type StoredSession } from './sessionStore.ts'
 export { BotStore, isBotDraft } from './botStore.ts'
