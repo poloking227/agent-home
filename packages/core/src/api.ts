@@ -1,9 +1,9 @@
-import type { AgentInfo } from './agent.ts'
+import type { AgentId, AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
 import type { DeletedDoc, DiffLine, Doc, DocHistory, DocRef, FoundDoc, ProjectDocs, SaveDocResult } from './doc.ts'
 import type { MemorySavedEvent, SessionEvent } from './event.ts'
 import type { Memory, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMemoryResult } from './memory.ts'
-import type { ModelSettings } from './model.ts'
+import type { AgentModel, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
 import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.ts'
@@ -64,6 +64,11 @@ export type AgentHomeApi = {
 
     /** 支持的 agent 在本机的位置和版本，没有安装的也会返回，只是没有 path。每次都重新查，要几百毫秒 */
     listAgents: () => Promise<AgentInfo[]>
+    /**
+     * 不启动会话，问一个 agent 有哪些模型，编辑 bot 时用。要联网，可能要好几秒。
+     * 只有启动会话才知道的（Codex）返回 null，这时用上一次会话给的。没有安装、没有登录，或者问不到时抛出错误
+     */
+    listModels: (agentId: AgentId) => Promise<AgentModel[] | null>
 
     /** 项目的全部 bot，自带的 General 在最前，其余先建的在前 */
     listBots: (projectId: string) => Promise<Bot[]>
@@ -153,10 +158,10 @@ export type AgentHomeApi = {
     saveSkills: (projectId: string, names: string[]) => Promise<SaveSkillsResult>
 
     /**
-     * 和项目里的一个 bot 开始会话（背后目前固定是 Codex），要等几秒；太久没启动好会返回失败。
+     * 和项目里的一个 bot 开始会话，用 bot 设定的 agent，要等几秒；太久没启动好会返回失败。
      * agent 能读写项目的全部文件夹，按 bot 的职责、模型和权限启动，并带上项目的记忆，以及文档和 skill 的列表。之后修改项目或 bot，不影响已经启动的会话。
      * sessionId 由主进程生成；会话在发起它的窗口关闭或刷新时、或 App 退出时自动关闭。
-     * agent 能用 App 的工具改项目的记忆和文档，不会来问；改了什么会收到 memory_saved 和 doc_saved。Codex 太旧时没有这些工具。
+     * agent 能用 App 的工具改项目的记忆和文档，不会来问；改了什么会收到 memory_saved 和 doc_saved。agent 太旧时可能没有这些工具。
      * 发出第一条消息时才保存，之后的聊天记录边聊边存。
      */
     createSession: (projectId: string, botId: string) => Promise<CreateSessionResult>
@@ -167,7 +172,7 @@ export type AgentHomeApi = {
     readSession: (projectId: string, sessionId: string) => Promise<HistoryEntry[]>
     /**
      * 恢复一个保存过的会话，之后就能接着发消息，sessionId 不变。会启动 agent，正常不到一秒。
-     * 文件夹和 bot 的职责用会话开始时的，权限和模型用 choice 里的。会话正开着时返回失败。
+     * agent、文件夹和 bot 的职责用会话开始时的，权限和模型用 choice 里的。会话正开着时返回失败。
      */
     resumeSession: (projectId: string, sessionId: string, choice: SessionChoice) => Promise<CreateSessionResult>
     /** 删除会话和它的聊天记录，不能撤销，正在运行的会停下来。agent 自己保存的那一份不动。不存在时忽略 */

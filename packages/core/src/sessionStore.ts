@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { DEFAULT_AGENT, isAgentId } from './agent.ts'
 import { isLineCount } from './docHistory.ts'
 import { isMemoryChange } from './memory.ts'
 import { isPermissionMode } from './permission.ts'
@@ -43,7 +44,7 @@ export class SessionStore {
     /** 项目的全部会话，没有排序。某个读不出来就跳过并记日志；整个目录读不出来时抛出错误 */
     async list(projectId: string): Promise<SavedSession[]> {
         const stored = await this.readAll(projectId)
-        return stored.map(({ id, botId, title, folders, permissionMode, modelSettings, updatedAt }) => ({ id, botId, title, folders, permissionMode, modelSettings, updatedAt }))
+        return stored.map(({ id, botId, agentId, title, folders, permissionMode, modelSettings, updatedAt }) => ({ id, botId, agentId, title, folders, permissionMode, modelSettings, updatedAt }))
     }
 
     async get(projectId: string, id: string): Promise<StoredSession | undefined> {
@@ -51,8 +52,8 @@ export class SessionStore {
         if (!folder) return undefined
         try {
             const data: unknown = JSON.parse(await readFile(path.join(folder, 'meta.json'), 'utf8'))
-            // 模型设定坏了不影响看记录，去掉它，恢复时用默认的
-            if (isStoredSession(data) && data.id === id) return { ...data, modelSettings: isModelSettings(data.modelSettings) ? data.modelSettings : undefined }
+            // 能选 agent 之前的会话没有写用哪个，都是 Codex。模型设定坏了不影响看记录，去掉它，恢复时用默认的
+            if (isStoredSession(data) && data.id === id) return { ...data, agentId: data.agentId ?? DEFAULT_AGENT, modelSettings: isModelSettings(data.modelSettings) ? data.modelSettings : undefined }
             console.warn(`[session-store] meta.json of ${id} has unexpected content, skipped`)
         } catch (error) {
             // 不存在是正常的：会话刚被删掉
@@ -261,11 +262,12 @@ function isPermissionOption(value: unknown): boolean {
 }
 
 /** 不检查 modelSettings，由调用方单独处理 */
-function isStoredSession(data: unknown): data is StoredSession {
+function isStoredSession(data: unknown): data is Omit<StoredSession, 'agentId'> & Partial<Pick<StoredSession, 'agentId'>> {
     if (!isObject(data)) return false
-    const { id, botId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, skills, saving } = data
+    const { id, botId, agentId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, skills, saving } = data
     return (
         [id, botId, title, agentSessionId].every(isText) &&
+        (agentId === undefined || isAgentId(agentId)) &&
         typeof updatedAt === 'number' &&
         isOptionalText(instructions) &&
         [memory, docs, skills, saving].every((known) => known === null || isOptionalText(known)) &&

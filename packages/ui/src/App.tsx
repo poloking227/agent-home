@@ -1,5 +1,6 @@
 import type { Bot, FoundDoc, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
+import { AGENTS } from './agents'
 import { findDoc, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
@@ -110,7 +111,7 @@ export function App() {
             chat.addSaved(next.id, saved)
             setBots(loaded)
             const nextBot = loaded.find((item) => item.id === nextBotId) ?? loaded[0]
-            if (nextBot) showBot(next, nextBot.id)
+            if (nextBot) showBot(next, nextBot)
         } catch (error) {
             console.error('[projects] opening failed:', error)
             if (openingRef.current !== opening) return
@@ -126,15 +127,15 @@ export function App() {
     }
 
     /** 进入某个项目里某个 bot 的页面 */
-    function showBot(next: Project, nextBotId: string) {
+    function showBot(next: Project, nextBot: Bot) {
         // 别的 bot 的草稿不留着：每个草稿背后都是一个 agent 进程
-        chat.remove((item) => item.draft && !(item.projectId === next.id && item.botId === nextBotId))
+        chat.remove((item) => item.draft && !(item.projectId === next.id && item.botId === nextBot.id))
         setProjectId(next.id)
-        setBotId(nextBotId)
+        setBotId(nextBot.id)
         setOpenSessionId(null)
         setAsset(null)
-        saveLastPlace({ projectId: next.id, botId: nextBotId })
-        chat.openDraft(next, nextBotId)
+        saveLastPlace({ projectId: next.id, botId: nextBot.id })
+        chat.openDraft(next, nextBot)
     }
 
     /** 打开项目的 Docs、Memory 或 Skills 页面。草稿不留着：回到 bot 的页面时会重新启动，那时带上的就是新的记忆、文档和 skill */
@@ -194,7 +195,7 @@ export function App() {
         // Docs 页面要是跟着重新开始，从列表开始：原来从聊天里点过来的那一篇，这时可能打不开了
         setDocsVisit(({ count }) => ({ count }))
         chat.remove((item) => item.draft && item.projectId === changed.id && (sharingChanged || !sameFolders(item.folders, changed.folders)))
-        if (bot && openSessionId === null && asset === null) chat.openDraft(changed, bot.id)
+        if (bot && openSessionId === null && asset === null) chat.openDraft(changed, bot)
     }
 
     function handleDeleted(deleted: Project) {
@@ -213,7 +214,7 @@ export function App() {
         setBots((prev) => (prev.some((item) => item.id === saved.id) ? prev.map((item) => (item.id === saved.id ? saved : item)) : [...prev, saved]))
         // 草稿是按原来的设定启动的，换一个新的；已经聊过的会话不受影响
         chat.remove((item) => item.draft && item.projectId === owner.id && item.botId === saved.id)
-        showBot(owner, saved.id)
+        showBot(owner, saved)
     }
 
     function handleBotDeleted(owner: Project, deleted: Bot) {
@@ -221,13 +222,14 @@ export function App() {
         chat.remove((item) => item.projectId === owner.id && item.botId === deleted.id)
         const rest = bots.filter((item) => item.id !== deleted.id)
         setBots(rest)
-        if (rest[0]) showBot(owner, rest[0].id)
+        if (rest[0]) showBot(owner, rest[0])
     }
 
     function handleChatDeleted(owner: Project, deleted: SessionView) {
         setDialog(null)
         chat.remove((item) => item.id === deleted.id)
-        if (deleted.id === openSessionId) showBot(owner, deleted.botId)
+        const owned = bots.find((item) => item.id === deleted.botId)
+        if (deleted.id === openSessionId && owned) showBot(owner, owned)
     }
 
     /** 会话接不上了，换一个新的：回到 bot 的页面，没发出去的话放进输入框，包括发出后又接着写的 */
@@ -236,7 +238,8 @@ export function App() {
         const texts = [unsentRef.current.get(key), chat.takeUnsent(from.id), unsentRef.current.get(textKey(from))]
         unsentRef.current.delete(textKey(from))
         unsentRef.current.set(key, texts.filter(Boolean).join('\n'))
-        showBot(owner, from.botId)
+        const next = bots.find((item) => item.id === from.botId)
+        if (next) showBot(owner, next)
     }
 
     /** 用在 Docs 和 Memory 页面的 key 里：在那里打开或者关掉了共享，或者换了主文件夹，团队的也跟着变，要重新读。没共享的不用 */
@@ -273,7 +276,8 @@ export function App() {
                 onNewBot={() => openDialog('new-bot')}
                 onOpenBot={(id) => {
                     cancelOpening()
-                    if (project) showBot(project, id)
+                    const next = bots.find((item) => item.id === id)
+                    if (project && next) showBot(project, next)
                 }}
                 onOpenSession={(item) => {
                     cancelOpening()
@@ -374,6 +378,7 @@ export function App() {
                     bot={dialog === 'edit-bot' ? bot : undefined}
                     bots={bots}
                     models={chat.models}
+                    onAskModels={(agentId) => void chat.askModels(agentId)}
                     onSaved={(saved) => handleBotSaved(project, saved)}
                     onDelete={dialog === 'edit-bot' ? () => setDialog('delete-bot') : undefined}
                     onClose={() => setDialog(null)}
@@ -387,7 +392,7 @@ export function App() {
                     onDelete={() => (deleting.sessionId ? window.agentHome?.deleteSession(project.id, deleting.sessionId) : undefined)}
                     onDeleted={() => handleChatDeleted(project, deleting)}
                     onClose={() => setDialog(null)}
-                    note={`Files it changed stay as they are. ${deleting.agentName} keeps its own copy of the chat.`}
+                    note={`Files it changed stay as they are. ${AGENTS[deleting.agentId].name} keeps its own copy of the chat.`}
                 >
                     “{deleting.title}” will be removed from Agent Home.{deleting.running && ' It is still running and will be stopped.'} This cannot be undone.
                 </DeleteDialog>

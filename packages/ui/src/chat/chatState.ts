@@ -1,5 +1,7 @@
 import type {
     AgentEvent,
+    AgentId,
+    Bot,
     CreateSessionResult,
     DocSavedEvent,
     HistoryEntry,
@@ -16,6 +18,7 @@ import type {
     ToolCallKind,
     UndoMemoryResult,
 } from '@agent-home/core'
+import { AGENTS } from '../agents.ts'
 
 /**
  * 聊天记录里的一项，界面按 kind 决定怎么画。
@@ -99,8 +102,8 @@ export type SessionView = {
     title: string
     /** 启动时有什么没能照 bot 的设定来，可以直接显示。用户换了模型或者发了消息，就算看到了，清除；只换推理强度时保留 */
     notice?: string
-    /** 背后干活的 agent。平时界面上显示 bot 的名字，只有启动和启动失败时才提到它 */
-    agentName: string
+    /** 背后干活的 agent，会话开始以后不变，就算 bot 换了别的。平时界面上显示 bot 的名字，只有启动和启动失败时才提到它 */
+    agentId: AgentId
     /** 属于哪个项目、和哪个 bot 聊，新建后不变 */
     projectId: string
     botId: string
@@ -231,15 +234,18 @@ function appendText(session: SessionView, kind: 'agent' | 'thought', messageId: 
     return { ...session, items: [...session.items, { kind, id: makeId(kind), messageId, text }] }
 }
 
-/** 新建一个还在启动的会话，等主进程返回结果后再用 finishStarting 更新 */
-export function startingSession(project: Project, botId: string): SessionView {
-    return { id: makeId('session'), status: 'starting', draft: true, sent: false, updatedAt: Date.now(), title: NEW_SESSION_TITLE, agentName: 'Codex', projectId: project.id, botId, folders: project.folders, running: false, items: [] }
+/**
+ * 新建一个草稿。status 是 starting 的要马上启动，等主进程返回结果后再用 finishStarting 更新；
+ * 是 idle 的等有了第一条消息再启动，见 AGENTS 的 startsEarly
+ */
+export function draftSession(project: Project, { id: botId, agentId }: Pick<Bot, 'id' | 'agentId'>): SessionView {
+    return { id: makeId('session'), status: AGENTS[agentId].startsEarly ? 'starting' : 'idle', draft: true, sent: false, updatedAt: Date.now(), title: NEW_SESSION_TITLE, agentId, projectId: project.id, botId, folders: project.folders, running: false, items: [] }
 }
 
 /** 把保存过的会话变成界面用的格式。聊天记录还没读，agent 也没有启动 */
 export function savedSessionView(projectId: string, saved: SavedSession): SessionView {
-    const { id, botId, title, folders, permissionMode, modelSettings, updatedAt } = saved
-    return { id, sessionId: id, status: 'idle', draft: false, sent: true, history: 'unloaded', updatedAt, title, agentName: 'Codex', projectId, botId, folders, permissionMode, modelSettings, running: false, items: [] }
+    const { id, botId, agentId, title, folders, permissionMode, modelSettings, updatedAt } = saved
+    return { id, sessionId: id, status: 'idle', draft: false, sent: true, history: 'unloaded', updatedAt, title, agentId, projectId, botId, folders, permissionMode, modelSettings, running: false, items: [] }
 }
 
 /** 读聊天记录的进展。id 是界面自己的 id */

@@ -1,3 +1,4 @@
+import type { AgentId } from './agent'
 import type { PermissionMode } from './permission'
 
 /**
@@ -21,7 +22,9 @@ export type Bot = {
     icon: BotIcon | 'classic'
     /** 它做什么，用户自己写的，每次新会话都会告诉 agent。可以是空的 */
     instructions: string
-    /** 新会话用的模型，来自 ModelSettings.models。没有就用 agent 自己的默认模型 */
+    /** 新会话用哪个 agent。改了以后，以前的会话仍然用原来的 */
+    agentId: AgentId
+    /** 新会话用的模型，来自 ModelSettings.models。各家的不一样，换 agent 时要去掉。没有就用 agent 自己的默认模型 */
     modelId?: string
     /** 新会话用的推理强度，只和 modelId 一起出现：不同模型支持的强度不一样，单独存没有意义 */
     effortId?: string

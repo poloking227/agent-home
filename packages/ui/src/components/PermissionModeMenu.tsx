@@ -1,8 +1,10 @@
-import type { PermissionMode } from '@agent-home/core'
+import type { AgentId, PermissionMode } from '@agent-home/core'
 import { CheckIcon, ShieldIcon } from './icons'
 import { usePopupMenu } from './usePopupMenu'
 
 type PermissionModeMenuProps = {
+    /** 说明按这个 agent 实际的做法写 */
+    agentId: AgentId
     /** 当前的权限模式 */
     mode: PermissionMode
     /** 是否正在进行一轮对话；切换要到下一轮才生效，菜单里会提示 */
@@ -10,12 +12,20 @@ type PermissionModeMenuProps = {
     onChange: (mode: PermissionMode) => void
 }
 
-/** 可选的几种权限模式，按从严到宽排列。编辑 bot 的窗口也用它 */
+/** 可选的几种权限模式，按从严到宽排列。编辑 bot 的窗口也用它。说明写的是 Codex 的做法，别家不一样的写在 OTHER_DESCRIPTIONS */
 export const PERMISSION_MODES: { mode: PermissionMode; label: string; description: string }[] = [
     { mode: 'ask', label: 'Ask me', description: 'Can edit files in the folder. Asks before using the network or editing files elsewhere.' },
     { mode: 'auto', label: 'Auto review', description: 'The agent decides whether to allow network use or edits outside the folder.' },
     { mode: 'full-access', label: 'Full access', description: 'Runs any command and edits any file without asking.' },
 ]
+
+/** Antigravity 没有沙箱，所以每条命令都要问 */
+const OTHER_DESCRIPTIONS: Partial<Record<AgentId, Partial<Record<PermissionMode, string>>>> = {
+    antigravity: {
+        ask: 'Can edit files in the folder. Asks before running any command or editing files elsewhere.',
+        auto: 'The agent runs commands it considers safe, and asks before anything that cannot be undone.',
+    },
+}
 
 /** 权限模式在界面上的名字 */
 export function permissionModeLabel(mode: PermissionMode): string {
@@ -23,7 +33,7 @@ export function permissionModeLabel(mode: PermissionMode): string {
 }
 
 /** 输入框里的权限模式按钮，点开后向上弹出菜单 */
-export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMenuProps) {
+export function PermissionModeMenu({ agentId, mode, running, onChange }: PermissionModeMenuProps) {
     const { open, setOpen, rootRef } = usePopupMenu()
 
     function choose(next: PermissionMode) {
@@ -62,7 +72,7 @@ export function PermissionModeMenu({ mode, running, onChange }: PermissionModeMe
                                 <CheckIcon className={`mt-0.5 size-4 shrink-0 text-link ${selected ? '' : 'invisible'}`} />
                                 <span>
                                     <span className={`block ${item.mode === 'full-access' ? 'text-bad' : ''}`}>{item.label}</span>
-                                    <span className={`mt-0.5 block text-xs ${selected ? 'text-ink-2' : 'text-ink-3'}`}>{item.description}</span>
+                                    <span className={`mt-0.5 block text-xs ${selected ? 'text-ink-2' : 'text-ink-3'}`}>{OTHER_DESCRIPTIONS[agentId]?.[item.mode] ?? item.description}</span>
                                 </span>
                             </button>
                         )

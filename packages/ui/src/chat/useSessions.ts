@@ -1,12 +1,14 @@
-import type { AgentModel, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, SavedSession, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, AgentModel, Bot, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, SavedSession, UndoMemoryResult } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { createSession, moveMemory, readSession, resumeSession, undoMemory } from '../bridge'
+import type { AgentModels } from '../agents'
+import { createSession, listModels, moveMemory, readSession, resumeSession, undoMemory } from '../bridge'
 import {
     addUserMessage,
     applyEvent,
     changeModelSettings,
     changePermissionMode,
     choosePermission,
+    draftSession,
     dropUnsentMessage,
     endTurnLocally,
     failSwitch,
@@ -19,7 +21,6 @@ import {
     savedSessionView,
     setHistoryState,
     setStatus,
-    startingSession,
     unsentMessage,
     type SessionView,
 } from './chatState'
@@ -28,7 +29,8 @@ import {
  * 所有会话的数据，以及对它们的操作。App 用它，自己只管项目和当前显示哪个画面。
  *
  * "草稿"是还没发过消息的会话：打开 bot 的页面时就在后台启动好，这样模型菜单有内容可选，
- * 发第一条消息也不用等。它不出现在侧栏里，发了消息才算正式的会话。每个草稿背后都有一个占两三百 MB 内存的 agent，
+ * 发第一条消息也不用等。有的 agent 不能提前启动，见 AGENTS 的 startsEarly。
+ * 草稿不出现在侧栏里，发了消息才算正式的会话。每个启动了的草稿背后都有一个占两三百 MB 内存的 agent，
  * 所以离开 bot 的页面就要关掉（App 负责），同时最多只有一个。
  *
  * 下面的参数 id 都是界面自己的 id（SessionView.id），不是主进程给的 sessionId。
@@ -41,8 +43,10 @@ import {
  */
 export function useSessions(viewedId: string | null) {
     const [sessions, setSessions] = useState<SessionView[]>([])
-    /** agent 最近一次给出的模型列表，编辑 bot 时用。单独记下来：会话关掉以后还能用，不用等新的启动好 */
-    const [models, setModels] = useState<AgentModel[]>()
+    /** 每个 agent 最近一次给出的模型列表，编辑 bot 时用。单独记下来：会话关掉以后还能用，不用等新的启动好 */
+    const [models, setModels] = useState<AgentModels>({})
+    /** 正在问的，免得来回切换 agent 时重复问 */
+    const askingModels = useRef(new Set<AgentId>())
     /**
      * 和 state 一样的内容，但随时能读到最新的。启动会话要等几秒，等完以后函数里的 sessions 还是几秒前的旧数据。
      * 所以改数据一律用 update，不要直接用 setSessions，两份才不会不一致。
@@ -92,7 +96,7 @@ export function useSessions(viewedId: string | null) {
     }
 
     /** 启动 agent，把结果记到会话上：发过消息的恢复，其他的新建。会话在等待期间可能已经被丢弃 */
-    async function launch({ id, sessionId, sent, projectId, botId, permissionMode = 'ask', modelSettings }: SessionView) {
+    async function launch({ id, sessionId, sent, projectId, botId, agentId, permissionMode = 'ask', modelSettings }: SessionView) {
         const started = sent && sessionId
             ? resumeSession(projectId, sessionId, { permissionMode, modelId: modelSettings?.modelId, effortId: modelSettings?.effortId })
             : createSession(projectId, botId)
@@ -101,7 +105,7 @@ export function useSessions(viewedId: string | null) {
             console.error('[sessions] starting failed:', error)
             return { ok: false, error: 'The chat could not be started.' }
         })
-        if (result.ok && result.modelSettings) setModels(result.modelSettings.models)
+        if (result.ok && result.modelSettings) rememberModels(agentId, result.modelSettings.models)
         if (!find(id)) {
             // 没人要这个会话了，不关掉的话 agent 进程会一直留着
             if (result.ok) void window.agentHome?.closeSession(result.sessionId)
@@ -111,6 +115,25 @@ export function useSessions(viewedId: string | null) {
         // 启动期间用户已经发了消息，现在补发。读最新的数据：用户可能又点了停止
         const session = find(id)
         if (result.ok && session?.running) deliver(result.sessionId, session)
+    }
+
+    function rememberModels(agentId: AgentId, list: AgentModel[]) {
+        setModels((prev) => ({ ...prev, [agentId]: list }))
+    }
+
+    /** 编辑 bot 时选了这个 agent，还不知道它有哪些模型的话去问一次。问不到也没关系，还能用默认的 */
+    async function askModels(agentId: AgentId) {
+        if (models[agentId] || askingModels.current.has(agentId)) return
+        askingModels.current.add(agentId)
+        try {
+            const list = await listModels(agentId)
+            // 问的时候可能有会话启动好了，以会话给的为准
+            if (list) setModels((prev) => ({ [agentId]: list, ...prev }))
+        } catch (error) {
+            console.warn('[agents] could not list the models:', error)
+        } finally {
+            askingModels.current.delete(agentId)
+        }
     }
 
     /** 把会话里还没交出去的那条消息交给主进程 */
@@ -125,12 +148,12 @@ export function useSessions(viewedId: string | null) {
         })
     }
 
-    /** 保证这个 bot 有一个草稿，没有就新建并启动 */
-    function openDraft(project: Project, botId: string) {
-        if (latest.current.some((session) => session.draft && session.projectId === project.id && session.botId === botId)) return
-        const session = startingSession(project, botId)
+    /** 保证这个 bot 有一个草稿，没有就新建，能提前启动的马上启动 */
+    function openDraft(project: Project, bot: Bot) {
+        if (latest.current.some((session) => session.draft && session.projectId === project.id && session.botId === bot.id)) return
+        const session = draftSession(project, bot)
         update((prev) => [...prev, session])
-        void launch(session)
+        if (session.status === 'starting') void launch(session)
     }
 
     /** 从界面上去掉符合条件的会话，并结束它们的 agent */
@@ -246,7 +269,7 @@ export function useSessions(viewedId: string | null) {
     }
 
     /** 模型和推理强度的切换共用。expected 是 agent 没有启动时，直接记在界面上的设置 */
-    async function switchModel({ id, sessionId, status }: SessionView, expected: ModelSettings | undefined, change: (sessionId: string) => Promise<ModelSettings> | undefined) {
+    async function switchModel({ id, sessionId, agentId, status }: SessionView, expected: ModelSettings | undefined, change: (sessionId: string) => Promise<ModelSettings> | undefined) {
         if (status === 'idle' || status === 'failed') {
             if (expected) update((prev) => changeModelSettings(prev, id, expected))
             return
@@ -255,7 +278,7 @@ export function useSessions(viewedId: string | null) {
             if (status !== 'ready' || !sessionId) throw new Error('The agent is not ready')
             const settings = await change(sessionId)
             if (!settings) return
-            setModels(settings.models)
+            rememberModels(agentId, settings.models)
             update((prev) => changeModelSettings(prev, id, settings))
         } catch (error) {
             console.error('[sessions] switching model failed:', error)
@@ -263,5 +286,5 @@ export function useSessions(viewedId: string | null) {
         }
     }
 
-    return { sessions, models, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, moveSaved, changeMode, changeModel, changeEffort }
+    return { sessions, models, askModels, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, moveSaved, changeMode, changeModel, changeEffort }
 }

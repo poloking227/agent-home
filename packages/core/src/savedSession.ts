@@ -1,3 +1,4 @@
+import type { AgentId } from './agent'
 import type { MemoryMovedEvent, MemoryUndoneEvent, SessionEvent } from './event'
 import type { ModelSettings } from './model'
 import type { PermissionMode } from './permission'
@@ -7,6 +8,8 @@ export type SavedSession = {
     /** 就是创建时的 sessionId，恢复以后也不变 */
     id: string
     botId: string
+    /** 用的是哪个 agent。会话的内容在它那里，所以之后 bot 换了 agent，这里也不变 */
+    agentId: AgentId
     /** 第一条消息的第一行 */
     title: string
     /** 会话开始时项目的文件夹。之后修改项目不影响它，恢复时仍用这些 */

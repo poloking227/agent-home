@@ -1,4 +1,4 @@
-import type { ModelSettings, PermissionMode } from '@agent-home/core'
+import type { AgentId, ModelSettings, PermissionMode } from '@agent-home/core'
 import { useState, type KeyboardEvent } from 'react'
 import { ArrowUpIcon, StopIcon } from './icons'
 import { ModelMenu, modelLabel } from './ModelMenu'
@@ -6,6 +6,8 @@ import { PermissionModeMenu, permissionModeLabel } from './PermissionModeMenu'
 
 type ComposerProps = {
     botName: string
+    /** 权限的说明每家不一样 */
+    agentId: AgentId
     /** 打开时输入框里已有的文字。之后的变化由 Composer 自己管，用 onTextChange 通知外面记下来 */
     initialText: string
     onTextChange: (text: string) => void
@@ -30,6 +32,7 @@ type ComposerProps = {
 /** 底部的输入框。正在输入的文字只有它自己关心，所以用它自己的 state 保存 */
 export function Composer({
     botName,
+    agentId,
     initialText,
     onTextChange,
     running,
@@ -96,7 +99,7 @@ export function Composer({
                     />
                     {/* min-h：会话没准备好时没有左边的按钮，高度也不变，启动完不会跳一下 */}
                     <div className="mt-2 flex min-h-7.5 items-center gap-0.5">
-                        {permissionMode && <PermissionModeMenu mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
+                        {permissionMode && <PermissionModeMenu agentId={agentId} mode={permissionMode} running={running} onChange={onChangePermissionMode} />}
                         {modelSettings && <ModelMenu settings={modelSettings} running={running} onChangeModel={onChangeModel} onChangeEffort={onChangeEffort} />}
                         {running ? (
                             <button type="button" onClick={onStop} title="Stop" className="ml-auto flex size-7.5 shrink-0 items-center justify-center rounded-lg bg-ink text-on-ink transition-colors duration-150 hover:bg-ink/85">

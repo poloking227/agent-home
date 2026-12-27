@@ -1,6 +1,6 @@
 # Agent Home
 
-一个桌面 App，把本地的 coding agent（Claude Code、Codex、Gemini CLI 等）接进来，在统一的窗口里聊天。
+一个桌面 App，把本地的 coding agent 接进来，在统一的窗口里聊天。现在支持 Codex 和 Antigravity，以后会接入 Claude Code 等更多的。
 
 技术栈：Electron + React + TypeScript，pnpm workspace。
 

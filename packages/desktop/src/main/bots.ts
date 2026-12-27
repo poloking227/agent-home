@@ -1,13 +1,14 @@
 import { ipcMain } from 'electron'
 import type { Bot, SaveBotResult } from '@agent-home/core'
 import { BotStore, isBotDraft } from '@agent-home/core/node'
+import { generalAgent } from './agents'
 import { projectStore } from './projects'
 import { sessionStore } from './sessionStore'
 
 /**
  * 主进程里的 Bot 管理：把 core 的 BotStore 接到 IPC 上。
  */
-export const botStore = new BotStore(projectStore)
+export const botStore = new BotStore(projectStore, generalAgent)
 
 /**
  * 登记 Bot 相关的 IPC 频道，要在创建窗口之前调用。

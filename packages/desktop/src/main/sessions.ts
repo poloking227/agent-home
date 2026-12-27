@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { Bot, CreateSessionResult, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, Bot, CreateSessionResult, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoMemoryResult } from '@agent-home/core'
 import {
     AgentSession,
     Briefing,
@@ -46,6 +46,7 @@ type SessionInfo = {
 /** 一个开着的会话 */
 type OpenSession = SessionInfo & {
     session: AgentSession
+    agentId: AgentId
     /** bot 的职责，第一次保存时要写下来。没写职责的没有 */
     role?: string
     /** agent 改记忆和文档用的工具，每一轮开始时要告诉它 */
@@ -111,7 +112,7 @@ export function registerSessionHandlers(): void {
             // 保存之后文件夹可能被移走，或者符号链接指到了别处，启动前再检查一遍
             const problem = await findFolderProblem(project.folders)
             if (problem) throw new Error(`${problem} You can change the folders in Project settings.`)
-            return { options: { agentId: 'codex', folders: project.folders, permissionMode: bot.permissionMode, modelId: bot.modelId, effortId: bot.effortId }, role: toInstructions(bot) }
+            return { options: { agentId: bot.agentId, folders: project.folders, permissionMode: bot.permissionMode, modelId: bot.modelId, effortId: bot.effortId }, role: toInstructions(bot) }
         })
     })
 
@@ -131,7 +132,7 @@ export function registerSessionHandlers(): void {
             info.botId = saved.botId
             const problem = await findFolderProblem(saved.folders)
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
-            const options = { agentId: 'codex' as const, ...choice, folders: saved.folders, resumeId: saved.agentSessionId }
+            const options = { ...choice, agentId: saved.agentId, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
             const { memory = '', docs = '', skills = '', saving = '' } = saved
             return { options, role: saved.instructions, known: { memory, docs, skills, saving } }
@@ -343,7 +344,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
         const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
-        const open: OpenSession = { ...info, session, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder }
+        const open: OpenSession = { ...info, session, agentId: options.agentId, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder }
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
@@ -376,10 +377,11 @@ async function saveMessage(open: OpenSession, text: string): Promise<void> {
         saveSettings(open, Date.now())
         return
     }
-    const { id, projectId, botId, session, role, permissionMode } = open
+    const { id, projectId, botId, session, agentId, role, permissionMode } = open
     const stored: StoredSession = {
         id,
         botId,
+        agentId,
         title: text.trim().split('\n')[0] ?? '',
         folders: session.folders,
         permissionMode,

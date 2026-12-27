@@ -25,6 +25,7 @@ async function createSession(t: TestContext): Promise<Saved> {
     const session: StoredSession = {
         id: ID,
         botId: 'general',
+        agentId: 'antigravity',
         title: 'hi',
         folders: [workspace.app],
         permissionMode: 'ask',
@@ -38,7 +39,19 @@ async function createSession(t: TestContext): Promise<Saved> {
 
 test('the list leaves out what only the main process needs', async (t) => {
     const { store, projectId, app } = await createSession(t)
-    assert.deepEqual(await store.list(projectId), [{ id: ID, botId: 'general', title: 'hi', folders: [app], permissionMode: 'ask', modelSettings: undefined, updatedAt: 1 }])
+    assert.deepEqual(await store.list(projectId), [{ id: ID, botId: 'general', agentId: 'antigravity', title: 'hi', folders: [app], permissionMode: 'ask', modelSettings: undefined, updatedAt: 1 }])
+})
+
+test('a chat saved before there was a choice of agents was with Codex', async (t) => {
+    const { store, projectId, session, folder } = await createSession(t)
+    const warnings = muteConsole(t, 'warn')
+    await writeFile(path.join(folder, 'meta.json'), JSON.stringify({ ...session, agentId: undefined }))
+    assert.equal((await store.get(projectId, ID))?.agentId, 'codex')
+    assert.equal((await store.list(projectId))[0]?.agentId, 'codex')
+    // 以后的版本才支持的 agent，现在打不开，不能当成 Codex 去恢复
+    await writeFile(path.join(folder, 'meta.json'), JSON.stringify({ ...session, agentId: 'later' }))
+    assert.equal(await store.get(projectId, ID), undefined)
+    assert.equal(warnings(), 1)
 })
 
 test('changing a session keeps the rest of it', async (t) => {
