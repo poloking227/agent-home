@@ -184,11 +184,11 @@ export function registerSessionHandlers(): void {
             return
         }
         // 命令不能带，留到下一条消息。读不出来时照常发，agent 仍然用它知道的那份
-        // 只有团队的记忆读不出来也算：只发自己的话，agent 会以为团队的都没有了
-        const latest = { memory: memory.sharedFailed ? undefined : memory.text, docs, skills: skills?.list }
+        // 只有团队的那份读不出来也算：只发自己的话，agent 会以为团队的都没有了
+        const latest = { memory: memory.sharedFailed ? undefined : memory.text, docs: docs.sharedFailed ? undefined : docs.text, skills: skills?.list }
         const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update(latest))
         for (const event of update?.events ?? []) open.send(event)
-        if (skills) open.session.namedFolders = namedFoldersOf(docsFolder, skills.folders)
+        if (skills) open.session.namedFolders = namedFoldersOf([docsFolder, docs.teamFolder], skills.folders)
         open.tools.startTurn()
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
@@ -320,9 +320,10 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         ])
         starting.signal.throwIfAborted()
         // 恢复的会话也用现在的：agent 暂时还是照以前的做，但压缩聊天内容以后，会用这里的重新开头
-        // 团队的记忆读不出来时，新会话只带自己的；恢复的还是用它知道的那份，说不准它知道哪份时才只带自己的
+        // 团队的那份读不出来时，新会话只带自己的；恢复的还是用它知道的那份，说不准它知道哪份时才只带自己的
         const memoryAtStart = (known && memory.sharedFailed ? known.memory : undefined) ?? memory.text ?? known?.memory ?? ''
-        const atStart: ProjectNotes = { memory: memoryAtStart, docs: docs ?? known?.docs ?? '', skills: skills?.list ?? known?.skills ?? '' }
+        const docsAtStart = (known && docs.sharedFailed ? known.docs : undefined) ?? docs.text ?? known?.docs ?? ''
+        const atStart: ProjectNotes = { memory: memoryAtStart, docs: docsAtStart, skills: skills?.list ?? known?.skills ?? '' }
         const tools = new ProjectTools({
             projectId: info.projectId,
             memory: memoryStore,
@@ -337,7 +338,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
             },
         })
         const instructions = (hasTools: boolean): string | undefined => chatInstructions(role, atStart, docsFolder, hasTools, memory.sharing)
-        const session = await AgentSession.start({ ...options, instructions, tools: tools.tools, namedFolders: namedFoldersOf(docsFolder, skills?.folders) }, send, starting.signal)
+        const session = await AgentSession.start({ ...options, instructions, tools: tools.tools, namedFolders: namedFoldersOf([docsFolder, docs.teamFolder], skills?.folders) }, send, starting.signal)
         const { permissionMode } = options
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
@@ -346,7 +347,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
-        const missing = known ? undefined : describeMissing({ memory: memory.text, 'shared memory': !memory.sharedFailed, docs, skills })
+        const missing = known ? undefined : describeMissing({ memory: memory.text, 'shared memory': !memory.sharedFailed, docs: docs.text, 'shared docs': !docs.sharedFailed, skills })
         const notice = [missing, session.notice].filter(Boolean).join(' ') || undefined
         return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice }
     } catch (error) {
@@ -357,10 +358,10 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     }
 }
 
-/** 步骤里要换成名字的文件夹：项目的文档，和选用的 skill */
-function namedFoldersOf(docsFolder: string, skillFolders: NamedFolder[] = []): NamedFolder[] {
+/** 步骤里要换成名字的文件夹：项目的文档，自己的和团队的写法一样，和选用的 skill */
+function namedFoldersOf(docsFolders: (string | undefined)[], skillFolders: NamedFolder[] = []): NamedFolder[] {
     // 用户代码里也可能有 docs 文件夹，只写 docs 的话分不清
-    return [{ folder: docsFolder, name: 'Project docs' }, ...skillFolders]
+    return [...docsFolders.flatMap((folder) => (folder === undefined ? [] : [{ folder, name: 'Project docs' }])), ...skillFolders]
 }
 
 /** 用函数来读：直接比较的话，TypeScript 会认为 await 前后的值没有变 */

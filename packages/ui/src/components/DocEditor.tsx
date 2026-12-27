@@ -1,18 +1,22 @@
+import type { DocRef } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { canSave, changeTitle, clearProblem, draftKey, hasChanges, MAX_TITLE_LENGTH, saveDraft, type DocDraft, type DocDrafts } from '../docs/docDraft'
+import { refOf } from '../docs/docRef'
 import { Dialog, DialogButton } from './Dialog'
 import { DocHeader } from './DocHeader'
 
 type DocEditorProps = {
     projectId: string
+    /** 主文件夹的名字，团队的文档在它里面 */
+    repo: string
     /** 项目里没保存的文档。每打一个字都记进去，所以离开这个页面不会丢 */
     drafts: DocDrafts
     /** 要写的那一篇。只在打开时读一次 */
     initialDraft: DocDraft
     /** 点了左上角的 Docs，没保存的留着 */
     onBack: () => void
-    /** 存好了，title 是保存后的标题 */
-    onSaved: (title: string) => void
+    /** 存好了，doc 是保存以后的 */
+    onSaved: (doc: DocRef) => void
     /** 不写了，没保存的不要了 */
     onDiscard: (draft: DocDraft) => void
 }
@@ -24,7 +28,7 @@ const SMALL_BUTTON = 'rounded-md px-2 py-1 text-xs text-ink-2 hover:bg-hover'
  * 写一篇文档，新建和修改共用。点 Save 或者按 ⌘S（Windows 上是 Ctrl+S）才存进文件，免得 bot 读到写了一半的内容。
  * 点 Save 存好以后离开，按 ⌘S 则留在这里：手还在键盘上，换了页面的话，接着打的字就没有地方去了。
  */
-export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, onDiscard }: DocEditorProps) {
+export function DocEditor({ projectId, repo, drafts, initialDraft, onBack, onSaved, onDiscard }: DocEditorProps) {
     const [draft, setDraft] = useState(initialDraft)
     /** 和 draft 一样，但随时都是最新的。保存要等，等完以后画面可能还没更新，用户就又打了字 */
     const draftRef = useRef(draft)
@@ -85,7 +89,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
         savingRef.current = false
         draftRef.current = next
         setDraft(next)
-        if (done && !stay) return onSaved(draftKey(next))
+        if (done && !stay && next.previous) return onSaved(refOf(next.previous))
         // 没有改动时什么也没写，不能说存好了，除非刚才就写着
         setSaved((before) => done && (before || hasChanges(sent)))
     }
@@ -103,7 +107,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
         setAsking(true)
     }
 
-    const { previous, title, text, problem } = draft
+    const { previous, title, text, shared, problem } = draft
     return (
         <main className="flex min-w-0 flex-1 flex-col">
             <DocHeader title={previous?.title ?? 'New doc'} onBack={onBack}>
@@ -150,7 +154,7 @@ export function DocEditor({ projectId, drafts, initialDraft, onBack, onSaved, on
                         )}
                     </div>
                 ) : (
-                    <p className="mt-2 text-xs text-ink-3">Bots see only the title until they open the doc.</p>
+                    <p className="mt-2 text-xs text-ink-3">{shared && `Shared with everyone who works on ${repo}. `}Bots see only the title until they open the doc.</p>
                 )}
                 <label className="mt-4 flex min-h-0 flex-1 flex-col text-control text-ink-2">
                     Text

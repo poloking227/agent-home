@@ -216,6 +216,9 @@ test('what a bot saved, and that it was undone, comes back with the chat', async
         { type: 'doc_saved', title: 'Coupon rules', created: false, note: 'Raised the minimum', lines: { added: 1, removed: 1 }, historyId: ID, version: 7 },
         // 没能记进历史的
         { type: 'doc_saved', title: 'Plan', created: true },
+        // 共享着的项目，一篇放在自己的那边，一篇是团队的
+        { type: 'doc_saved', title: 'Mine', created: true, historyId: ID, version: 1, sharing: true },
+        { type: 'doc_saved', title: 'Ours', created: true, historyId: ID, version: 1, sharing: true, shared: true },
         { type: 'turn_end', reason: 'end_turn' },
         { type: 'memory_undone', changeId: 'a' },
         // 和团队共享着的，后来挪到了自己的那边
@@ -234,6 +237,8 @@ test('what a bot saved, and that it was undone, comes back with the chat', async
         { type: 'memory_undone' },
         { type: 'doc_saved', title: 'x' },
         { type: 'doc_saved', title: 'x', created: true, lines: 3 },
+        { type: 'doc_saved', title: 'x', created: true, sharing: 'yes' },
+        { type: 'doc_saved', title: 'x', created: true, sharing: true, shared: false },
     ]
     for (const bad of broken) {
         await appendFile(path.join(folder, 'events.jsonl'), `\n${JSON.stringify(bad)}`)

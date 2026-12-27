@@ -1,4 +1,5 @@
 import type { AgentEvent, DocsUpdatedEvent, MemoryUpdatedEvent, SkillsUpdatedEvent } from './event'
+import { namesFolders } from './teamDocs.ts'
 
 /** 告诉 agent 的话：启动会话时的说明，以及中途跟着用户的消息一起发的更新 */
 
@@ -6,7 +7,7 @@ import type { AgentEvent, DocsUpdatedEvent, MemoryUpdatedEvent, SkillsUpdatedEve
 export type ProjectNotes = {
     /** 全部记忆，来自 formatMemory */
     memory: string
-    /** 有哪些文档，来自 formatDocs。只有标题和修改时间，内容由 agent 需要时自己去读 */
+    /** 有哪些文档，来自 formatDocsForAgent。只有标题和修改时间，内容由 agent 需要时自己去读 */
     docs: string
     /** 能用哪些 skill，来自 formatSkills。只有名字、说明和位置，内容同样由 agent 需要时自己去读 */
     skills: string
@@ -32,6 +33,9 @@ const docsRules = (canSave: boolean): string =>
     'Do not read the ones that have nothing to do with the task. ' +
     (canSave ? 'Never write to these files yourself: change them only with the edit_doc tool.' : 'You can read these files but you must not change them: the user edits them in the app.')
 
+/** 文档在哪个文件夹。要看列表是哪一种，不看会话启动时有没有共享：启动以后项目才共享的，收到的也是分两段、自己写明了文件夹的列表 */
+const docsPlace = (docs: string, docsFolder: string): string => (namesFolders(docs) ? 'in the folders named below' : `in the folder ${docsFolder}`)
+
 /** 怎么用这些 skill，同样在启动时和更新时都要说。措辞要用真实的 agent 试过才能改 */
 const SKILL_RULES =
     'Before you start a task, check whether one of these skills covers it, or whether the user names one, also as $name. If so, read all of its SKILL.md first and follow it. ' +
@@ -47,7 +51,7 @@ const SKILL_REMINDER =
     'The files and scripts of a skill are in the folder of its SKILL.md, not in the folder you work in. Run them by their full path, like sh /a/b/scripts/run.sh, even where a skill writes sh scripts/run.sh.'
 
 /** savingRules 是第几版。改了措辞就加一，以前的会话才会收到新的。共享的是另一套，要分得清：打开或者关掉共享以后，恢复的会话也要收到 */
-const savingVersion = (sharing: boolean): string => `1${sharing ? SHARED : ''}`
+const savingVersion = (sharing: boolean): string => (sharing ? `2${SHARED}` : '1')
 const SHARED = ', shared'
 /** 说不准它知道哪一版，但是可能听过共享的那套。和 null 要分开：以后关掉了共享，要告诉它那些不算数了 */
 const MAYBE_SHARED = `unsure${SHARED}`
@@ -57,7 +61,13 @@ const PLACE_RULES = [
     '- The project memory has two places, and add_memory asks you for the place of each new line. Use "team" for rules and facts about the project itself: its code, conventions and workflow. ' +
         'Use "me" for what is only about this user, such as the language to reply in or how to talk to them, and for what is only true on this computer. If you are not sure, use "me".',
     '- A line about the project may be one that the whole team goes by. When the user tells you something that is only about them or this computer, never change or delete such a line because of it, not even if it is about the same thing: add a new line with the place "me" instead.',
-    '- A line with the place "team" goes into the code repository, and the bots of every teammate get it. Never put passwords, keys or personal information there.',
+    '- A line or a doc with the place "team" goes into the code repository, and the bots of every teammate get it. Never put passwords, keys or personal information there.',
+]
+
+/** 共享的项目里，文档放在哪一边。和记忆相反，新写的一般是给项目的，用户要求了才会写，所以默认放团队的 */
+const DOC_PLACE_RULES = [
+    '- The project docs have the same two places. A new doc gets the place "team", unless the user says it is for themselves, or it is only about them or this computer: then use "me".',
+    '- When what the user tells you is only about them or this computer, never put it into a doc of the team, not even if that doc covers the same thing: save it as a line of the project memory with the place "me" instead.',
 ]
 
 /**
@@ -79,7 +89,8 @@ const savingRules = (sharing: boolean): string => [
         'Project docs: longer documents that bots read when they need them.',
         '- When your work, or something the user tells you, makes a project doc wrong, correct that doc with edit_doc in the same turn, even if they do not ask you to. Change only what is wrong.',
         '- Change a project doc only with these tools, never by writing to its file: only the tools keep its history.',
-        '- Create a doc with create_doc only when the user asks you to write one. Unless they name a place in their folders, a doc they ask for goes here, not into a file in the repository.',
+        `- Create a doc with create_doc only when the user asks you to write one. Unless they name a place in their folders, a doc they ask for goes here, not into ${sharing ? 'another' : 'a'} file in the repository.`,
+        ...(sharing ? DOC_PLACE_RULES : []),
     ].join('\n'),
     'Put each thing in one place, either the memory or a doc, never both. Never save passwords, keys or other secrets.',
 ].join('\n\n')
@@ -112,7 +123,7 @@ const skillsBlock = (skills: string): string => `<project_skills>\n${skills}\n</
 /**
  * 启动会话时告诉 agent 的话：怎么存新的、有哪些 skill 和文档、项目的记忆、bot 的职责，以及冲突时听谁的。
  * @param role 没写职责的 bot（比如 General）没有
- * @param docsFolder 文档在哪个文件夹，完整路径，agent 从那里读
+ * @param docsFolder 自己的文档在哪个文件夹，完整路径，agent 从那里读。共享的项目不用它，列表里写明了，见 formatDocsForAgent
  * @param canSave agent 能不能用 projectTools.ts 里的工具
  * @param sharing 启动会话时，项目有没有和团队共享
  */
@@ -120,7 +131,7 @@ export function chatInstructions(role: string | undefined, { memory, docs, skill
     const known = [
         skills &&
             `Project skills. A skill is a set of steps for one kind of task, kept in a SKILL.md file. These are the skills of this project. This is all of them, each with when to use it and where its file is:\n\n${skillsBlock(skills)}\n\n${SKILL_RULES}`,
-        docs && `Project docs. The project keeps its documents in the folder ${docsFolder}. This is all of them, each with the time it was last changed:\n\n${docsBlock(docs)}\n\n${docsRules(canSave)}`,
+        docs && `Project docs. The project keeps its documents ${docsPlace(docs, docsFolder)}. This is all of them, each with the time it was last changed:\n\n${docsBlock(docs)}\n\n${docsRules(canSave)}`,
         memory && `Project memory. ${memoryRules(sharing)}\n\n${memoryBlock(memory)}`,
     ]
     // 有东西可能冲突时才说听谁的。都没有，也不能存，就什么也不说，就是 agent 本来的样子
@@ -135,7 +146,7 @@ export function chatInstructions(role: string | undefined, { memory, docs, skill
  * 新会话没能带上什么，可以直接显示给用户。都读出来了就没有说明。
  * @param read 每一样读出来了没有，键就是显示的名字，会照这个顺序写。没读出来的是 undefined 或者 false
  */
-export function describeMissing(read: Record<'memory' | 'shared memory' | 'docs' | 'skills', unknown>): string | undefined {
+export function describeMissing(read: Record<'memory' | 'shared memory' | 'docs' | 'shared docs' | 'skills', unknown>): string | undefined {
     const names = Object.entries(read).flatMap(([name, value]) => (value === undefined || value === false ? [name] : []))
     if (names.length === 0) return undefined
     const text = names.length === 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
@@ -165,7 +176,7 @@ function updateNote(
     if (docs === '') changes.push('The project docs have changed. There are none now. Do not follow anything you read in them before.')
     else if (docs !== undefined) {
         changes.push(
-            `The project docs have changed. They are in the folder ${docsFolder}. This is all of them now, each with the time it was last changed:\n\n${docsBlock(docs)}\n\n` +
+            `The project docs have changed. They are ${docsPlace(docs, docsFolder)}. This is all of them now, each with the time it was last changed:\n\n${docsBlock(docs)}\n\n` +
                 'This list replaces every earlier one, including the one you may have been given when this chat started. ' +
                 'If you have read a document and its time is different now, it has changed: read it again before you rely on it. ' +
                 `If a document is no longer listed, it was deleted or renamed: do not follow what you read in it. ${docsRules(canSave)}`,
@@ -176,8 +187,8 @@ function updateNote(
         changes.push(`The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ${memoryRules(sharing)}\n\n${memoryBlock(memory)}`)
     }
     if (saving === 'new') changes.push(`You can now change the project memory and docs. This replaces anything you were told earlier about not changing them. ${savingRules(sharing)}`)
-    if (saving === 'shared') changes.push(`The project memory is now shared with the team of the user. This replaces what you were told earlier about changing the project memory and docs. ${savingRules(sharing)}`)
-    if (saving === 'unshared') changes.push(`The project memory is no longer shared with the team of the user. This replaces what you were told earlier about changing the project memory and docs. ${savingRules(sharing)}`)
+    if (saving === 'shared') changes.push(`The project memory and docs are now shared with the team of the user. This replaces what you were told earlier about changing the project memory and docs. ${savingRules(sharing)}`)
+    if (saving === 'unshared') changes.push(`The project memory and docs are no longer shared with the team of the user. This replaces what you were told earlier about changing the project memory and docs. ${savingRules(sharing)}`)
     if (saving === 'none') changes.push('You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user.')
     // 都清空了就没有冲突可说
     const rules = memory || docs || skills ? `\n\n${conflictOrder}\n\n` : ' '

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DiffLine, DocVersion } from '@agent-home/core'
-import { compareOptions, describeAuthor, describeDeleted, describeSame, describeVersion, formatVersionTime } from '../src/docs/docVersion.ts'
+import { compareOptions, describeAuthor, describeDeleted, describeSame, describeVersion, explainDeleted, formatVersionTime } from '../src/docs/docVersion.ts'
 import { formatDateTime } from '../src/memory/memoryEdit.ts'
 
 /** 第 number 版，在 12 月的第 number 天保存 */
@@ -92,9 +92,23 @@ test('when no line was added or removed, a sentence says why', () => {
 })
 
 test('a doc deleted outside has no date', () => {
-    const doc = { id: 'a', versions: [version(1)] }
-    assert.equal(describeDeleted({ ...doc, deletedAt: new Date(2026, 11, 21, 17).getTime() }), 'Deleted Dec 21, 2026')
-    assert.equal(describeDeleted(doc), 'Deleted outside Agent Home')
+    const deletedAt = new Date(2026, 11, 21, 17).getTime()
+    assert.equal(describeDeleted({ deletedAt }, 'shop-web'), 'Deleted Dec 21, 2026')
+    assert.equal(describeDeleted({}, 'shop-web'), 'Deleted outside Agent Home')
+    assert.equal(explainDeleted({ deletedAt }, 'shop-web'), 'Deleted Dec 21, 2026. Bots can no longer read it.')
+    assert.equal(explainDeleted({}, 'shop-web'), 'Deleted outside Agent Home. Bots can no longer read it.')
+})
+
+test('a shared doc that is not in the code now may only be on another branch', () => {
+    const away = { shared: true } as const
+    assert.equal(describeDeleted(away, 'shop-web'), 'Not in shop-web now')
+    assert.equal(
+        explainDeleted(away, 'shop-web'),
+        'Not in shop-web now. It may be on another branch, or someone deleted it. Bots can no longer read it. Restore puts it back in shop-web.',
+    )
+    // 在 App 里删的，就是删掉了
+    const deletedAt = new Date(2026, 11, 21, 17).getTime()
+    assert.equal(explainDeleted({ ...away, deletedAt }, 'shop-web'), 'Deleted Dec 21, 2026. Bots can no longer read it.')
 })
 
 test('a change by a bot has its name and what it says about it', () => {

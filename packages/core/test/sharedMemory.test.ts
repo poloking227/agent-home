@@ -256,6 +256,23 @@ test('a bot adds to the place it chose', async (t) => {
     for (const [text, place] of [['Use pnpm.', 'me'], [MINE.text, { team: app }]] as const) assert.match(JSON.stringify(await store.add(projectId, text, 'Frontend', place)), /already says this/)
 })
 
+test('a chat that works in the main folder writes to the team, also when the project gets there through a link', async (t) => {
+    const opened = await openShared(t)
+    const { store, projectId, projects, app, root, team } = opened
+    const link = path.join(root, 'link')
+    await symlink(app, link, 'junction')
+    // 恢复的会话存的是真实路径，项目里存的是用户选的那个
+    assert.ok((await projects.save({ id: projectId, name: 'Shop', folders: [link] })).ok)
+    for (const [index, folder] of [app, link].entries()) {
+        assert.equal(done(await store.add(projectId, `Fact ${index}.`, 'Frontend', { team: folder })).after?.shared, true, folder)
+    }
+    assert.equal((await readdir(team)).length, 2)
+    // 别的文件夹，和已经没有了的，仍然不算
+    for (const folder of [root, path.join(root, 'gone')]) {
+        assert.equal(done(await store.add(projectId, `From ${folder}.`, 'Frontend', { team: folder })).after?.shared, undefined, folder)
+    }
+})
+
 test('a bot changes what any bot wrote, on the side where it is, but nothing a person wrote', async (t) => {
     const opened = await openFilled(t)
     const { store, projectId, items } = opened

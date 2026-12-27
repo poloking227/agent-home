@@ -130,6 +130,10 @@ export type DocSavedEvent = {
     /** 历史里的哪一份、第几版。没能记进历史时没有 */
     historyId?: string
     version?: number
+    /** 存的时候项目和团队共享着，界面要写明放在了哪一边（看 shared）。没有就和以前一样，不提 */
+    sharing?: true
+    /** 放在团队的那边。没有就是自己的 */
+    shared?: true
 }
 
 /**

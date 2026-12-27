@@ -3,7 +3,8 @@ import { chmod, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { isMemoryList, type Memory } from '../src/memory.ts'
-import { hasSharedContent, TeamMemory } from '../src/teamMemory.ts'
+import { hasSharedContent } from '../src/teamFolder.ts'
+import { TeamMemory } from '../src/teamMemory.ts'
 import { createWorkspace, muteConsole, putFiles, YOU } from './helpers.ts'
 
 type Opened = { main: string; root: string; folder: string; team: TeamMemory }

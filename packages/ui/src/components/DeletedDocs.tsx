@@ -8,6 +8,8 @@ import { EmptyState } from './EmptyState'
 
 type DeletedDocsProps = {
     projectId: string
+    /** 主文件夹的名字，团队的文档在它里面 */
+    repo: string
     /** 文档列表那里读到的，最近删的在前。null 是没有读出来，在这里说明，可以再读一次 */
     initialDocs: DeletedDoc[] | null
     /** 刚彻底删除了一篇回来的。那里的按钮没了，所以把焦点放到第一篇上 */
@@ -18,7 +20,7 @@ type DeletedDocsProps = {
 }
 
 /** 删掉的文档。点一行看它的历史，在那里找回或者彻底删除 */
-export function DeletedDocs({ projectId, initialDocs, returned, onBack, onOpen }: DeletedDocsProps) {
+export function DeletedDocs({ projectId, repo, initialDocs, returned, onBack, onOpen }: DeletedDocsProps) {
     const [docs, setDocs] = useState(initialDocs)
 
     /** 再读一次。其实一篇也没有的话，没有什么可看的，回到列表 */
@@ -47,7 +49,7 @@ export function DeletedDocs({ projectId, initialDocs, returned, onBack, onOpen }
                         <p className="text-ink-2">Bots can no longer read these docs. Open one to see its history, restore it, or delete it forever.</p>
                         <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">
                             {docs.map((doc, index) => (
-                                <DocRow key={doc.id} title={doc.versions[0]?.title ?? ''} date={describeDeleted(doc)} autoFocus={returned && index === 0} onOpen={() => onOpen(doc, docs)} />
+                                <DocRow key={doc.id} title={doc.versions[0]?.title ?? ''} date={describeDeleted(doc, repo)} autoFocus={returned && index === 0} onOpen={() => onOpen(doc, docs)} />
                             ))}
                         </div>
                     </div>

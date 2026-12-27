@@ -1,13 +1,17 @@
 import type { Memory, ProjectMemory } from '@agent-home/core'
 
 /**
- * 和团队共享的项目，Memory 页面分两组：团队的，和自己的。没有共享的项目都是自己的。
+ * 和团队共享的项目，Memory 和 Docs 页面都分两组：团队的，和自己的。没有共享的项目都是自己的。
  * 分组只是显示，两组的记忆在同一个数组里，混在一起，先后由 core 定。下面说的"第几条"都是在整个数组里数的，在组里数的会写明。
  */
 export type Side = 'shared' | 'own'
 
 export function sideOf({ shared }: { shared?: true }): Side {
     return shared ? 'shared' : 'own'
+}
+
+export function otherSide(item: { shared?: true }): Side {
+    return item.shared ? 'own' : 'shared'
 }
 
 /** 正在写、还没保存的一条记忆 */

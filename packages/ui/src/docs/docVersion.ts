@@ -45,7 +45,20 @@ export function describeSame(lines: DiffLine[], sameTitle: boolean): string | un
     return sameTitle ? 'These two versions are the same.' : 'Only the title changed.'
 }
 
-/** 什么时候删的，在 App 外面删的不知道 */
-export function describeDeleted({ deletedAt }: DeletedDoc): string {
-    return deletedAt === undefined ? 'Deleted outside Agent Home' : `Deleted ${formatDate(deletedAt)}`
+type Deleted = Pick<DeletedDoc, 'shared' | 'deletedAt'>
+
+/**
+ * 什么时候删的，在 App 外面删的不知道。团队的不知道时，可能只是切到了别的分支，所以不说是删掉了，只说现在的代码里没有。
+ * repo 是主文件夹的名字，团队的文档在它里面
+ */
+export function describeDeleted({ shared, deletedAt }: Deleted, repo: string): string {
+    if (deletedAt !== undefined) return `Deleted ${formatDate(deletedAt)}`
+    return shared ? `Not in ${repo} now` : 'Deleted outside Agent Home'
+}
+
+/** 看一篇删掉的文档时，写在最上面的说明 */
+export function explainDeleted(doc: Deleted, repo: string): string {
+    const isAway = doc.shared && doc.deletedAt === undefined
+    const why = isAway ? ' It may be on another branch, or someone deleted it.' : ''
+    return `${describeDeleted(doc, repo)}.${why} Bots can no longer read it.${isAway ? ` Restore puts it back in ${repo}.` : ''}`
 }

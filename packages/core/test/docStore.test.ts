@@ -18,7 +18,7 @@ const DELETED: SaveDocResult = { ok: false, changed: true, error: 'This doc was 
 
 test('a new project has no docs', async (t) => {
     const { store, projectId, folder } = await openProject(t)
-    assert.deepEqual(await store.list(projectId), [])
+    assert.deepEqual((await store.list(projectId)).items, [])
     assert.equal(existsSync(folder), false)
 })
 
@@ -28,20 +28,20 @@ test('a doc can be created, read, changed and deleted', async (t) => {
     assert.ok(created.ok)
     assert.equal(created.doc.title, 'Coupon rules')
     assert.equal(await readFile(path.join(folder, 'Coupon rules.md'), 'utf8'), '# Rules\n')
-    assert.deepEqual(await store.list(projectId), [created.doc])
-    assert.equal(await store.read(projectId, 'Coupon rules'), '# Rules\n')
+    assert.deepEqual((await store.list(projectId)).items, [created.doc])
+    assert.equal(await store.read(projectId, { title: 'Coupon rules' }), '# Rules\n')
 
     const changed = await store.save(projectId, { title: 'Coupon rules', text: '' }, { title: 'Coupon rules', text: '# Rules\n' })
     assert.ok(changed.ok)
-    assert.deepEqual(await store.list(projectId), [changed.doc])
+    assert.deepEqual((await store.list(projectId)).items, [changed.doc])
     // 空的也是一篇文档，不能当成不存在
-    assert.equal(await store.read(projectId, 'Coupon rules'), '')
+    assert.equal(await store.read(projectId, { title: 'Coupon rules' }), '')
 
-    await store.delete(projectId, 'Coupon rules')
+    await store.delete(projectId, { title: 'Coupon rules' })
     assert.deepEqual(await readdir(folder), [])
-    await assert.rejects(store.read(projectId, 'Coupon rules'), /This doc no longer exists/)
+    await assert.rejects(store.read(projectId, { title: 'Coupon rules' }), /This doc no longer exists/)
     // 已经没有了，再删一次不是错误
-    await store.delete(projectId, 'Coupon rules')
+    await store.delete(projectId, { title: 'Coupon rules' })
 })
 
 test('only the user can open the files', async (t) => {
@@ -60,7 +60,7 @@ test('the latest change comes first, then it goes by title', async (t) => {
         await putFiles(folder, { [`${title}.md`]: '' })
         await utimes(path.join(folder, `${title}.md`), time, time)
     }
-    assert.deepEqual(await store.list(projectId), [
+    assert.deepEqual((await store.list(projectId)).items, [
         { title: 'New', updatedAt: 300_000 },
         // 按字母，不是大写的都在前面
         { title: 'a', updatedAt: 200_000 },
@@ -74,7 +74,7 @@ test('only .md files directly in the folder are docs', async (t) => {
     await putFiles(folder, { 'Good.md': '', '.hidden.md': '', 'notes.txt': '', 'Good.md.tmp': '' })
     await putFiles(path.join(folder, 'Folder.md'), { 'Inner.md': '' })
     assert.deepEqual(await titles(), ['Good'])
-    for (const title of ['.hidden', 'Folder', 'Folder.md/Inner', 'notes', 'good']) await assert.rejects(store.read(projectId, title), /This doc no longer exists/)
+    for (const title of ['.hidden', 'Folder', 'Folder.md/Inner', 'notes', 'good']) await assert.rejects(store.read(projectId, { title }), /This doc no longer exists/)
 })
 
 test('a link to a file elsewhere is not a doc', async (t) => {
@@ -85,10 +85,10 @@ test('a link to a file elsewhere is not a doc', async (t) => {
     await putFiles(folder, { 'Good.md': '' })
     await symlink(secret, path.join(folder, 'Link.md'))
     assert.deepEqual(await titles(), ['Good'])
-    await assert.rejects(store.read(projectId, 'Link'), /This doc no longer exists/)
+    await assert.rejects(store.read(projectId, { title: 'Link' }), /This doc no longer exists/)
     // 看不到它，但也不能盖掉它
     assert.deepEqual(await store.save(projectId, { title: 'Link', text: '' }), TAKEN)
-    await store.delete(projectId, 'Link')
+    await store.delete(projectId, { title: 'Link' })
     assert.equal(await readFile(path.join(folder, 'Link.md'), 'utf8'), 'secret')
 })
 
@@ -126,8 +126,8 @@ test('a title from the page never reaches a file outside the folder', async (t) 
     await writeFile(outside, 'outside')
     await putFiles(folder, { 'Good.md': 'good' })
     for (const title of ['../outside', '..\\outside', outside.slice(0, -'.md'.length), './Good', '../docs/Good', '..', '.', '']) {
-        await assert.rejects(store.read(projectId, title), /This doc no longer exists/)
-        await store.delete(projectId, title)
+        await assert.rejects(store.read(projectId, { title }), /This doc no longer exists/)
+        await store.delete(projectId, { title })
         // 标题没改时不检查它能不能当文件名，要靠在文件夹里找不到来拦住
         assert.deepEqual(await store.save(projectId, { title, text: 'changed' }, { title, text: 'outside' }), DELETED)
         assert.deepEqual(await store.save(projectId, { title: 'New', text: 'changed' }, { title, text: 'outside' }), DELETED)
@@ -144,7 +144,7 @@ test('a file that is not UTF-8 is an error and stays as it is', async (t) => {
     const gbk = Buffer.from([0xbd, 0xf0, 0xb6, 0xee])
     await putFiles(folder, { 'Old.md': gbk })
     assert.deepEqual(await titles(), ['Old'])
-    await assert.rejects(store.read(projectId, 'Old'))
+    await assert.rejects(store.read(projectId, { title: 'Old' }))
     // 正在改的时候被别的程序存成了这样。重试没有用，所以要说清楚，也不能盖掉它
     for (const title of ['Old', 'Moved']) {
         const saved = await store.save(projectId, { title, text: 'new' }, { title: 'Old', text: 'read before' })
@@ -158,7 +158,7 @@ test('a file that is not UTF-8 is an error and stays as it is', async (t) => {
 test('line breaks and the byte order mark are not taken for a change', async (t) => {
     const { store, projectId, folder } = await openProject(t)
     await putFiles(folder, { 'Notes.md': '\ufeffone\r\ntwo\rthree\n' })
-    const text = await store.read(projectId, 'Notes')
+    const text = await store.read(projectId, { title: 'Notes' })
     assert.equal(text, 'one\ntwo\nthree\n')
     assert.ok((await store.save(projectId, { title: 'Notes', text: '\ufefffour\r\nfive' }, { title: 'Notes', text })).ok)
     // 反过来，网页传来的没有统一过也一样
@@ -208,7 +208,7 @@ test('a file the user named can be saved as it is, but no title can be changed t
         const saved = await store.save(projectId, { title, text: 'new' }, { title, text: 'old' })
         assert.ok(saved.ok)
         assert.equal(saved.doc.title, title)
-        assert.equal(await store.read(projectId, title), 'new')
+        assert.equal(await store.read(projectId, { title }), 'new')
     }
     assert.deepEqual((await titles()).sort(), [' Notes ', long])
     assert.deepEqual(await store.save(projectId, { title: `${long}b`, text: 'new' }, { title: long, text: 'new' }), { ok: false, error: 'Keep the title within 80 characters.' })
@@ -219,8 +219,8 @@ test('files that already differ only in case can still be saved', async (t) => {
     await putFiles(folder, { 'notes.md': 'lower', 'Notes.md': 'upper' })
     if ((await readdir(folder)).length === 1) return t.skip('file names are not case sensitive on this disk')
     assert.ok((await store.save(projectId, { title: 'notes', text: 'new' }, { title: 'notes', text: 'lower' })).ok)
-    assert.equal(await store.read(projectId, 'notes'), 'new')
-    assert.equal(await store.read(projectId, 'Notes'), 'upper')
+    assert.equal(await store.read(projectId, { title: 'notes' }), 'new')
+    assert.equal(await store.read(projectId, { title: 'Notes' }), 'upper')
 })
 
 test('two docs cannot have the same title, whatever the case or the accents', async (t) => {
@@ -239,7 +239,7 @@ test('two docs cannot have the same title, whatever the case or the accents', as
         assert.ok((await store.save(projectId, { title, text: 'first' })).ok)
         assert.deepEqual(await store.save(projectId, { title: same, text: 'second' }), TAKEN)
         assert.deepEqual(await store.save(projectId, { title: same, text: 'second' }, other), TAKEN)
-        assert.equal(await store.read(projectId, title), 'first')
+        assert.equal(await store.read(projectId, { title }), 'first')
     }
     assert.equal((await titles()).length, 1 + pairs.length)
 })
@@ -260,7 +260,7 @@ test('a new title renames the file', async (t) => {
     assert.ok(saved.ok)
     assert.equal(saved.doc.title, 'Release checklist')
     assert.deepEqual(await readdir(folder), ['Release checklist.md'])
-    assert.equal(await store.read(projectId, 'Release checklist'), 'new')
+    assert.equal(await store.read(projectId, { title: 'Release checklist' }), 'new')
 })
 
 test('changing only the case of a title keeps the text', async (t) => {
@@ -269,7 +269,7 @@ test('changing only the case of a title keeps the text', async (t) => {
     // 在不分大小写的磁盘上它们是同一个文件，处理不好的话，内容会丢，或者名字没改成
     assert.ok((await store.save(projectId, { title: 'Release', text: 'new' }, { title: 'release', text: 'old' })).ok)
     assert.deepEqual(await readdir(folder), ['Release.md'])
-    assert.equal(await store.read(projectId, 'Release'), 'new')
+    assert.equal(await store.read(projectId, { title: 'Release' }), 'new')
 })
 
 test('a change made elsewhere is not overwritten', async (t) => {
@@ -278,11 +278,11 @@ test('a change made elsewhere is not overwritten', async (t) => {
     await putFiles(folder, { 'Notes.md': 'Written elsewhere.' })
     for (const title of ['Notes', 'Moved']) assert.deepEqual(await store.save(projectId, { title, text: 'new' }, { title: 'Notes', text: 'old' }), CHANGED)
     assert.deepEqual(await readdir(folder), ['Notes.md'])
-    assert.equal(await store.read(projectId, 'Notes'), 'Written elsewhere.')
+    assert.equal(await store.read(projectId, { title: 'Notes' }), 'Written elsewhere.')
 
     // 用户看过以后仍然要保存
     assert.ok((await store.save(projectId, { title: 'Moved', text: 'new' }, { title: 'Notes', text: 'Written elsewhere.' })).ok)
-    assert.equal(await store.read(projectId, 'Moved'), 'new')
+    assert.equal(await store.read(projectId, { title: 'Moved' }), 'new')
 })
 
 test('a doc deleted elsewhere is not quietly created again', async (t) => {
@@ -298,7 +298,7 @@ test('a doc deleted elsewhere is not quietly created again', async (t) => {
 
     // 用户仍然要保存，就是新建一篇
     assert.ok((await store.save(projectId, { ...notes, text: 'new' })).ok)
-    assert.equal(await store.read(projectId, 'Notes'), 'new')
+    assert.equal(await store.read(projectId, { title: 'Notes' }), 'new')
 })
 
 /** 保存时会改几次名字，让其中的一次失败。标题没变只有一次，变了有两次 */
@@ -315,11 +315,11 @@ for (const [what, title, call] of [
         applyFsMocks(t)
         await assert.rejects(store.save(projectId, { title, text: 'new' }, notes), /in use/)
         assert.deepEqual(await readdir(folder), ['Notes.md'])
-        assert.equal(await store.read(projectId, 'Notes'), 'old')
+        assert.equal(await store.read(projectId, { title: 'Notes' }), 'old')
         // 再试一次就能存上
         assert.ok((await store.save(projectId, { title, text: 'new' }, notes)).ok)
         assert.deepEqual(await readdir(folder), [`${title}.md`])
-        assert.equal(await store.read(projectId, title), 'new')
+        assert.equal(await store.read(projectId, { title }), 'new')
     })
 }
 
@@ -336,7 +336,7 @@ test('a disk that runs full while writing leaves the doc as it was', async (t) =
     await assert.rejects(store.save(projectId, { ...notes, text: 'new' }, notes), /No space/)
     await assert.rejects(store.save(projectId, { title: 'Other', text: 'new' }), /No space/)
     assert.deepEqual(await readdir(folder), ['Notes.md'])
-    assert.equal(await store.read(projectId, 'Notes'), 'old')
+    assert.equal(await store.read(projectId, { title: 'Notes' }), 'old')
 })
 
 test('a new chat that starts right after saving gets the new list', async (t) => {
@@ -349,7 +349,7 @@ test('a new chat that starts right after saving gets the new list', async (t) =>
 test('a doc deleted while it is still being saved stays deleted', async (t) => {
     const { store, projectId, titles } = await openProject(t)
     const saving = store.save(projectId, { title: 'Notes', text: 'new' })
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.ok((await saving).ok)
     assert.deepEqual(await titles(), [])
 })
@@ -359,19 +359,19 @@ test('docs cannot be saved into a deleted project', async (t) => {
     await store.save(projectId, { title: 'Notes', text: '' })
     await projects.delete(projectId)
     await assert.rejects(store.list(projectId), /This project no longer exists/)
-    await assert.rejects(store.read(projectId, 'Notes'), /This project no longer exists/)
+    await assert.rejects(store.read(projectId, { title: 'Notes' }), /This project no longer exists/)
     assert.deepEqual(await store.save(projectId, { title: 'Notes', text: '' }), { ok: false, error: 'This project no longer exists.' })
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.deepEqual(await readdir(path.join(dataDir, 'projects')), [])
     await assert.rejects(store.list('../..'), /This project no longer exists/)
-    await store.delete('../..', 'Notes')
+    await store.delete('../..', { title: 'Notes' })
 })
 
 test('a doc is really deleted when the project file is broken', async (t) => {
     const { store, projectId, folder } = await openProject(t)
     await putFiles(folder, { 'Notes.md': '' })
     await writeFile(path.join(path.dirname(folder), 'project.json'), '{"id"')
-    await store.delete(projectId, 'Notes')
+    await store.delete(projectId, { title: 'Notes' })
     assert.deepEqual(await readdir(folder), [])
 })
 

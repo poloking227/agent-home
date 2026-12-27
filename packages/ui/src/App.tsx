@@ -1,4 +1,4 @@
-import type { Bot, Project } from '@agent-home/core'
+import type { Bot, FoundDoc, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { findDoc, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
@@ -14,8 +14,15 @@ import { ProjectMenu } from './components/ProjectMenu'
 import { Sidebar, type Asset } from './components/Sidebar'
 import { SkillsPage } from './components/SkillsPage'
 import { DocDrafts } from './docs/docDraft'
+import { refOf } from './docs/docRef'
 import { readLastPlace, saveLastPlace } from './lastPlace'
 import type { MemoryEdit } from './memory/memoryEdit'
+
+/** 聊天里点了团队的一篇文档，历史还留着，但是现在打不开的原因 */
+const HIDDEN_DOC: Record<NonNullable<FoundDoc['hidden']>, string> = {
+    'not-sharing': 'This project no longer shares docs, so this one cannot be opened.',
+    'other-folder': 'This doc is shared in another folder than the main folder of this project now, so it cannot be opened.',
+}
 
 /**
  * 整个界面的根组件：管项目，以及当前显示哪个项目、哪个 bot、哪个会话，还是项目的 Docs、Memory 或 Skills 页面。会话的数据和操作在 useSessions 里。
@@ -140,23 +147,25 @@ export function App() {
     }
 
     /**
-     * 去看 bot 改过的一篇文档：改过的去历史里，展开那一版；新建的打开来看。它后来可能改了名，或者删掉了，所以要先找到。
+     * 去看 bot 改过的一篇文档：改过的去历史里，展开那一版；新建的打开来看。它后来可能改了名、挪到了另一边，或者删掉了，所以要先找到。
      * 打不开时留在聊天里，返回原因
      */
-    async function openSavedDoc(owner: Project, { title, created, historyId, version }: SavedDoc): Promise<string | undefined> {
+    async function openSavedDoc(owner: Project, { title, shared, created, historyId, version }: SavedDoc): Promise<string | undefined> {
         cancelOpening()
         const opening = openingRef.current
         try {
             // 没记进历史的，只能按标题打开
-            const found = historyId === undefined ? { title, deleted: false } : await findDoc(owner.id, historyId)
+            const found: FoundDoc | null = historyId === undefined ? { title, shared, deleted: false } : await findDoc(owner.id, historyId)
+            if (found?.hidden) return HIDDEN_DOC[found.hidden]
             const docs = found?.deleted ? await listDeletedDocs(owner.id) : []
             // 等的时候去了别的地方
             if (openingRef.current !== opening) return undefined
             const deleted = docs.find((doc) => doc.id === historyId)
             const openVersion = created ? undefined : version
             if (deleted) openAsset('docs', { deleted, docs, version: openVersion })
-            else if (found && !found.deleted) openAsset('docs', { title: found.title, version: openVersion })
-            else return 'This doc has been deleted forever.'
+            else if (found && !found.deleted) openAsset('docs', { doc: refOf(found), version: openVersion })
+            // 团队的那份读不出来时，删掉的里面也没有它，不能说成是彻底删除了
+            else return found ? 'This doc could not be opened. Try again.' : 'This doc has been deleted forever.'
         } catch (error) {
             console.error('[docs] finding a doc failed:', error)
             return 'This doc could not be opened. Try again.'
@@ -182,6 +191,8 @@ export function App() {
         setProjects((prev) => (prev ?? []).map((item) => (item.id === changed.id ? changed : item)))
         // 草稿是用原来的文件夹、按原来有没有共享启动的，变了就换一个新的；已经聊过的会话不受影响
         if (sharingChanged) setSharingChanges((count) => count + 1)
+        // Docs 页面要是跟着重新开始，从列表开始：原来从聊天里点过来的那一篇，这时可能打不开了
+        setDocsVisit(({ count }) => ({ count }))
         chat.remove((item) => item.draft && item.projectId === changed.id && (sharingChanged || !sameFolders(item.folders, changed.folders)))
         if (bot && openSessionId === null && asset === null) chat.openDraft(changed, bot.id)
     }
@@ -228,6 +239,8 @@ export function App() {
         showBot(owner, from.botId)
     }
 
+    /** 用在 Docs 和 Memory 页面的 key 里：在那里打开或者关掉了共享，或者换了主文件夹，团队的也跟着变，要重新读。没共享的不用 */
+    const teamKey = `${sharingChanges}:${project?.shared ? project.folders[0] : ''}`
     const deleting = ownSessions.find((item) => item.id === deletingId)
     /** 删除 bot 时会一起删掉的会话，写在确认窗口里。草稿不算，用户没见过它 */
     const chatCount = ownSessions.filter((item) => item.botId === botId && !item.draft).length
@@ -279,11 +292,17 @@ export function App() {
             />
 
             {asset === 'docs' && project ? (
-                <DocsPage key={`${project.id}:${docsVisit.count}`} projectId={project.id} projectName={project.name} drafts={docDraftsOf(project.id)} start={docsVisit.start} />
+                <DocsPage
+                    key={`${project.id}:${teamKey}:${docsVisit.count}`}
+                    projectId={project.id}
+                    projectName={project.name}
+                    mainFolder={project.folders[0] ?? ''}
+                    drafts={docDraftsOf(project.id)}
+                    start={docsVisit.start}
+                />
             ) : asset === 'memory' && project ? (
                 <MemoryPage
-                    // 在这个页面上打开或者关掉了共享，或者换了主文件夹，团队的记忆也跟着变，要重新读。没共享的不用
-                    key={`${project.id}:${sharingChanges}:${project.shared ? project.folders[0] : ''}`}
+                    key={`${project.id}:${teamKey}`}
                     projectId={project.id}
                     projectName={project.name}
                     mainFolder={project.folders[0] ?? ''}
