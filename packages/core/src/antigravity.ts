@@ -70,13 +70,12 @@ export function toOwnToolCall({ name, rawInput }: Pick<ToolCallUpdate, 'name' | 
 
 /**
  * 它在 default 模式下，改每个文件、运行每条命令都来问。哪些不用问用户，由我们按权限模式决定：
- * - App 的工具都不用问，存了什么会显示在聊天里，可以撤销
  * - Full access 全部同意。它没有这一档，所以由我们来
  * - Ask me 时，改项目文件夹里的文件不用问，见 PROTECTED。命令要问：没有沙箱，不知道它会动到哪里
  * - Auto review 时它自己判断过了，还来问的就是要用户决定的
  */
 export async function allowsWithoutAsking(mode: PermissionMode, step: ToolCallUpdate, folders: string[]): Promise<boolean> {
-    if (toOwnToolCall(step) || mode === 'full-access') return true
+    if (mode === 'full-access') return true
     const files = stepFiles(step)
     if (mode !== 'ask' || step.kind !== 'edit' || files.length === 0) return false
     return (await Promise.all(files.map((file) => isOrdinaryFile(file, folders)))).every(Boolean)

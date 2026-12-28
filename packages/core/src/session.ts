@@ -278,7 +278,7 @@ export class AgentSession {
             const startInstructions = [instructions?.(supported.length > 0), startNote].filter(Boolean).join('\n\n')
             const extras = driver.sessionExtras(startInstructions || undefined, agentCapabilities)
             if (!extras) throw new Error(`This version of ${driver.name} does not support instructions. Update it, then try again.`)
-            const handler = serveTools(supported, () => instance !== undefined && instance.running && !instance.stopping && !instance.closed)
+            const handler = serveTools(supported, () => instance?.isWorking === true)
             const mcpServers: NewSessionRequest['mcpServers'] = []
             if (supported.length > 0 && transport === 'acp') mcpServers.push(toolProvider.registerServer(connection.agent, { name: TOOL_SERVER_NAME, handler }).declaration)
             if (supported.length > 0 && transport === 'http') {
@@ -346,6 +346,11 @@ export class AgentSession {
     /** agent 能不能用 App 给的工具。Codex 太旧时不能 */
     get hasTools(): boolean {
         return this.tools.length > 0
+    }
+
+    /** 有一轮正在进行，用户也没有点停止。其他时候 agent 不能再改东西，用户会不知道是谁改的 */
+    private get isWorking(): boolean {
+        return this.running && !this.stopping && !this.closed
     }
 
     /** 是否有一轮正在进行，这时不能发消息 */
@@ -430,16 +435,20 @@ export class AgentSession {
     private takeOwnStep(update: SessionUpdate): AgentEvent | null | undefined {
         if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return undefined
         const { toolCallId, status } = update
-        const call = this.driver.toOwnToolCall(update)
-        if (call) {
-            const tool = this.tools.find(({ name }) => name === call.tool)
-            this.ownCalls.set(toolCallId, tool?.describe(readArguments(tool, call.input)) ?? 'Save to the project')
-        }
+        const call = this.findOwnTool(update)
+        if (call) this.ownCalls.set(toolCallId, call.tool.describe(readArguments(call.tool, call.input)))
         const title = this.ownCalls.get(toolCallId)
         if (title === undefined) return undefined
         if (status !== 'completed' && status !== 'failed') return null
         this.ownCalls.delete(toolCallId)
         return status === 'failed' ? { type: 'tool_call', toolCallId, title, status } : null
+    }
+
+    /** 一个步骤用的是 App 的哪个工具。只看样子不够：别的工具的名字也可能很像，所以还要是真的给过它的 */
+    private findOwnTool(step: Parameters<AgentDriver['toOwnToolCall']>[0]): { tool: AgentTool; input: unknown } | undefined {
+        const call = this.driver.toOwnToolCall(step)
+        const tool = this.tools.find(({ name }) => name === call?.tool)
+        return tool && { tool, input: call?.input }
     }
 
     /**
@@ -467,13 +476,14 @@ export class AgentSession {
      * agent 会一直等它，直到 respondPermission 或取消时才兑现。
      */
     private async askPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
-        if (this.closed) return CANCELLED
+        if (!this.isWorking) return CANCELLED
         // 有的 agent 什么都来问，不用问用户的由我们直接同意。没给"只同意这一次"的话，还是问用户，不能替用户同意以后的
         const once = params.options.find(({ kind }) => kind === 'allow_once')
         if (once && this.driver.allowsWithoutAsking) {
-            const allowed = await this.driver.allowsWithoutAsking(this.turnMode, params.toolCall, this.folders)
+            // App 的工具都不用问，存了什么会显示在聊天里，可以撤销
+            const allowed = this.findOwnTool(params.toolCall) !== undefined || (await this.driver.allowsWithoutAsking(this.turnMode, params.toolCall, this.folders))
             // 判断的时候用户可能点了停止，或者会话关了
-            if (this.closed || this.stopping) return CANCELLED
+            if (!this.isWorking) return CANCELLED
             if (allowed) return { outcome: { outcome: 'selected', optionId: once.optionId } }
         }
         const requestId = randomUUID()

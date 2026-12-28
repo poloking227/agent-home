@@ -4,6 +4,7 @@
  *   { permission: {...} }      请求批准这一步，记下得到的回答
  *   { tool: 名字, args: {...} }  通过 HTTP 调用 App 的工具，记下结果
  *   { report: true }           把启动时收到的东西记下来
+ *   { later: {...} }           这一轮结束以后才请求批准这一步，回答用下一轮的 { laterAnswer: true } 看
  * 做完以后把记下的写成 JSON，当作回复发出来。
  */
 import { tmpdir } from 'node:os'
@@ -16,6 +17,7 @@ const SESSION = 'fake-session'
 const EFFORTS = { big: ['low', 'high'], small: ['low'] }
 const settings = { model: 'big', thought_level: 'high' }
 const received = { modes: [] }
+let laterAnswer
 const waiting = new Map()
 let nextId = 1
 
@@ -28,6 +30,10 @@ const ask = (method, params) =>
         waiting.set(id, resolve)
         send({ id, method, params })
     })
+
+async function askPermission(toolCall, options = [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }]) {
+    return (await ask('session/request_permission', { sessionId: SESSION, toolCall: { toolCallId: 't', ...toolCall }, options })).outcome
+}
 
 async function callTool(name, args) {
     const [server] = received.start.mcpServers
@@ -46,12 +52,12 @@ async function run(text) {
     if (text.startsWith('/')) return { stopReason: 'end_turn' }
     const log = []
     for (const action of JSON.parse(text)) {
-        if (action.permission) {
-            const options = action.options ?? [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }]
-            log.push((await ask('session/request_permission', { sessionId: SESSION, toolCall: { toolCallId: 't', ...action.permission }, options })).outcome)
-        }
+        if (action.permission) log.push(await askPermission(action.permission, action.options))
         if (action.tool) log.push(await callTool(action.tool, action.args))
         if (action.report) log.push(received)
+        // 等这一轮的回答先发出去
+        if (action.later) laterAnswer = new Promise((resolve) => setTimeout(resolve, 20)).then(() => askPermission(action.later, action.options))
+        if (action.laterAnswer) log.push(await laterAnswer)
     }
     send({ method: 'session/update', params: { sessionId: SESSION, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify(log) } } } })
     return { stopReason: 'end_turn' }

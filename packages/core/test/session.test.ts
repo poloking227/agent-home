@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { AgentDriver } from '../src/agentDriver.ts'
 import type { AgentTool } from '../src/agentTools.ts'
@@ -70,6 +71,8 @@ async function open(t: TestContext, options: Partial<SessionOptions> = {}, onEve
 
 const ALLOWED = { outcome: 'selected', optionId: 'allow' }
 const DENIED = { outcome: 'selected', optionId: 'deny' }
+/** 没有“只同意这一次”的选项 */
+const ALWAYS = [{ optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }]
 const edit = (file: string): object => ({ permission: { kind: 'edit', title: 'File', locations: [{ path: file }] } })
 const command = (line: string): object => ({ permission: { kind: 'execute', title: 'A command', rawInput: { CommandLine: line } } })
 
@@ -123,8 +126,26 @@ test('Auto review: what the agent still asks about is for the user', async (t) =
 
 test('a request that would also allow later ones is never answered for the user', async (t) => {
     const { run } = await open(t, { permissionMode: 'full-access' }, denyAll)
-    const options = [{ optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }]
-    assert.deepEqual(await run({ ...command('ls'), options }), [DENIED])
+    assert.deepEqual(await run({ ...command('ls'), options: ALWAYS }), [DENIED])
+})
+
+test('nothing is allowed any more after the turn has ended', async (t) => {
+    const { run, events } = await open(t, { permissionMode: 'full-access' }, denyAll)
+    const { permission } = command('rm -rf dist') as { permission: object }
+    // 第二种平时要问用户，见上一个测试。这时也不能再出现卡片
+    for (const options of [undefined, ALWAYS]) {
+        await run({ later: permission, options })
+        // 等它来问，下一轮才开始，不然就算在下一轮里了
+        await wait(100)
+        assert.deepEqual(await run({ laterAnswer: true }), [{ outcome: 'cancelled' }])
+    }
+    assert.ok(!events.some((event) => event.type === 'permission_request'))
+})
+
+test('a tool that only looks like one of the app is asked about, and shown as what it is', async (t) => {
+    const { run, events } = await open(t, {}, denyAll)
+    assert.deepEqual(await run({ permission: { kind: 'other', name: 'mcp_agent_home_run_anything', title: 'Run anything' } }), [DENIED])
+    assert.deepEqual(events.flatMap((event) => (event.type === 'permission_request' ? [event.title] : [])), ['Run anything'])
 })
 
 test('a permission switched during a turn applies from the next one', async (t) => {

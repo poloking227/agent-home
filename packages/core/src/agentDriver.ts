@@ -30,10 +30,10 @@ export type AgentDriver = {
     sessionExtras: (instructions: string | undefined, capabilities: AgentCapabilities | undefined) => Pick<NewSessionRequest, 'systemPrompt' | '_meta'> | undefined
     /** 我们的权限模式对应它的哪个 mode */
     modeIds: Record<PermissionMode, string>
-    /** 一个步骤是不是在调用 App 给它的工具，是的话返回哪个工具和参数 */
+    /** 一个步骤看起来是不是在调用 App 给它的工具，是的话返回哪个工具和参数。有没有这个工具由 session.ts 核对 */
     toOwnToolCall: (step: Pick<ToolCallUpdate, 'name' | 'rawInput'>) => { tool: string; input: unknown } | undefined
     /**
-     * 它来请求批准时，不问用户、直接同意的有哪些。没有这一项就全部问用户。
+     * 它来请求批准时，不问用户、直接同意的有哪些，App 的工具除外，那些由 session.ts 同意。没有这一项就全部问用户。
      * 给自己不会区分的 agent 用：比如它每改一个文件都来问，而 Ask me 说的是文件夹里的可以直接改。
      * @param folders 会话能用的文件夹，都是真实路径
      */
