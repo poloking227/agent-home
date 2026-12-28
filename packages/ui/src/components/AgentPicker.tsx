@@ -57,16 +57,21 @@ export function AgentPicker({ agents, value, onChange }: AgentPickerProps) {
             </div>
             {chosen && !chosen.path && (
                 <p role="status" className="mt-2 text-control wrap-anywhere text-ink-2 [&_code]:font-mono [&_code]:text-code [&_code]:select-text">
-                    Install it with {installHelp(value)}, then open this window again.
+                    Install it with {installHelp(value)}, then {isWindows() ? 'restart Agent Home' : 'open this window again'}.
                 </p>
             )}
         </>
     )
 }
 
+/** Windows 上刚装好的程序，正在运行的 App 找不到：它的 PATH 是打开时的，重启才会更新 */
+function isWindows(): boolean {
+    return window.agentHome?.platform === 'win32'
+}
+
 /** 怎么安装。Windows 上没有 Homebrew，也不能直接运行 install.sh */
 function installHelp(id: AgentId): ReactNode {
-    const isWin = window.agentHome?.platform === 'win32'
+    const isWin = isWindows()
     if (id === 'antigravity') {
         return isWin ? (
             <>

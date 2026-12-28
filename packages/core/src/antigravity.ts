@@ -110,7 +110,7 @@ export const antigravity: AgentDriver = {
     program: { command: 'agy', override: 'AGY_PATH' },
     notFound:
         process.platform === 'win32'
-            ? 'Antigravity CLI not found. Install it first: run `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell.'
+            ? 'Antigravity CLI not found. Install it first: run `irm https://antigravity.google/cli/install.ps1 | iex` in PowerShell, then restart Agent Home.'
             : 'Antigravity CLI not found. Install it first (for example `brew install --cask antigravity-cli` or `curl -fsSL https://antigravity.google/cli/install.sh | bash`).',
     signIn: 'Antigravity needs you to sign in. Run `agy login` in a terminal, then try again.',
     launch: (command, searchPath) => ({ command, args: ['acp'], env: { ...process.env, PATH: searchPath } }),
