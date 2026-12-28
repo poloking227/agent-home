@@ -62,8 +62,8 @@ test('Codex is told not to list the skills itself, whatever else the user has se
 })
 
 test('only the commands the agent reported count, whatever their case', () => {
-    const names = ['compact', 'review', 'review-branch']
-    for (const text of ['/compact', ' /review the last commit', '/review-branch\ndev', '/Compact', '/ compact']) assert.equal(matchesCommand(text, names), true, text)
+    const names = ['compact', 'review', 'review-branch', 'Release-Notes']
+    for (const text of ['/compact', ' /review the last commit', '/review-branch\ndev', '/Compact', '/ compact', '/Release-Notes for 1.2', '/release-notes']) assert.equal(matchesCommand(text, names), true, text)
     for (const text of ['/login 页面打不开', '/tmp is full', '/Users/me/app/index.ts is broken', 'Run /compact', '/', 'hi']) assert.equal(matchesCommand(text, names), false, text)
 })
 
