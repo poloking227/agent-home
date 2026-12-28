@@ -213,7 +213,7 @@ async function readNew(file: string): ReturnType<typeof readState> {
 /** 一次还没告诉 agent 的撤销，或者再改回来。files 是完整路径 */
 export type Reverted = { files: string[]; undone: boolean }
 
-/** 聊天记录里还没告诉 agent 的撤销，恢复会话时用。键是改动的 id，撤销了又改回来的不算 */
+/** 聊天记录里还没告诉 agent 的撤销，恢复会话时用。键是改动的 id，先发生的在前 */
 export function findReverted(entries: HistoryEntry[]): Map<string, Reverted> {
     const known = new Map<string, string[]>()
     const reverted = new Map<string, Reverted>()
@@ -225,10 +225,11 @@ export function findReverted(entries: HistoryEntry[]): Map<string, Reverted> {
     return reverted
 }
 
-/** 记下一次撤销或者再改回来。和还没告诉 agent 的那次正好抵消的话，就不用说了 */
+/**
+ * 记下一次撤销或者再改回来，排在最后：同一个文件在几轮里都有的话，以最后一次为准。
+ * 撤销了又改回来的也要说，不能当作抵消了：前一次可能已经跟着消息发出去了，也可能还有别的一轮动过同一个文件
+ */
 export function addReverted(reverted: Map<string, Reverted>, changeId: string, next: Reverted): void {
-    const previous = reverted.get(changeId)
-    // 先去掉再加，这样排在最后：同一个文件在几轮里都有的话，以最后一次为准
     reverted.delete(changeId)
-    if (!previous || previous.undone === next.undone) reverted.set(changeId, next)
+    reverted.set(changeId, next)
 }

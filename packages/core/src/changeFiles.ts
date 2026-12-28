@@ -176,15 +176,15 @@ export async function applyChanges(folder: string, { root, keep, files }: Stored
         todo.sort((a, b) => Number(a.to !== undefined) - Number(b.to !== undefined))
         const done: DoneStep[] = []
         for (const step of todo) {
-            // 动手之前再看一次：文件很多时，前面的写完了，后面的可能刚被别的程序改过
-            const state = await check(step)
-            if (state === 'done') continue
-            if (state === 'changed') {
-                await putBack(folder, root, keep, done)
-                return { ok: false, problem: 'changed', path: step.path }
-            }
-            const permissions = typeof state.now === 'object' ? state.now.permissions : undefined
             try {
+                // 动手之前再看一次：文件很多时，前面的写完了，后面的可能刚被别的程序改过
+                const state = await check(step)
+                if (state === 'done') continue
+                if (state === 'changed') {
+                    await putBack(folder, root, keep, done)
+                    return { ok: false, problem: 'changed', path: step.path }
+                }
+                const permissions = typeof state.now === 'object' ? state.now.permissions : undefined
                 await writeState(root, keep, step, step.data, permissions)
                 done.push({ ...step, permissions })
             } catch (error) {

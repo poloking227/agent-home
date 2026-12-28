@@ -832,7 +832,7 @@ const UNDO_PROBLEM = {
     changed: (name) => `${name} has changed since this turn, so nothing was undone. Undo the later turns first, or ask the bot to do it.`,
     redoChanged: (name) => `${name} has changed since it was undone, so nothing was redone.`,
     busy: () => 'A bot is still working here. Wait until it finishes, then try again.',
-    notKept: (name) => `The earlier version of ${name} was not kept, so nothing was undone.`,
+    notKept: (name) => `Agent Home did not keep a copy of ${name}, so nothing was undone.`,
     failed: () => 'The changes could not be undone. Check that you can edit the files in this folder, then try again.',
 }
 const pathText = (path) => { const at = path.lastIndexOf('/') + 1; return `<span class="path" title="${esc(path)}"><span class="cut">${esc(path.slice(0, at))}</span><span class="cut">${esc(path.slice(at))}</span></span>` }

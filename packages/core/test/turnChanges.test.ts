@@ -702,6 +702,31 @@ test('a file saved by somebody else while undo is writing is kept, and the rest 
     assert.equal(await read('a.txt'), 'bot\n')
 })
 
+test('a file that cannot be read any more halfway through undo stops it, and the rest is put back', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { app, changed, write, undo, read } = opened
+    const event = await changed(async () => {
+        await write('a.txt', 'bot\n')
+        await write('src/b.txt', 'bot\n')
+    })
+    const fs = await import('node:fs')
+    const errors = muteConsole(t, 'error')
+    const real = fs.promises.readFile
+    let reads = 0
+    t.mock.method(fs.promises, 'readFile', async (...args: Parameters<typeof real>) => {
+        // 第一次是动手之前全部核对，第二次是写它之前再核对
+        if (args[0] === path.join(app, 'src', 'b.txt') && ++reads === 2) throw Object.assign(new Error('locked'), { code: 'EACCES' })
+        return real(...args)
+    })
+    applyFsMocks(t)
+    assert.deepEqual(await undo(event), { ok: false, problem: 'failed' })
+    assert.equal(reads, 2)
+    assert.equal(errors(), 1)
+    assert.equal(await read('a.txt'), 'bot\n')
+    assert.equal(await read('src/b.txt'), 'bot\n')
+})
+
 test('nothing is undone while a bot is working in the same repository', async (t) => {
     const opened = await open(t)
     if (!opened) return
@@ -824,12 +849,16 @@ test('the agent hears about what was undone since the last message', () => {
     assert.deepEqual([...findReverted(entries)], [
         ['1', { files: [at('a.txt'), at('old.txt'), at('src/new.txt')], undone: false }],
         ['2', { files: [at('b.txt')], undone: true }],
+        // 撤销了又改回来的也要说：同一个文件可能在别的一轮里也撤销过
+        ['3', { files: [at('c.txt')], undone: false }],
     ])
     assert.equal(findReverted(entries.slice(0, 6)).size, 0)
     // 发了消息不等于说过了：/compact 这样的命令带不了
     assert.deepEqual([...findReverted(entries.slice(0, 5)).keys()], ['1'])
     const reverted = new Map<string, Reverted>()
-    addReverted(reverted, '1', { files: [], undone: true })
-    addReverted(reverted, '1', { files: [], undone: false })
-    assert.equal(reverted.size, 0)
+    addReverted(reverted, '1', { files: ['x'], undone: true })
+    addReverted(reverted, '2', { files: ['x'], undone: true })
+    addReverted(reverted, '1', { files: ['x'], undone: false })
+    // 最后一次排在最后
+    assert.deepEqual([...reverted.values()].map(({ undone }) => undone), [true, false])
 })

@@ -71,7 +71,7 @@ type OpenSession = SessionInfo & {
     preparing?: 'waiting' | 'stopped'
     /** 正在进行的这一轮，结束时用它比较出改了哪些文件 */
     turn?: RunningTurn
-    /** 跟着这一轮的消息告诉 agent 的撤销。这一轮没有出错，才算它知道了 */
+    /** 跟着这一轮的消息告诉 agent 的撤销。这一轮正常结束，才算它知道了 */
     telling?: [string, Reverted][]
     /** agent 说这一轮结束了，但是还在比较改了哪些文件，等比较完再告诉网页 */
     ending?: Extract<SessionEvent['event'], { type: 'turn_end' }>
@@ -415,17 +415,26 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
 /** 一轮结束了：告诉网页改了哪些文件，再告诉它这一轮结束 */
 async function endTurn(open: OpenSession, turn: RunningTurn, end: NonNullable<OpenSession['ending']>): Promise<void> {
     open.ending = end
+    // 要在比较改动之前：比较完就能再撤销了，那次还没告诉 agent
+    markTold(open, end.reason)
     const events = await turnChanges.finish(turn, open.recorder && sessionStore.changesFolder(open.projectId, open.id))
     // 等的时候关掉了：closeSession 已经记下来了，网页也不在等。再发的话，可能会打断刚接上的下一轮
     if (sessions.get(open.id) !== open) return
     for (const event of events) open.send(event)
     open.send(end)
-    // 这一轮里又撤销、又改回来的，还要再说
-    const told = end.reason === 'error' ? [] : (open.telling ?? []).filter(([changeId, item]) => open.reverted.get(changeId) === item).map(([changeId]) => changeId)
-    for (const changeId of told) open.reverted.delete(changeId)
-    if (told.length > 0) open.recorder?.add({ type: 'undo_told', changeIds: told })
     open.turn = undefined
     open.ending = undefined
+}
+
+/** 跟着这一轮的消息发出去的撤销，agent 都知道了。出错和停止时说不准它收到没有，下一条消息再说一次，和记忆一样 */
+function markTold(open: OpenSession, reason: NonNullable<OpenSession['ending']>['reason']): void {
+    const sent = reason === 'error' || reason === 'cancelled' ? [] : (open.telling ?? [])
+    open.telling = undefined
+    // 这期间又改回来的，还没有说过
+    const told = sent.filter(([changeId, item]) => open.reverted.get(changeId) === item).map(([changeId]) => changeId)
+    if (told.length === 0) return
+    for (const changeId of told) open.reverted.delete(changeId)
+    open.recorder?.add({ type: 'undo_told', changeIds: told })
 }
 
 /** 会话放改动的文件夹。参数来自网页，格式不对时是 undefined */

@@ -197,7 +197,9 @@ function updateNote(
 }
 
 /** 文件名里可能有换行，原样放进去的话，后半截看起来像是 App 说的话 */
-const showPath = (file: string): string => (CONTROL_CHARACTERS.test(file) ? JSON.stringify(file) : file)
+const showPath = (file: string): string =>
+    // JSON 不转换 U+2028 这几个，它们也会换行
+    CONTROL_CHARACTERS.test(file) ? JSON.stringify(file).replace(/[\u0085\u2028\u2029]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`) : file
 
 /** 说到的文件最多列这么多个 */
 const MAX_NOTED_FILES = 100
