@@ -1,4 +1,4 @@
-import type { Bot, MergeDraft, ProjectPullRequests, PullRequestFix, PullRequestInfo, PullRequestReview } from '@agent-home/core'
+import type { Bot, MergeDraft, MergeResult, ProjectPullRequests, PullRequestFix, PullRequestInfo, PullRequestReview } from '@agent-home/core'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { folderName } from '../bridge'
 import { formatDate } from '../memory/memoryEdit'
@@ -25,22 +25,20 @@ export type PaneItem = {
     chats: PullChat[]
     /** 这个会话改了还没提交的文件，和提交了没推送的。没有就去看这台电脑上的文件夹 */
     left?: { files: number; commits: number }
+    /** 谁正在改这个 PR 的代码，合并时带不进去 */
+    worker?: string
     /** 变了就重新看这台电脑上的文件夹，比如 bot 做完了一轮，或者又提交了 */
     watch?: string
-    /** 在这里点了合并；看着的时候合并好了，不管是谁合的；folder 离开了旧分支 */
+    /** 在这里点了合并；folder 离开了旧分支 */
     onMerging?: () => void
-    onMerged?: () => void
     onLeft?: (folder: string) => void
 }
 
 /** 合并要用的，整个 App 一份，见 usePullRequests */
 export type Merging = {
     projectId: string
-    progress: ReadonlyMap<string, MergeProgress>
-    /** 返回合好了没有 */
-    onMerge: (draft: MergeDraft) => Promise<boolean>
-    /** 不知道合了没有，再问一次 */
-    onCheck: (key: string) => Promise<void>
+    progressOf: (key: string) => MergeProgress
+    onMerge: (draft: MergeDraft) => Promise<MergeResult>
     /** 用户看到没合成的原因了 */
     onForget: (key: string) => void
 }
@@ -150,23 +148,17 @@ export function PullRequestPane({ data, items, inChat, expand, busy, merging, on
 type DetailsProps = PaneItem & { inChat: boolean; unread: boolean; merging: Merging; titled?: boolean; /** 点了 Merge。有几个时，合并以后也要留着展开的样子 */ onAsk?: () => void }
 
 /** 一个 PR 的全部内容。有几个时标题已经写在上面了，titled 是没有写。unread 是现在读不到新的 */
-function Details({ pr, fixer, notes, chats, left, watch = '', onMerging, onMerged, onLeft, inChat, unread, merging, titled = false, onAsk }: DetailsProps) {
-    const { projectId, progress: all, onMerge, onCheck, onForget } = merging
-    const progress = all.get(pr.key) ?? {}
+function Details({ pr, fixer, notes, chats, left, worker, watch = '', onMerging, onLeft, inChat, unread, merging, titled = false, onAsk }: DetailsProps) {
+    const { projectId, progressOf, onMerge, onForget } = merging
+    const progress = progressOf(pr.key)
     const [asking, setAsking] = useState(false)
     const boxRef = useRef<HTMLDivElement>(null)
     // 还开着的，只有在项目的列表里才要看文件夹，会话里已经知道了；合并了的看它能不能离开旧分支
-    const { folder, reload } = usePullRequestFolder(projectId, pr, !pr.fork && (pr.state === 'merged' ? !pr.lasting : !pr.state && left === undefined && pr.by === undefined), `${watch} ${fixer?.busy}`)
-    const missing = left ?? { files: folder?.files ?? 0, commits: folder?.own ?? 0 }
-    const merge = describeMerge(pr, { old: unread, missing: missing.files + missing.commits > 0, progress })
+    const local = usePullRequestFolder(projectId, pr, !pr.fork && (pr.state === 'merged' ? !pr.lasting : !pr.state && left === undefined && pr.by === undefined), `${watch} ${worker}`)
+    const { folder } = local
+    const missing = left ?? { files: folder?.files ?? 0, commits: folder?.own ?? folder?.ahead ?? 0 }
+    const merge = describeMerge(pr, { old: unread, missing: local.status === 'reading' ? undefined : missing.files + missing.commits > 0 || local.status === 'failed', progress })
     const isAsking = asking && !pr.state
-
-    // 看着它从开着变成合并了
-    const wasOpenRef = useRef(!pr.state)
-    useEffect(() => {
-        if (wasOpenRef.current && pr.state === 'merged') onMerged?.()
-        wasOpenRef.current = !pr.state
-    }, [pr.state])
 
     // 合好了，或者别人合了、关掉了：窗口自己关掉。按钮也没有了，焦点放到这一部分上
     useEffect(() => {
@@ -213,7 +205,7 @@ function Details({ pr, fixer, notes, chats, left, watch = '', onMerging, onMerge
                     {text}
                 </p>
             ))}
-            {state === 'merged' && !pr.lasting && <FolderPart projectId={projectId} pr={pr} folder={folder} onReload={reload} onLeft={(target) => onLeft?.(target)} />}
+            {state === 'merged' && !pr.lasting && <FolderPart projectId={projectId} pr={pr} local={local} onLeft={(target) => onLeft?.(target)} />}
             {!state && (
                 <>
                     {/* 放在最上面，不用翻过检查和评论才找得到。都好了，按钮才是黑色的 */}
@@ -262,12 +254,12 @@ function Details({ pr, fixer, notes, chats, left, watch = '', onMerging, onMerge
                 <MergeDialog
                     pr={pr}
                     progress={progress}
-                    left={describeLeftOut({ ...missing, where: left || !folder ? 'changed in this chat' : `in ${folderName(folder.folder)}`, busy: fixer?.busy ? fixer.name : undefined })}
+                    old={unread}
+                    left={describeLeftOut({ ...missing, where: left || !folder ? 'changed in this chat' : `in ${folderName(folder.folder)}`, busy: worker ?? (folder?.blocked === 'busy' ? 'A bot' : undefined), unknown: local.status === 'failed' })}
                     onMerge={(draft) => {
                         onMerging?.()
                         return onMerge(draft)
                     }}
-                    onCheck={() => onCheck(pr.key)}
                     onClose={() => {
                         setAsking(false)
                         onForget(pr.key)

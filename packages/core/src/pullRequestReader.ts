@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { findPullRequestOf, type BranchWork } from './branchWork.ts'
-import { findUsedBranches, GithubError, listOpenPullRequests, readPullRequests, type RunGh, type Wanted } from './githubPullRequests.ts'
+import { findBranchUses, GithubError, listOpenPullRequests, readPullRequests, type BranchUses, type RunGh, type Wanted } from './githubPullRequests.ts'
 import { findRepositories, inBatches, type Repository } from './gitSnapshot.ts'
 import type { ProjectStore } from './projectStore.ts'
 import { githubRepository } from './pullRequest.ts'
-import { pullRequestKey, type ChatPullRequest, type HiddenRepository, type ProjectPullRequests, type PullRequestInfo, type PullRequestTarget } from './pullRequests.ts'
+import { pullRequestKey, type ChatPullRequest, type HiddenRepository, type MergeBlock, type ProjectPullRequests, type PullRequestInfo, type PullRequestTarget } from './pullRequests.ts'
 import { siteName } from './remote.ts'
 import { readBranch, SHARED_BRANCHES } from './repositoryState.ts'
 import type { SessionStore } from './sessionStore.ts'
@@ -22,6 +22,8 @@ const VERSION = 1
 const LOCAL_LIMIT_MS = 15_000
 /** 一个会话里还没有找到 PR 的分支、列表里不见了的 PR，一次最多问这么多个，先问新的 */
 const MAX_ASKED = 20
+/** 分支没有别的 PR 用着，过这么久再问一次：随时可能又开一个 */
+const USES_FRESH_MS = 60_000
 
 /** 一个文件夹是哪个仓库 */
 type Folder = {
@@ -41,8 +43,8 @@ type State = {
     hidden: Map<string, HiddenRepository>
     /** 以前看过的文件夹。文件夹后来没有了（比如 worktree 删掉了），会话的 PR 还要找得到 */
     folders: Map<string, Folder>
-    /** 哪些分支有别的 PR 合并到过，键见 branchKey。只在 App 开着时记着，每个分支只问一次；真的要删之前还会再问 */
-    used: Map<string, boolean>
+    /** 分支还有谁用着，键见 branchKey。只在 App 开着时记着，真的要删 GitHub 上的之前还会再问 */
+    uses: Map<string, BranchUses & { at: number }>
     problem?: Problem
     listProblem?: Problem
 }
@@ -109,28 +111,34 @@ export class PullRequestReader {
         const { gh } = this.options
         const wanted = wantedFrom(state, local, chat, keys)
         if (wanted.length === 0) return false
+        const asked = new Set<string>()
         // 分支的名字一般已经知道了，一起问，不用多等
-        const [items] = await Promise.all([readPullRequests(gh, wanted), this.findUsed(state, wanted)])
+        const [items] = await Promise.all([readPullRequests(gh, wanted), this.findUses(state, wanted, asked)])
         merge(state, items)
-        // 刚按分支找到的，还没有评论的内容，也不知道能不能合并。别的会话的不用
+        // 刚按分支找到的，还没有评论的内容，也不知道能不能合并、合并了的能不能删旧分支。别的会话的不用
         const known = new Set(matchChats(state, local).filter(({ sessionId }) => sessionId === chat).map(({ key }) => key))
-        const missing = items.filter(({ key, state: closed }) => known.has(key) && !closed && !isComplete(state.items.get(key))).map(({ key }) => key)
+        const missing = items.filter(({ key }) => known.has(key) && !isComplete(state.items.get(key))).map(({ key }) => key)
         if (missing.length > 0) merge(state, await readPullRequests(gh, wantedFrom(state, local, undefined, missing)))
-        await this.findUsed(state, wantedFrom(state, local, undefined, [...keys, ...known]))
+        await this.findUses(state, wantedFrom(state, local, undefined, [...keys, ...known]), asked)
         return true
     }
 
-    /** 看看这几个 PR 的分支是不是一直用着的。问不到也不影响看，删之前还会再问 */
-    private async findUsed(state: State, wanted: Wanted[]): Promise<void> {
-        const items = wanted.flatMap(({ repository, numbers }) => numbers.flatMap((number) => state.items.get(pullRequestKey(repository, number)) ?? []))
-        const unknown = new Map(items.filter((item) => !item.fork && !state.used.has(branchKey(item))).map((item) => [branchKey(item), item]))
+    /** 看看这几个 PR 的分支还有没有别的 PR 用着。问不到也不影响看，删之前还会再问。asked 是这一次已经问过的，没问到的话不再等一次 */
+    private async findUses(state: State, wanted: Wanted[], asked: Set<string>): Promise<void> {
+        const items = wanted.flatMap(({ repository, numbers }) => numbers.flatMap((number) => state.items.get(pullRequestKey(repository, number)) ?? [])).filter(({ fork }) => !fork)
+        const isFresh = (key: string): boolean => { const uses = state.uses.get(key); return uses !== undefined && (uses.used || Date.now() - uses.at < USES_FRESH_MS) }
+        const unknown = new Map(items.filter((item) => !asked.has(branchKey(item)) && !isFresh(branchKey(item))).map((item) => [branchKey(item), item]))
+        for (const key of unknown.keys()) asked.add(key)
         try {
-            const used = await findUsedBranches(this.options.gh, [...unknown.values()])
-            for (const [index, key] of [...unknown.keys()].entries()) state.used.set(key, used[index] ?? false)
+            const found = await findBranchUses(this.options.gh, [...unknown.values()])
+            for (const [index, key] of [...unknown.keys()].entries()) if (found[index]) state.uses.set(key, { ...found[index], at: Date.now() })
         } catch (error) {
-            console.warn('[pull-requests] could not ask which branches are used:', error)
+            console.warn('[pull-requests] could not ask who uses the branches:', error)
         }
-        for (const item of items) if (state.used.get(branchKey(item)) && !item.fork) item.lasting = 'used'
+        for (const { key } of items) {
+            const item = state.items.get(key)
+            if (item) state.items.set(key, withLasting(state, item, item.lasting))
+        }
     }
 
     private refreshListOnce(projectId: string, state: State, local: Local): Promise<Outcome> {
@@ -199,16 +207,16 @@ export class PullRequestReader {
         const folder = this.options.projects.folderOf(projectId)
         try {
             const data: unknown = folder && JSON.parse(await readFile(path.join(folder, FILE), 'utf8'))
-            if (isStored(data)) return { ...data, items: new Map(data.items.map((item) => [item.key, item])), hidden: new Map(data.hidden), folders: new Map(data.folders), used: new Map() }
+            if (isStored(data)) return { ...data, items: new Map(data.items.map((item) => [item.key, item])), hidden: new Map(data.hidden), folders: new Map(data.folders), uses: new Map() }
         } catch (error) {
             if (!isNotFound(error)) console.warn('[pull-requests] could not read the saved pull requests:', error)
         }
-        return { items: new Map(), listed: [], more: [], hidden: new Map(), folders: new Map(), used: new Map() }
+        return { items: new Map(), listed: [], more: [], hidden: new Map(), folders: new Map(), uses: new Map() }
     }
 
     /** 存不了也不影响看，只是下次打开 App 时要等 */
     private async save(projectId: string, state: State): Promise<void> {
-        const { problem: _, listProblem: __, used: ___, items, hidden, folders, ...rest } = state
+        const { problem: _, listProblem: __, uses: ___, items, hidden, folders, ...rest } = state
         const data = { version: VERSION, ...rest, items: [...items.values()], hidden: [...hidden], folders: [...folders] }
         await this.options.projects.withProject(projectId, (folder) => writeJson(path.join(folder, FILE), data)).catch((error: unknown) => console.warn('[pull-requests] could not save the pull requests:', error))
     }
@@ -263,9 +271,17 @@ async function attempt(work: () => Promise<boolean>): Promise<Outcome> {
     }
 }
 
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 const branchKey = ({ repository, branch }: Pick<PullRequestInfo, 'repository' | 'branch'>): string => `${repository.toLowerCase()}\n${branch}`
-/** 点开以后要看的都读到了 */
-const isComplete = (item: PullRequestInfo | undefined): boolean => item?.merge !== undefined && (item.unresolved === 0 || item.comments !== undefined)
+/** 点开以后要看的都读到了。合并了的没有 merge，看有没有问过评论 */
+const isComplete = (item: PullRequestInfo | undefined): boolean => item?.comments !== undefined && item.head !== undefined && (item.state !== undefined || item.merge !== undefined)
+
+/** 写上分支还要不要用。own 是 PR 自己读出来的，或者以前知道的 */
+function withLasting(state: State, { lasting: _, ...item }: PullRequestInfo, own: PullRequestInfo['lasting']): PullRequestInfo {
+    const uses = item.fork ? undefined : state.uses.get(branchKey(item))
+    const lasting = uses?.used ? 'used' : uses?.open.some((number) => number !== item.number) ? 'open' : uses && own !== 'shared' ? undefined : own
+    return { ...item, ...(lasting && { lasting }) }
+}
 
 /** 列表里的没有评论和审查写了什么，也不知道能不能合并，没变的话接着用以前的 */
 function merge(state: State, items: PullRequestInfo[]): void {
@@ -276,9 +292,10 @@ function merge(state: State, items: PullRequestInfo[]): void {
         // 合并了的不会再打开。刚合并完时，GitHub 可能还会回答以前的样子
         if (old?.state === 'merged' && item.state !== 'merged') continue
         if (item.comments === undefined) item.reviews = item.reviews.map((review) => ({ ...old?.reviews.find(({ who, said }) => who === review.who && said === review.said), ...review }))
-        const lasting = item.lasting ?? old?.lasting
-        const isBrief = item.comments === undefined && !item.state
-        state.items.set(item.key, { ...item, ...(lasting && { lasting }), ...(isBrief && !item.merge && old?.merge && old.head === item.head && { merge: old.merge }), ...(item.comments === undefined && old?.comments?.length === item.unresolved && { comments: old.comments }), ...(item.state && item.closedBy === undefined && old?.closedBy !== undefined && { closedBy: old.closedBy }) })
+        // 列表里的不知道分支是不是大家共用的，也不知道能不能合并；检查变了的话，以前问到的能不能合并也不算了
+        const isBrief = item.comments === undefined
+        const next = { ...item, ...(isBrief && old?.merge && old.head === item.head && old.updatedAt === item.updatedAt && isSame(old.checks, item.checks) && { merge: old.merge }), ...(item.comments === undefined && old?.comments?.length === item.unresolved && { comments: old.comments }), ...(item.state && item.closedBy === undefined && old?.closedBy !== undefined && { closedBy: old.closedBy }) }
+        state.items.set(item.key, withLasting(state, next, isBrief ? old?.lasting : (item.lasting ?? (old?.lasting === 'shared' ? undefined : old?.lasting))))
     }
 }
 
@@ -362,7 +379,7 @@ function describe(state: State, local: Local): ProjectPullRequests {
 }
 
 type Fields = Record<string, unknown>
-type Stored = Omit<State, 'items' | 'hidden' | 'folders' | 'used' | 'problem' | 'listProblem'> & { items: PullRequestInfo[]; hidden: [string, HiddenRepository][]; folders: [string, Folder][] }
+type Stored = Omit<State, 'items' | 'hidden' | 'folders' | 'uses' | 'problem' | 'listProblem'> & { items: PullRequestInfo[]; hidden: [string, HiddenRepository][]; folders: [string, Folder][] }
 
 const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null
 const isText = (value: unknown): value is string => typeof value === 'string'
@@ -371,6 +388,8 @@ const isPairsOf = (value: unknown, isItem: (item: Fields) => boolean): boolean =
 const isOptionalText = (value: unknown): boolean => value === undefined || isText(value)
 const isOptionalNumber = (value: unknown): boolean => value === undefined || typeof value === 'number'
 const isOneOf = (value: unknown, ...allowed: unknown[]): boolean => allowed.includes(value)
+
+const BLOCKS: MergeBlock[] = ['permission', 'draft', 'conflict', 'computing', 'checks', 'running', 'changes', 'review', 'comments', 'behind', 'queue', 'queued', 'other']
 
 /** 界面要用到的每一项都检查，坏了一处就全部重新读 */
 function isStored(data: unknown): data is Stored {
@@ -391,8 +410,8 @@ const isStoredItem = ({ key, repository, number, title, url, branch, into, by, c
     [key, repository, title, url, branch, into].every(isText) &&
     [number, createdAt, updatedAt, readAt, unresolved].every((item) => typeof item === 'number') &&
     [by, closedBy, head].every(isOptionalText) &&
-    isOneOf(lasting, undefined, 'used', 'shared') &&
-    (merge === undefined || (isObject(merge) && typeof merge.commits === 'number' && Array.isArray(merge.methods) && merge.methods.every((method) => isOneOf(method, 'merge', 'squash', 'rebase')) && isOptionalText(merge.block) && isOptionalNumber(merge.approvals))) &&
+    isOneOf(lasting, undefined, 'used', 'open', 'shared') &&
+    (merge === undefined || (isObject(merge) && typeof merge.commits === 'number' && Array.isArray(merge.methods) && merge.methods.every((method) => isOneOf(method, 'merge', 'squash', 'rebase')) && isOneOf(merge.block, undefined, ...BLOCKS) && isOneOf(merge.autoDelete, undefined, true) && isOptionalText(merge.squashTitle) && isOptionalNumber(merge.approvals))) &&
     isOneOf(state, undefined, 'merged', 'closed') &&
     isOptionalNumber(closedAt) &&
     isListOf(checks, (item) => isText(item.name) && isOneOf(item.result, 'failed', 'cancelled', 'running', 'waiting', 'passed', 'skipped') && isOptionalNumber(item.seconds) && isOptionalText(item.url)) &&

@@ -84,9 +84,8 @@ export function App() {
 
     const merging: Merging = {
         projectId: project?.id ?? '',
-        progress: pulls.merges,
+        progressOf: pulls.progressOf,
         onMerge: pulls.merge,
-        onCheck: (key) => pulls.refresh({ keys: [key] }, true),
         onForget: pulls.forgetFailure,
     }
 
@@ -222,6 +221,7 @@ export function App() {
             pr,
             fixer: pr.by === undefined && latest && owner && latest.status !== 'failed' ? { name: owner.name, busy: latest.running, wait: mustWait(pr, where), onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
             notes: place && !latest?.running ? describePlace(pr, { folder: folderName(place.folder), ...where, bot: owner?.name, uncommitted: 0, ahead: 0 }) : [],
+            worker: latest?.running ? owner?.name : where.taken ? 'Another chat' : undefined,
             chats: toPullChats(sessions),
         }
     }

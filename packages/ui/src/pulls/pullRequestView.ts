@@ -72,7 +72,7 @@ export function pullsOfChat({ items, chats }: Pick<ProjectPullRequests, 'items' 
         const pr = place.sessionId === sessionId ? items.find(({ key }) => key === place.key) : undefined
         return pr ? [{ pr, place }] : []
     })
-    const isDone = ({ pr }: ChatPull): number => Number(pr.state !== undefined && !kept.has(pr.key))
+    const isDone = ({ pr }: ChatPull): number => Number(pr.state !== undefined && !(pr.state === 'merged' && kept.has(pr.key)))
     return found.sort((a, b) => isDone(a) - isDone(b) || b.pr.createdAt - a.pr.createdAt)
 }
 

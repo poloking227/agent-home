@@ -52,6 +52,10 @@ export const rules = ({ repository = {}, base = {}, head = {}, ...more }: { repo
     mergeStateStatus: 'CLEAN',
     isInMergeQueue: false,
     isMergeQueueEnabled: false,
+    viewerCanMergeAsAdmin: false,
+    canBeRebased: true,
+    squashTitle: 'Louder (#7)',
+    writers: { nodes: [] },
     allCommits: { totalCount: 1 },
     baseRepository: { viewerPermission: 'WRITE', viewerDefaultMergeMethod: 'MERGE', deleteBranchOnMerge: false, mergeCommitAllowed: true, squashMergeAllowed: false, rebaseMergeAllowed: false, defaultBranchRef: { name: 'main' }, ...repository },
     baseRef: { refUpdateRule: null, rules: { nodes: [] }, ...base },
@@ -69,7 +73,7 @@ export function fakeGithub(repositories: Record<string, Repository>) {
         repositories,
         down: undefined as 'offline' | 'signed-out' | 'no-gh' | undefined,
         asked: [] as string[][],
-        /** 叫它合并时怎样。lost 是没有合、也没有回答，landed 是合了但是没有回答，别的是它不合的原话 */
+        /** 叫它合并时怎样。lost 是没连上，landed 是合了但是没有回答，HTTP 开头的是整个请求出错，别的是它不合的原话 */
         merging: 'ok' as 'ok' | 'lost' | 'landed' | (string & {}),
         /** 收到合并以后做的事，比如这时断线 */
         afterMerge: undefined as (() => void) | undefined,
@@ -77,6 +81,8 @@ export function fakeGithub(repositories: Record<string, Repository>) {
         merges: 0,
         /** 删掉了的分支 */
         deleted: [] as string[],
+        /** 不让看分支还有谁用着 */
+        usesDenied: false,
     }
     const change = (query: string, given: Record<string, string>) => {
         const all = Object.values(state.repositories).flatMap(({ nodes = [] }) => nodes)
@@ -90,10 +96,11 @@ export function fakeGithub(repositories: Record<string, Repository>) {
         state.merges++
         const pr = all.find((item) => `id-${item.number}` === given.id)
         const lands = pr?.headRefOid === given.head && (state.merging === 'ok' || state.merging === 'landed')
-        if (pr && lands) Object.assign(pr, { state: 'MERGED', closedAt: '2026-12-25T10:00:00Z', method: given.method })
+        if (pr && lands) Object.assign(pr, { state: 'MERGED', closedAt: '2026-12-25T10:00:00Z', method: given.method, timelineItems: { nodes: [{ actor: { login: YOU } }] } })
         const offline = state.merging === 'lost' || state.merging === 'landed'
         state.afterMerge?.()
         if (offline) return { code: 1, stdout: '', stderr: 'error connecting to api.github.com', output: '' }
+        if (state.merging === 'HTTP 502') return { code: 1, stdout: '', stderr: 'gh: HTTP 502', output: '' }
         if (state.merging.startsWith('HTTP ')) return { code: 1, stdout: JSON.stringify({ message: 'Resource protected by organization SAML enforcement.' }), stderr: `gh: ${state.merging}`, output: '' }
         return lands ? reply({ mergePullRequest: { pullRequest: { state: 'MERGED', mergedAt: '2026-12-25T10:00:00Z' } } }) : reply({ mergePullRequest: null }, [{ message: state.merging === 'ok' ? 'Head branch was modified. Review and try the merge again.' : state.merging }])
     }
@@ -114,8 +121,15 @@ export function fakeGithub(repositories: Record<string, Repository>) {
         }
         if (given.owner0 !== undefined && query.includes('u0:')) {
             const names = Object.keys(given).filter((name) => /^owner\d+$/.test(name)).map((name) => name.slice('owner'.length))
-            const uses = (index: string) => (state.repositories[`${given[`owner${index}`]}/${given[`name${index}`]}`]?.nodes ?? []).filter((item) => item.baseRefName === given[`branch${index}`] && item.state !== 'CLOSED').length
-            return reply({ viewer, ...Object.fromEntries(names.map((index) => [`u${index}`, { pullRequests: { totalCount: uses(index) } }])) })
+            const uses = (index: string) => {
+                const { nodes = [], denied } = state.repositories[`${given[`owner${index}`]}/${given[`name${index}`]}`] ?? { denied: true }
+                const branch = given[`branch${index}`] ?? ''
+                const own = nodes.filter((item) => item.headRefName === branch)
+                if (denied || state.usesDenied) return null
+                return { into: { totalCount: nodes.filter((item) => item.baseRefName === branch && item.state !== 'CLOSED').length }, from: { nodes: own.filter((item) => item.state === 'OPEN') }, ref: own.length > 0 && !own.some((item) => item.branchGone) && !state.deleted.includes(branch) ? { name: branch } : null }
+            }
+            const found = names.map((index) => [`u${index}`, uses(index)] as const)
+            return reply({ viewer, ...Object.fromEntries(found) }, found.some(([, value]) => value === null) ? [{ type: 'FORBIDDEN' }] : undefined)
         }
         if (given.owner !== undefined) {
             const { nodes = [], total, parent, denied, broken } = state.repositories[`${given.owner}/${given.name}`] ?? { denied: true }

@@ -63,6 +63,8 @@ export type PullRequestMerge = {
     approvals?: number
     /** 仓库设了合并以后自动删分支，GitHub 会删掉它 */
     autoDelete?: true
+    /** 压成一个提交时 GitHub 会用的标题。只有一个提交时常常是那个提交的，不是 PR 的 */
+    squashTitle?: string
 }
 
 /** 一个 PR 上次读到时的样子 */
@@ -91,8 +93,8 @@ export type PullRequestInfo = {
     draft?: true
     /** 分支停在哪个提交，合并以后是合进去的最后一个。以前存的没有 */
     head?: string
-    /** 一直用着的分支，合并以后不能删。used 是别的 PR 合并到过它，shared 是大家共用的，或者仓库不让删 */
-    lasting?: 'used' | 'shared'
+    /** 还要用的分支，合并以后不能删。used 是别的 PR 合并到过它，open 是还有别的开着的 PR 从它来，shared 是大家共用的，或者仓库不让删 */
+    lasting?: 'used' | 'open' | 'shared'
     /** 列表里不读它，点开那一个才有。合并了、关掉了的也没有 */
     merge?: PullRequestMerge
     /** 和要合并到的分支有没有冲突。没有这一项是 GitHub 还没算出来，过几秒再读就有了 */
@@ -156,8 +158,17 @@ export type PullRequestTarget = { list?: true; chat?: string; keys?: string[] }
 /** 交给 bot 去修什么 */
 export type PullRequestFix = { key: string; what: 'checks' | 'comments' | 'conflicts' }
 
-/** 要合并哪个。head 是用户看到的那一版，期间有人推了新的就不合 */
-export type MergeDraft = { key: string; head: string; method: MergeMethod; /** 合并以后删掉 GitHub 上的分支 */ deleteBranch: boolean }
+/** 要合并哪个。head 和 into 是用户看到的那一版、合到哪个分支，期间变了就不合 */
+export type MergeDraft = {
+    key: string
+    head: string
+    into: string
+    method: MergeMethod
+    /** 合并以后删掉 GitHub 上的分支 */
+    deleteBranch: boolean
+    /** 只看上次说不准的那次合了没有，不合。合了的话接着做完：删分支、告诉 agent */
+    check?: true
+}
 
 /** 用户打开窗口以后才推上来的一个提交 */
 export type NewCommit = { subject: string; who: string; at: number }
@@ -165,25 +176,32 @@ export type NewCommit = { subject: string; who: string; at: number }
 /**
  * 合并的结果。没合成的，GitHub 上什么都没有变：
  * - moved：有人推了新的提交。head 是现在的，commits 是新来的那些，最新的在最后；rewritten 是原来的提交被换掉了，这时给出的是最后几个
- * - blocked：现在不让合并了，或者不允许这种合并方式了，见重新读到的 PullRequestInfo.merge
+ * - retargeted：改成合并到别的分支了，见重新读到的 PullRequestInfo.into
+ * - blocked：现在不让合并了，block 是原因。没有的话是不允许这种合并方式了，或者 PR 已经关掉了
  * - refused：GitHub 没有合，output 是它的原话
- * - offline：连不上，还没有发出去，或者发出去了但是确定没有合
- * - unsure：发出去以后断了，不知道合了没有
+ * - offline：连不上，没有发出去
+ * - unsure：发出去以后没有得到回答，不知道合了没有
+ * - open：check 时看到还开着，没有合
  */
 export type MergeResult =
     | { ok: true; /** 要删 GitHub 上的分支，但是没有删成 */ kept?: true }
     | { ok: false; problem: 'moved'; head: string; commits: NewCommit[]; rewritten?: true }
     | { ok: false; problem: 'refused'; output: string }
-    | { ok: false; problem: 'blocked' | 'offline' | 'unsure' }
+    | { ok: false; problem: 'blocked'; block?: MergeBlock }
+    | { ok: false; problem: 'retargeted' | 'offline' | 'unsure' | 'open' }
 
 /** 这台电脑上，停在一个 PR 的分支上的文件夹 */
 export type PullRequestFolder = {
     /** 仓库的文件夹，完整的路径 */
     folder: string
+    /** 文件夹现在停在别的分支上，只是有这个分支。这时 files 是 0，下面几样都没有，只看 own 和 ahead */
+    away?: true
     /** 有几个文件没提交，新建的也算 */
     files: number
     /** 分支上有几个提交不在 PR 里。这台电脑上还没有 PR 最新的提交时没有，说不准 */
     own?: number
+    /** 有几个提交没推送，照上次看到的算。own 说不准时用 */
+    ahead: number
     /** 现在不能切换分支：有 bot 正在这里干活，或者合并到一半 */
     blocked?: 'busy' | 'merging'
     /** 目标分支已经在这个文件夹里打开着，git 不让两个文件夹停在同一个分支上 */
@@ -194,12 +212,12 @@ export type PullRequestFolder = {
  * 合并以后离开旧分支的结果：切到目标分支，更新到最新，再删掉这台电脑上的旧分支。
  * - ok：都做完了。kept 是旧分支没有删，因为上面有不在 PR 里的提交
  * - switched 是 true：切过去了，但是没有更新成，旧分支还在。offline 是连不上，diverged 是目标分支上有没推送的提交，合不到一起
- * - switched 是 false：没切过去，什么都没有变。changed 是和用户看到的不一样了，比如又有文件没提交，要重新读
+ * - switched 是 false：没切过去，文件都没有变。changed 是和用户看到的不一样了，比如又有文件没提交，要重新读；gone 是 GitHub 上已经没有目标分支了
  */
 export type LeaveResult =
     | { ok: true; kept?: true }
     | { ok: false; switched: true; problem: 'offline' | 'diverged' | 'failed'; output?: string }
-    | { ok: false; switched: false; problem: 'changed' | 'failed'; output?: string }
+    | { ok: false; switched: false; problem: 'changed' | 'gone' | 'failed'; output?: string }
 
 /** GitHub 上的名字不分大小写，两个文件夹里记的可能不一样 */
 export const pullRequestKey = (repository: string, number: number): string => `${repository.toLowerCase()}#${number}`

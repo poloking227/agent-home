@@ -106,6 +106,15 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
 
     const last = session.items.at(-1)
 
+    // 合并了，不管是谁合的、右边开没开着：左边卡片上写的要跟着变
+    const merged = pulls.data && ownPulls.filter(({ pr }) => pr.state === 'merged').map(({ pr, place }) => `${pr.key}\n${place.folder}`)
+    const knownMergedRef = useRef<string[]>(undefined)
+    useEffect(() => {
+        const known = knownMergedRef.current
+        knownMergedRef.current = merged
+        if (known) for (const item of merged ?? []) if (!known.includes(item)) void repositories.refresh(item.slice(item.indexOf('\n') + 1))
+    }, [merged?.join('\n')])
+
     useEffect(() => {
         if (!isPullsOpen) setMergedHere((prev) => (prev.size > 0 ? new Set() : prev))
     }, [isPullsOpen])
@@ -333,11 +342,12 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         const ahead = isHere ? state.ahead : 0
                         return {
                             pr,
-                            left: { files: uncommitted, commits: ahead },
+                            // 不知道的，和文件夹停在别的分支上的，由那一栏自己去看
+                            left: isHere ? { files: uncommitted, commits: ahead } : undefined,
+                            worker: session.running ? bot.name : where.taken ? 'Another chat' : undefined,
                             watch: JSON.stringify([state?.branch, state?.files.length, state?.ahead, session.running, where.taken]),
                             onMerging: () => setMergedHere((prev) => new Set(prev).add(pr.key)),
-                            onMerged: () => void repositories.refresh(place.folder),
-                            onLeft: (folder) => void repositories.finishSwitch(folder),
+                            onLeft: (folder) => void repositories.finish(folder, 'Switched'),
                             fixer: canFix ? { name: bot.name, busy: session.running, wait: mustWait(pr, where), onFix: (what) => askFix(item, what) } : undefined,
                             notes: session.running
                                 ? []
@@ -371,7 +381,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     pullRequest={publishedView?.pr?.how === 'app' && !publishedView.pr.pr?.merged ? publishedView.pr.pr?.number : undefined}
                     onCommitted={(isPushing, branch) => {
                         setPublishing(null)
-                        void (isPushing && branch !== undefined ? push(publishing.folder, branch) : repositories.finishCommit(publishing.folder))
+                        void (isPushing && branch !== undefined ? push(publishing.folder, branch) : repositories.finish(publishing.folder, 'Committed'))
                     }}
                     onClose={() => setPublishing(null)}
                 />

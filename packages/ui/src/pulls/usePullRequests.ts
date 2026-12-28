@@ -1,4 +1,4 @@
-import type { MergeDraft, ProjectPullRequests, PullRequestTarget } from '@agent-home/core'
+import type { MergeDraft, MergeResult, ProjectPullRequests, PullRequestTarget } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { mergePullRequest, readPullRequests, refreshPullRequests } from '../bridge'
 import type { MergeProgress } from './pullRequestMerge'
@@ -38,7 +38,7 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
     const [data, setData] = useState<ProjectPullRequests>()
     /** 用户等着看结果的有几次。后台自己更新的不算，免得一直闪 */
     const [busy, setBusy] = useState(0)
-    /** 正在合并的，和没合成的。放在这里：关掉窗口、去了别的会话，也要接着等结果 */
+    /** 正在合并的，和没合成的，键见 mergeId。放在这里，换了项目也不清掉：关掉窗口、去了别的地方，也要接着等结果 */
     const [merges, setMerges] = useState<ReadonlyMap<string, MergeProgress>>(new Map())
     const projectId = project?.id
     const { chat, running, chatOpen, page, opened } = watching
@@ -76,7 +76,6 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
         generationRef.current += 1
         setData(undefined)
         setBusy(0)
-        setMerges(new Map())
         if (projectId === undefined) return
         let ignore = false
         void readPullRequests(projectId)
@@ -120,10 +119,10 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
             const pulls = pullsOfChat(data, watching.chat).map(({ pr }) => pr)
             if (watching.chat !== undefined && (watching.chatOpen || pulls.some(isChecking))) void refresh({ chat: watching.chat })
             if (!watching.page) return
+            const keys = [...new Set([...listOpen(data).mine.filter(isChecking).map(({ key }) => key), ...(watching.opened === undefined ? [] : [watching.opened])])]
             // 别人可能新开了
-            if (Date.now() - listedRef.current > LIST_WATCH_MS) void refreshList(watching)
-            const keys = new Set([...listOpen(data).mine.filter(isChecking).map(({ key }) => key), ...(watching.opened === undefined ? [] : [watching.opened])])
-            if (keys.size > 0) void refresh({ keys: [...keys] })
+            if (Date.now() - listedRef.current > LIST_WATCH_MS) void refresh({ list: true, keys })
+            else if (keys.length > 0) void refresh({ keys })
         }, WATCH_INTERVAL_MS)
         window.addEventListener('focus', handleFocus)
         return () => {
@@ -154,33 +153,48 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
         }, delay)
     }
 
-    /** 合并一个。返回合好了没有；没合成的原因在 merges 里 */
-    async function merge(draft: MergeDraft): Promise<boolean> {
+    const mergeId = (id: string, key: string): string => `${id}\n${key}`
+
+    /** 合并一个，或者看上次合了没有。返回结果，没合成的原因也在 progressOf 里 */
+    async function merge(draft: MergeDraft): Promise<MergeResult> {
         const id = latest.current.projectId
-        if (id === undefined) return false
+        const unsure: MergeResult = { ok: false, problem: 'unsure' }
+        if (id === undefined) return unsure
         const generation = generationRef.current
-        const set = (progress: MergeProgress): void => {
-            if (generationRef.current === generation) setMerges((prev) => new Map(prev).set(draft.key, progress))
+        const set = (progress: MergeProgress): void => setMerges((prev) => new Map(prev).set(mergeId(id, draft.key), { draft, ...progress }))
+        const settle = (result: MergeResult): MergeResult => {
+            set(result.ok ? { ...(result.kept && { kept: true }) } : { failure: { ...result, at: Date.now() } })
+            return result
         }
-        set({ merging: true })
+        set({ doing: draft.check ? 'check' : 'merge' })
         try {
             const { result, pulls } = await mergePullRequest(id, draft)
             if (generationRef.current === generation) setData(pulls)
-            set(result.ok ? { ...(result.kept && { kept: true }) } : { failure: { ...result, at: Date.now() } })
-            return result.ok
+            return settle(result)
         } catch (error) {
             console.error('[pull-requests] merging failed:', error)
-            set({ failure: { ok: false, problem: 'unsure', at: Date.now() } })
-            return false
+            return settle(unsure)
         }
     }
 
-    /** 用户看到没合成的原因了，不用再写着 */
+    const progressOf = (key: string): MergeProgress => merges.get(mergeId(projectId ?? '', key)) ?? {}
+
+    // 上次说不准的，后来自己读到已经合并了：接着做完，删分支、告诉 bot。和用户点 Check again 一样
+    const landed = (data?.items ?? []).filter(({ key, state }) => state === 'merged' && progressOf(key).failure?.problem === 'unsure' && !progressOf(key).doing).map(({ key }) => key).join('\n')
+    useEffect(() => {
+        for (const key of landed === '' ? [] : landed.split('\n')) {
+            const { draft } = progressOf(key)
+            if (draft) void merge({ ...draft, check: true })
+        }
+    }, [landed])
+
+    /** 用户看到没合成的原因了，不用再写着。说不准合了没有的要一直写着，直到问清楚 */
     function forgetFailure(key: string) {
-        setMerges((prev) => (prev.get(key)?.failure ? new Map(prev).set(key, {}) : prev))
+        const { failure, doing } = progressOf(key)
+        if (failure && failure.problem !== 'unsure' && !doing) setMerges((prev) => new Map(prev).set(mergeId(projectId ?? '', key), {}))
     }
 
-    return { data, busy: busy > 0, refresh, refreshAfterPush, merges, merge, forgetFailure }
+    return { data, busy: busy > 0, refresh, refreshAfterPush, progressOf, merge, forgetFailure }
 }
 
 export type PullRequests = ReturnType<typeof usePullRequests>

@@ -7,24 +7,40 @@ import { CheckIcon } from './icons'
 import { BUTTON, Part, ROW } from './PullRequestPart'
 import { TONE } from './PullRequestStatus'
 
+/** 这台电脑上有这个 PR 的分支的文件夹 */
+type LocalFolder = {
+    /** 头一次还没读完时是 reading。没读出来是 failed，不能当成没有 */
+    status: 'reading' | 'ready' | 'failed'
+    folder: PullRequestFolder | null
+    /** 读过几次，用来看是不是之后又读过 */
+    count: number
+    reload: () => Promise<void>
+}
+
+const NOTHING = { status: 'ready' as const, folder: null, count: 0 }
+
 /**
- * 这台电脑上停在这个 PR 的分支上的文件夹，没有时是 null。用户随时会在终端里提交、换分支，所以切回窗口时重新读。
+ * 用户随时会在终端里提交、换分支，所以切回窗口时重新读。
  * @param wanted 不用看的时候是 false
  * @param watch 变了就要重新读，比如 bot 做完了一轮
  */
-export function usePullRequestFolder(projectId: string, { key, state, head }: PullRequestInfo, wanted: boolean, watch: string) {
-    const [folder, setFolder] = useState<PullRequestFolder | null>(null)
+export function usePullRequestFolder(projectId: string, { key, state, head }: PullRequestInfo, wanted: boolean, watch: string): LocalFolder {
+    /** 是哪一个的。换了 PR 以后，以前读到的不算 */
+    const id = JSON.stringify([projectId, key, state])
+    const [read, setRead] = useState<Omit<LocalFolder, 'reload'> & { id: string }>({ id: '', ...NOTHING })
     const readingRef = useRef(0)
 
     async function reload(): Promise<void> {
+        if (!wanted) return
         const reading = ++readingRef.current
-        const found = wanted
-            ? await readPullRequestFolder(projectId, key).catch((error: unknown) => {
-                  console.error('[pull-requests] reading the folder failed:', error)
-                  return null
-              })
-            : null
-        if (reading === readingRef.current) setFolder(found)
+        const found = await readPullRequestFolder(projectId, key).then(
+            (folder) => ({ status: 'ready' as const, folder }),
+            (error: unknown) => {
+                console.error('[pull-requests] reading the folder failed:', error)
+                return { status: 'failed' as const, folder: null }
+            },
+        )
+        if (reading === readingRef.current) setRead((prev) => ({ id, ...found, count: prev.count + 1 }))
     }
 
     useEffect(() => {
@@ -35,45 +51,50 @@ export function usePullRequestFolder(projectId: string, { key, state, head }: Pu
             readingRef.current += 1
             window.removeEventListener('focus', handleFocus)
         }
-    }, [projectId, key, state, head, wanted, watch])
+    }, [id, head, wanted, watch])
 
-    return { folder, reload }
+    if (!wanted) return { ...NOTHING, reload }
+    return read.id === id ? { ...read, reload } : { status: 'reading', folder: null, count: read.count, reload }
 }
 
 type FolderPartProps = {
     projectId: string
     /** 已经合并了的 */
     pr: PullRequestInfo
-    folder: PullRequestFolder | null
-    onReload: () => Promise<void>
+    local: LocalFolder
     /** 切过去了，不管更新成了没有 */
     onLeft: (folder: string) => void
 }
 
 /** 合并以后，这台电脑上还停在旧分支的文件夹。不自动动它，由用户点 */
-export function FolderPart({ projectId, pr, folder, onReload, onLeft }: FolderPartProps) {
-    const [working, setWorking] = useState(false)
-    /** 点过以后的结果。切过去了以后文件夹就不在旧分支上了，读不到了，所以要自己记着是哪个 */
-    const [left, setLeft] = useState<{ folder: string; result: Exclude<LeaveResult, { problem: 'changed' }> } | null>(null)
-    const at = left?.folder ?? folder?.folder
+export function FolderPart({ projectId, pr, local, onLeft }: FolderPartProps) {
+    /** 正在切换哪个文件夹。切过去了以后它就不在旧分支上了，读不到了，所以要自己记着 */
+    const [working, setWorking] = useState<string | null>(null)
+    /** 点过以后的结果。count 是当时读过几次 */
+    const [left, setLeft] = useState<{ folder: string; result: Exclude<LeaveResult, { problem: 'changed' }>; count: number } | null>(null)
+    // 只是有这个分支、停在别处的，没有什么要切的
+    const folder = local.folder?.away ? null : local.folder
+    // 之后又读到文件夹停在旧分支上，比如用户在终端里切回来了，上次的结果就不算了
+    const shown = left && (!folder || local.count === left.count) ? left : null
+    const at = working ?? shown?.folder ?? folder?.folder
     if (at === undefined) return null
     const name = folderName(at)
 
     async function leave(target: string) {
-        setWorking(true)
+        setWorking(target)
         const result = await leavePullRequestBranch(projectId, pr.key, target).catch((error: unknown): LeaveResult => {
             console.error('[pull-requests] leaving the branch failed:', error)
             return { ok: false, switched: false, problem: 'failed' }
         })
         const isChanged = !result.ok && result.problem === 'changed'
         // 和看到的不一样了，重新读一次就知道为什么不能切
-        if (isChanged) await onReload()
-        setLeft(isChanged ? null : { folder: target, result })
-        setWorking(false)
+        if (isChanged) await local.reload()
+        setLeft(isChanged ? null : { folder: target, result, count: local.count })
+        setWorking(null)
         if (result.ok || result.switched) onLeft(target)
     }
 
-    if (working) {
+    if (working !== null) {
         return (
             <Part
                 title="On this computer"
@@ -86,7 +107,7 @@ export function FolderPart({ projectId, pr, folder, onReload, onLeft }: FolderPa
             />
         )
     }
-    const said = left ? describeLeft(pr, left.result, name) : folder && describeFolder(pr, folder, name, shortPath)
+    const said = shown ? describeLeft(pr, shown.result, name) : folder && describeFolder(pr, folder, name, shortPath)
     if (!said) return null
     return (
         <Part

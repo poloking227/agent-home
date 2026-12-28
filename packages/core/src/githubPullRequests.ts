@@ -170,17 +170,35 @@ export async function readPullRequests(gh: RunGh, wanted: Wanted[]): Promise<Pul
     })
 }
 
-/** 这些分支里，哪些有别的 PR 合并到过、或者正要合并到，比如 dev。这样的分支合并以后不能删：删了的话，那些 PR 会被 GitHub 关掉 */
-export async function findUsedBranches(gh: RunGh, wanted: { repository: string; branch: string }[]): Promise<boolean[]> {
+/** 别的 PR 怎么用着一个分支 */
+export type BranchUses = {
+    /** 有 PR 合并到过它，或者正要合并到它，比如 dev */
+    used: boolean
+    /** 从它来的、还开着的 PR 的编号。一个分支可以同时开到几个分支 */
+    open: number[]
+    /** GitHub 上还有这个分支 */
+    exists: boolean
+}
+
+/** 这些分支还有谁用着：删了的话，那些 PR 会被 GitHub 关掉。说不准的（比如没有权限）是 undefined，不能当成没有人用 */
+export async function findBranchUses(gh: RunGh, wanted: { repository: string; branch: string }[]): Promise<(BranchUses | undefined)[]> {
     if (wanted.length === 0) return []
     const variables = wanted.flatMap(({ repository, branch }, index) => {
         const [owner = '', name = ''] = repository.split('/')
-        return ['-f', `owner${index}=${owner}`, '-f', `name${index}=${name}`, '-f', `branch${index}=${branch}`]
+        return ['-f', `owner${index}=${owner}`, '-f', `name${index}=${name}`, '-f', `branch${index}=${branch}`, '-f', `ref${index}=refs/heads/${branch}`]
     })
-    const names = wanted.map((_, index) => `$owner${index}: String!, $name${index}: String!, $branch${index}: String!`).join(', ')
-    const parts = wanted.map((_, index) => `u${index}: repository(owner: $owner${index}, name: $name${index}) { pullRequests(baseRefName: $branch${index}, states: [OPEN, MERGED], first: 1) { totalCount } }`)
-    const answer = await ask<Record<string, { pullRequests: { totalCount: number } } | null>>(gh, `query(${names}) { viewer { login } ${parts.join(' ')} }`, variables, ASK_LIMIT_MS)
-    return wanted.map((_, index) => (answer[`u${index}`]?.pullRequests.totalCount ?? 0) > 0)
+    const names = wanted.map((_, index) => ['owner', 'name', 'branch', 'ref'].map((name) => `$${name}${index}: String!`).join(', ')).join(', ')
+    const parts = wanted.map((_, index) => `u${index}: repository(owner: $owner${index}, name: $name${index}) {
+        into: pullRequests(baseRefName: $branch${index}, states: [OPEN, MERGED], first: 1) { totalCount }
+        from: pullRequests(headRefName: $branch${index}, states: OPEN, first: 20) { nodes { number isCrossRepository } }
+        ref(qualifiedName: $ref${index}) { name }
+    }`)
+    type Answer = { into: { totalCount: number }; from: List<{ number: number; isCrossRepository: boolean }>; ref: object | null } | null
+    const answer = await ask<Record<string, Answer | undefined>>(gh, `query(${names}) { viewer { login } ${parts.join(' ')} }`, variables, ASK_LIMIT_MS)
+    return wanted.map((_, index) => {
+        const found = answer[`u${index}`]
+        return found ? { used: found.into.totalCount > 0, open: nodesOf(found.from).flatMap(({ number, isCrossRepository }) => (isCrossRepository ? [] : [number])), exists: found.ref !== null } : undefined
+    })
 }
 
 const KNOWN_ERRORS = new Set(['NOT_FOUND', 'FORBIDDEN', 'INSUFFICIENT_SCOPES'])
@@ -231,7 +249,7 @@ function toItem(repository: string, viewer: string, node: Node, readAt: number):
     // 列表里的没有问能不能合并
     const rules = node.baseRepository === undefined ? undefined : (node as MergeNode)
     const checks = latest.map(({ name, check }) => ({ name, result: check.result }))
-    const merge = rules && state === 'OPEN' ? toMerge(rules, { branch: headRefName, fork: node.isCrossRepository || undefined, draft: node.isDraft || undefined, conflict, reviews, unresolved: threads.length, decision: node.reviewDecision, checks }) : undefined
+    const merge = rules && state === 'OPEN' ? toMerge(rules, { fork: node.isCrossRepository || undefined, draft: node.isDraft || undefined, conflict, unresolved: threads.length, decision: node.reviewDecision, checks, cut: (rollup?.contexts.totalCount ?? 0) > (rollup?.contexts.nodes?.length ?? 0) }) : undefined
     return {
         key: pullRequestKey(repository, number),
         repository,

@@ -253,10 +253,10 @@ export type AgentHomeApi = {
     refreshPullRequests: (projectId: string, target: PullRequestTarget) => Promise<ProjectPullRequests>
     /**
      * 合并一个 PR，一般一两秒。只合 draft.head 那一版。pulls 是合并以后重新读到的全部，没合成的也是最新的。
-     * 做成了会写进做过它的那些会话的聊天记录，下一条消息告诉 agent。同一个 PR 正在合并时，再叫一次等的是同一次
+     * 做成了会写进做过它的那些会话的聊天记录，下一条消息告诉 agent。同一个 PR 正在合并时，等前一次做完再看
      */
     mergePullRequest: (projectId: string, draft: MergeDraft) => Promise<{ result: MergeResult; pulls: ProjectPullRequests }>
-    /** 这台电脑上停在这个 PR 的分支上的文件夹，没有时是 null。不联网，不改仓库 */
+    /** 这台电脑上停在这个 PR 的分支上的文件夹，或者只是有这个分支的（away），都没有时是 null。不联网，不改仓库。读不出来时抛出错误 */
     readPullRequestFolder: (projectId: string, key: string) => Promise<PullRequestFolder | null>
     /**
      * PR 合并以后，把 folder 切到目标分支、更新、删掉旧分支。folder 是 PullRequestFolder 里的。要联网。
