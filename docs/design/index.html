@@ -819,12 +819,12 @@ const saveGroup = (items, at = 0) => `<div class="saves">${items.map((item, i) =
 
 /* ---------- 一轮改了哪些文件 ---------- */
 /**
- * 一轮里一个仓库改了的文件，放在这一轮的最后，几个仓库就有几项。files 里每项是 { path, before, after }，路径从仓库的文件夹算起：
+ * 一轮里一个仓库改了的文件，按路径排，放在这一轮的最后，几个仓库就有几项。files 里每项是 { path, before, after }，路径从仓库的文件夹算起：
  * 没有 before 是新建的，没有 after 是删掉的，from 是改名之前的路径，look 是看不了内容的原因。
  * repo 是仓库的名字，项目里只有一个仓库时不写；others 表示这期间别的会话也在这个仓库里干活。
  * undone 是撤销过了，problem 是没撤销成的原因，都只管这一个仓库
  */
-const repoChanges = (files, more) => ({ kind: 'changes', files, ...more })
+const repoChanges = (files, more) => ({ kind: 'changes', files: files.toSorted((a, b) => (a.path < b.path ? -1 : 1)), ...more })
 /** 卡片里先列这么多个 */
 const FILES_SHOWN = 5
 /** 没撤销成的原因。都是一个文件也没动，不会只退回去一半 */
@@ -1752,15 +1752,15 @@ const SCREENS = [
     { id: 'chat-agents-model', title: 'Antigravity 的模型', code: ['ModelMenu'], note: '有哪些由你的 Google 套餐决定，没有说明，所以每个只有一行。选 Orchestrator 时下面没有推理强度，因为它不能调。', make: () => antigravity({ menu: 'model' }) },
 
     /* ---------- 看改动 ---------- */
-    { id: 'change-card', status: 'review', title: '一轮改了哪些文件', code: [], note: '一轮结束后，改了的文件列在回复下面，写着各加减几行。运行命令改到的也算，不只看 Bot 说它改了什么；git 忽略的不算。什么都没改，或者文件夹不是 git 仓库，就不出现。标题只说改了几个文件，不说是谁改的：这期间你自己也可能在编辑器里改过，App 分不清。可以真的点：点一个文件，或者点 Review，右边打开具体的改动。', make: () => state({ p: 1, b: 0 }, (s) => { s.projects[1].bots[0].chats[0].items.push(step('Edit', 'src/styles/post.css'), step('Edit', 'src/pages/post.html'), reply('<p>The headline is now 32 pixels, and it is the main heading of the page.</p>'), repoChanges(HEADLINE_FILES)) }) },
-    { id: 'change-repos', status: 'review', title: '改了几个仓库', code: [], note: '项目里有几个仓库时，一个仓库一张卡片，写着仓库的名字，路径从仓库的文件夹算起。没改到的仓库不出现。点哪张，右边就只看哪个仓库。几个文件夹在同一个仓库里的，算一个仓库。在下面发一条消息，会再改一次。', make: () => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })]) },
-    { id: 'change-review', status: 'review', title: '看具体改了什么', code: ['DiffView'], note: '从右边打开一栏，聊天还在左边，可以边看边接着说。这个仓库在这一轮里改的文件一个接一个，点文件名收起来，没改的行也收着，点了展开。顶上写着这一轮你说的话，免得看错是哪一轮。看的是那一轮结束时的样子，后来又改了、提交了也不变，关掉 App 再打开也能看。窗口不到 1100 宽时盖住聊天，点右上角的叉回来，点上面的“最小窗口”可以看。', make: () => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })], { review: true }) },
-    { id: 'change-kinds', status: 'review', title: '新建、删除和看不了的', code: ['DiffView'], note: '新建、删除和改名都写出来，不只靠颜色。图片这类不是文字的、太大的，只列出名字，写明为什么看不了。', make: () => changedTurn([webChanges(MOVED_FILES)], { review: true }) },
-    { id: 'change-many', status: 'review', title: '改了很多文件', code: [], note: '先列 5 个，其余的点了再展开，免得把回复挤得太远。打开右边时，超过 10 个文件就只展开点的那一个，点 Review 展开第一个。', make: () => changedTurn([webChanges(MANY_FILES)]) },
-    { id: 'change-others', status: 'review', title: '别的会话也在改', code: [], note: '同一段时间里，别的会话也在这个仓库里干活，就在下面说明。App 只知道仓库前后有什么不同，分不出每一处是谁改的，不能都算在这一轮头上。这时撤销会把别的会话改的也退回去，所以一起写明。', make: () => changedTurn([webChanges(WEB_FILES, { others: true })], {}, (s) => run(shop(s)[1].chats[1])) },
-    { id: 'change-undone', status: 'review', title: '撤销以后', code: [], note: '点 Undo，这个仓库在这一轮里改的文件全部变回这一轮开始之前的样子：新建的删掉，删掉的找回来，你自己之前没提交的修改也还在。只动卡片里列出的文件，别的仓库不动。不弹窗确认，因为点 Redo 就能再改回来。只动文件，不动 git：不会提交，也不会取消提交。下一条消息会告诉 Bot 你撤销了，免得它以为改动还在。命令在别处做的事（比如改了数据库）撤销不了。', make: () => changedTurn([webChanges(WEB_FILES, { undone: true }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
-    { id: 'change-undo-blocked', status: 'review', title: '撤销不了', code: [], note: '这一轮里只要有一个文件后来又变过，就一个都不动，免得盖掉后来的修改，或者只退回去一半，代码跑不起来。写明是哪个文件。有 Bot 正在这个仓库里干活时，也要等它做完。每种情况的说明见组件页。', make: () => changedTurn([webChanges(WEB_FILES, { problem: 'changed' }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
-    { id: 'change-problem', status: 'review', title: '出错的时候', code: ['EmptyState'], note: '这一轮没记下来的，写一行说明，不能让人以为什么都没改。记下来了但是读不出来的，卡片还在，右边可以再试一次。', make: () => changedTurn([webChanges(WEB_FILES)], { review: true, reviewFailed: true }, (s, item) => { item.items.splice(7, 0, { kind: 'not-recorded' }); s.review++ }) },
+    { id: 'change-card', title: '一轮改了哪些文件', code: ['ChangesCards', 'ChangedFileLine'], note: '一轮结束后，改了的文件列在回复下面，写着各加减几行。运行命令改到的也算，不只看 Bot 说它改了什么；git 忽略的不算。什么都没改，或者文件夹不是 git 仓库，就不出现。标题只说改了几个文件，不说是谁改的：这期间你自己也可能在编辑器里改过，App 分不清。可以真的点：点一个文件，或者点 Review，右边打开具体的改动。', make: () => state({ p: 1, b: 0 }, (s) => { s.projects[1].bots[0].chats[0].items.push(step('Edit', 'src/styles/post.css'), step('Edit', 'src/pages/post.html'), reply('<p>The headline is now 32 pixels, and it is the main heading of the page.</p>'), repoChanges(HEADLINE_FILES)) }) },
+    { id: 'change-repos', title: '改了几个仓库', code: ['ChangesCards'], note: '项目里有几个仓库时，一个仓库一张卡片，写着仓库的名字，路径从仓库的文件夹算起。没改到的仓库不出现。点哪张，右边就只看哪个仓库。几个文件夹在同一个仓库里的，算一个仓库。在下面发一条消息，会再改一次。', make: () => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })]) },
+    { id: 'change-review', title: '看具体改了什么', code: ['ChangesPane', 'DiffView'], note: '从右边打开一栏，聊天还在左边，可以边看边接着说。这个仓库在这一轮里改的文件一个接一个，点文件名收起来，没改的行也收着，点了展开。顶上写着这一轮你说的话，免得看错是哪一轮。看的是那一轮结束时的样子，后来又改了、提交了也不变，关掉 App 再打开也能看。窗口不到 1100 宽时盖住聊天，点右上角的叉回来，点上面的“最小窗口”可以看。', make: () => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })], { review: true }) },
+    { id: 'change-kinds', title: '新建、删除和看不了的', code: ['ChangesPane', 'ChangedFileLine'], note: '新建、删除和改名都写出来，不只靠颜色。图片这类不是文字的、太大的，只列出名字，写明为什么看不了。', make: () => changedTurn([webChanges(MOVED_FILES)], { review: true }) },
+    { id: 'change-many', title: '改了很多文件', code: ['ChangesCards', 'ChangesPane'], note: '先列 5 个，其余的点了再展开，免得把回复挤得太远。打开右边时，超过 10 个文件就只展开点的那一个，点 Review 展开第一个。', make: () => changedTurn([webChanges(MANY_FILES)]) },
+    { id: 'change-others', title: '别的会话也在改', code: ['ChangesCards'], note: '同一段时间里，别的会话也在这个仓库里干活，就在下面说明。App 只知道仓库前后有什么不同，分不出每一处是谁改的，不能都算在这一轮头上。这时撤销会把别的会话改的也退回去，所以一起写明。', make: () => changedTurn([webChanges(WEB_FILES, { others: true })], {}, (s) => run(shop(s)[1].chats[1])) },
+    { id: 'change-undone', title: '撤销以后', code: ['ChangesCards'], note: '点 Undo，这个仓库在这一轮里改的文件全部变回这一轮开始之前的样子：新建的删掉，删掉的找回来，你自己之前没提交的修改也还在。只动卡片里列出的文件，别的仓库不动。不弹窗确认，因为点 Redo 就能再改回来。只动文件，不动 git：不会提交，也不会取消提交。下一条消息会告诉 Bot 你撤销了，免得它以为改动还在。命令在别处做的事（比如改了数据库）撤销不了。', make: () => changedTurn([webChanges(WEB_FILES, { undone: true }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
+    { id: 'change-undo-blocked', title: '撤销不了', code: ['ChangesCards'], note: '这一轮里只要有一个文件后来又变过，就一个都不动，免得盖掉后来的修改，或者只退回去一半，代码跑不起来。写明是哪个文件。有 Bot 正在这个仓库里干活时，也要等它做完。每种情况的说明见组件页。', make: () => changedTurn([webChanges(WEB_FILES, { problem: 'changed' }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
+    { id: 'change-problem', title: '出错的时候', code: ['ChangesPane', 'EmptyState'], note: '这一轮没记下来的，写一行说明，不能让人以为什么都没改。记下来了但是读不出来的，卡片还在，右边可以再试一次。', make: () => changedTurn([webChanges(WEB_FILES)], { review: true, reviewFailed: true }, (s, item) => { item.items.splice(7, 0, { kind: 'not-recorded' }); s.review++ }) },
 
     /* ---------- 记忆 ---------- */
     { id: 'memory-list', title: '记忆页面', code: ['MemoryPage', 'Sidebar'], note: '从侧栏底部的 Memory 进来，整个项目共用。一条占一行，太长就换行显示。右边是最后一次修改的日期，几条互相冲突时，以时间最新的为准。点一条就能改，鼠标移上去，日期换成删除按钮。可以真的试：改完以后打开一个以前的会话，发一条消息，就会看到 Memory updated。', make: () => memory({ hover: 'memory,1' }) },
@@ -2280,7 +2280,7 @@ const PAGES = [
             spec('这一条后来又变了，没有撤销。没写成时是 This could not be undone. Try again.', saveGroup([saved('memory', 'added', { text: TWO_DECIMALS, problem: 'changed' })]), 'wide'),
             spec('文档后来改了名或者删掉了，点了照样能找到。只有彻底删除了才打不开。读不出来时是 This doc could not be opened. Try again.', saveGroup([saved('doc', 'edited', { title: 'Coupon rules', note: RAISED, added: 1, removed: 1, n: 7, problem: 'gone' })]), 'wide'),
             spec('没存成的和别的步骤一样，算失败的一步，展开着', stepGroup([step('Edit', 'shop-api/src/routes/coupons.ts'), step('', 'Edit project doc “Coupon rules”', 'failed')], {}), 'wide')]),
-        specs('一轮改了哪些文件（待确认）', '放在一轮的最后，一个仓库一张。整行都能点，点了在右边看具体改动。路径太长时缩短前面的文件夹，文件名一直看得全。', [
+        specs('一轮改了哪些文件', '放在一轮的最后，一个仓库一张。整行都能点，点了在右边看具体改动。路径太长时缩短前面的文件夹，文件名一直看得全。', [
             spec('项目里只有一个仓库', changesCards([repoChanges(HEADLINE_FILES)]), 'wide'), spec('几个仓库', changesCards([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })]), 'wide'),
             spec('新建、删除、改名，没有行数的', changesCards([webChanges(MOVED_FILES)]), 'wide'), spec('很多', changesCards([webChanges(MANY_FILES)]), 'wide'),
             spec('别的会话也在改', changesCards([webChanges(WEB_FILES, { others: true })]), 'wide'), spec('撤销以后', changesCards([webChanges(WEB_FILES, { undone: true })]), 'wide'),
