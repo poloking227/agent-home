@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises'
+import { lstat, mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { applyChanges, describeFile, diffFile, keepContent, openChangesFolder, readChanges, readState, saveChanges, type FileState, type StoredFile } from './changeFiles.ts'
@@ -176,11 +176,17 @@ async function record(before: Snapshot, roots: string[], folder: string, signal:
         signal.throwIfAborted()
         const { path: file, from, skipped } = change
         const oldPath = from ?? file
-        const old = change.before && written.has(oldPath) ? (await readState(path.join(oldFolder, oldPath)))?.data : undefined
-        const now = change.after && !skipped ? await readNew(path.join(repository.root, file)) : undefined
+        const known = before.read.get(oldPath)
+        const exported = change.before && written.has(oldPath) ? (await readState(path.join(oldFolder, oldPath)))?.data : undefined
+        // 从 git 里拿出来的，换行可能和原来的不完全一样，比如一个文件里混着两种换行。大小对不上就是不一样，不能拿来写回去
+        const old = known && exported?.length !== known.size ? undefined : exported
+        const current = change.after && !skipped ? await readNew(path.join(repository.root, file)) : undefined
+        const now = current?.data
         // 有一边的内容没有的话，既看不了也撤销不了，另一边也不用存
         const isKept = (!change.before || old !== undefined) && (!change.after || now !== undefined)
-        const keep = async (mode: SnapshotChange['before'], data: Buffer | undefined): Promise<FileState | undefined> => mode && { mode, ...(isKept && data && { hash: await keepContent(folder, data) }) }
+        const keep = async (mode: SnapshotChange['before'], data: Buffer | undefined, permissions: number | undefined): Promise<FileState | undefined> =>
+            mode && { mode, ...(isKept && data && { hash: await keepContent(folder, data) }), ...(permissions !== undefined && { permissions }) }
+        signal.throwIfAborted()
         const shown: ChangedFile = {
             path: file,
             ...(from !== undefined && { from }),
@@ -188,33 +194,31 @@ async function record(before: Snapshot, roots: string[], folder: string, signal:
             ...(!change.after && { kind: 'deleted' as const }),
             ...(isKept ? describeFile(old, now) : { look: 'large' as const }),
         }
-        recorded.set(change, { shown, stored: { path: file, from, before: await keep(change.before, old), after: await keep(change.after, now) } })
+        recorded.set(change, { shown, stored: { path: file, from, before: await keep(change.before, old, known?.permissions), after: await keep(change.after, now, current?.permissions) } })
     })
     const all = changes.flatMap((change) => recorded.get(change) ?? [])
+    signal.throwIfAborted()
     const only = repository.only.map((item) => path.join(repository.root, item))
     await saveChanges(folder, id, { root: repository.root, keep: [...roots, ...only], files: all.map(({ stored }) => stored) })
     return { id, files: all.map(({ shown }) => shown) }
 }
 
-async function readNew(file: string): Promise<Buffer | undefined> {
-    const info = await stat(file).catch(() => undefined)
+async function readNew(file: string): ReturnType<typeof readState> {
+    const info = await lstat(file).catch(() => undefined)
     // 刚记完又变大了，很少见
     if (info && info.size > MAX_FILE_BYTES) return undefined
-    return (await readState(file))?.data
+    return readState(file)
 }
 
 /** 一次还没告诉 agent 的撤销，或者再改回来。files 是完整路径 */
 export type Reverted = { files: string[]; undone: boolean }
 
-/**
- * 最后一条用户消息之后撤销了哪些改动，恢复会话时用：那时 agent 没有启动，还不知道。
- * 键是改动的 id。撤销了又改回来的不算
- */
+/** 聊天记录里还没告诉 agent 的撤销，恢复会话时用。键是改动的 id，撤销了又改回来的不算 */
 export function findReverted(entries: HistoryEntry[]): Map<string, Reverted> {
     const known = new Map<string, string[]>()
     const reverted = new Map<string, Reverted>()
     for (const entry of entries) {
-        if (entry.type === 'user') reverted.clear()
+        if (entry.type === 'undo_told') for (const id of entry.changeIds) reverted.delete(id)
         if (entry.type === 'files_changed') known.set(entry.changeId, entry.files.flatMap(({ path: file, from }) => [from, file].filter((item) => item !== undefined).map((item) => path.join(entry.folder, item))))
         if (entry.type === 'changes_undone' || entry.type === 'changes_redone') addReverted(reverted, entry.changeId, { files: known.get(entry.changeId) ?? [], undone: entry.type === 'changes_undone' })
     }
@@ -223,6 +227,8 @@ export function findReverted(entries: HistoryEntry[]): Map<string, Reverted> {
 
 /** 记下一次撤销或者再改回来。和还没告诉 agent 的那次正好抵消的话，就不用说了 */
 export function addReverted(reverted: Map<string, Reverted>, changeId: string, next: Reverted): void {
-    if (reverted.has(changeId) && reverted.get(changeId)?.undone !== next.undone) reverted.delete(changeId)
-    else reverted.set(changeId, next)
+    const previous = reverted.get(changeId)
+    // 先去掉再加，这样排在最后：同一个文件在几轮里都有的话，以最后一次为准
+    reverted.delete(changeId)
+    if (!previous || previous.undone === next.undone) reverted.set(changeId, next)
 }

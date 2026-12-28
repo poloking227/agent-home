@@ -161,6 +161,9 @@ export type ChangesNotRecordedEvent = { type: 'changes_not_recorded'; repo?: str
 /** 某一次 files_changed 被用户撤销了，或者撤销以后又改了回来。和 memory_undone 一样，只写进聊天记录 */
 export type ChangesUndoneEvent = { type: 'changes_undone' | 'changes_redone'; changeId: string }
 
+/** 前面这几次撤销或者再改回来，agent 已经知道了，不用再说。只写进聊天记录，界面用不到 */
+export type UndoToldEvent = { type: 'undo_told'; changeIds: string[] }
+
 /**
  * 主进程发给界面的事件：在外面包一层，标明它属于哪个会话。
  * 同时开着多个会话时，界面按 sessionId 把事件分给对应的聊天窗口。

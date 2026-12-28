@@ -832,7 +832,7 @@ const UNDO_PROBLEM = {
     changed: (name) => `${name} has changed since this turn, so nothing was undone. Undo the later turns first, or ask the bot to do it.`,
     redoChanged: (name) => `${name} has changed since it was undone, so nothing was redone.`,
     busy: () => 'A bot is still working here. Wait until it finishes, then try again.',
-    large: (name) => `${name} is too large, so its earlier version was not kept and nothing was undone.`,
+    notKept: (name) => `The earlier version of ${name} was not kept, so nothing was undone.`,
     failed: () => 'The changes could not be undone. Check that you can edit the files in this folder, then try again.',
 }
 const pathText = (path) => { const at = path.lastIndexOf('/') + 1; return `<span class="path" title="${esc(path)}"><span class="cut">${esc(path.slice(0, at))}</span><span class="cut">${esc(path.slice(at))}</span></span>` }
@@ -857,7 +857,7 @@ function changesCard(item, at) {
 /** 同一轮的几个仓库，一个仓库一张 */
 const changesCards = (items, at = 0) => `<div class="turn-cards">${items.map((item, i) => changesCard(item, at + i)).join('')}</div>`
 /** 没有内容可以比的文件，写明为什么 */
-const LOOK = { binary: 'This is not a text file, so there is nothing to show here.', large: 'This file is too large to show here.', empty: 'This file is empty.' }
+const LOOK = { binary: 'This is not a text file, so there is nothing to show here.', large: 'This file is too large to show here, or Git stores it in another form.', empty: 'This file is empty.' }
 function fileSection(file, i, { opened, cls = '' }) {
     const lines = fileLines(file), open = opened[i], same = lines.every((line) => line.before && line.after)
     const say = file.look ? LOOK[file.look] : file.from && same ? 'Only its name changed.' : !file.before && !file.after ? LOOK.empty : ''
@@ -1755,7 +1755,7 @@ const SCREENS = [
     { id: 'change-card', title: '一轮改了哪些文件', code: ['ChangesCards', 'ChangedFileLine'], note: '一轮结束后，改了的文件列在回复下面，写着各加减几行。运行命令改到的也算，不只看 Bot 说它改了什么；git 忽略的不算。什么都没改，或者文件夹不是 git 仓库，就不出现。标题只说改了几个文件，不说是谁改的：这期间你自己也可能在编辑器里改过，App 分不清。可以真的点：点一个文件，或者点 Review，右边打开具体的改动。', make: () => state({ p: 1, b: 0 }, (s) => { s.projects[1].bots[0].chats[0].items.push(step('Edit', 'src/styles/post.css'), step('Edit', 'src/pages/post.html'), reply('<p>The headline is now 32 pixels, and it is the main heading of the page.</p>'), repoChanges(HEADLINE_FILES)) }) },
     { id: 'change-repos', title: '改了几个仓库', code: ['ChangesCards'], note: '项目里有几个仓库时，一个仓库一张卡片，写着仓库的名字，路径从仓库的文件夹算起。没改到的仓库不出现。点哪张，右边就只看哪个仓库。几个文件夹在同一个仓库里的，算一个仓库。在下面发一条消息，会再改一次。', make: () => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })]) },
     { id: 'change-review', title: '看具体改了什么', code: ['ChangesPane', 'DiffView'], note: '从右边打开一栏，聊天还在左边，可以边看边接着说。这个仓库在这一轮里改的文件一个接一个，点文件名收起来，没改的行也收着，点了展开。顶上写着这一轮你说的话，免得看错是哪一轮。看的是那一轮结束时的样子，后来又改了、提交了也不变，关掉 App 再打开也能看。窗口不到 1100 宽时盖住聊天，点右上角的叉回来，点上面的“最小窗口”可以看。', make: () => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })], { review: true }) },
-    { id: 'change-kinds', title: '新建、删除和看不了的', code: ['ChangesPane', 'ChangedFileLine'], note: '新建、删除和改名都写出来，不只靠颜色。图片这类不是文字的、太大的，只列出名字，写明为什么看不了。', make: () => changedTurn([webChanges(MOVED_FILES)], { review: true }) },
+    { id: 'change-kinds', title: '新建、删除和看不了的', code: ['ChangesPane', 'ChangedFileLine'], note: '新建、删除和改名都写出来，不只靠颜色。图片这类不是文字的，太大的，还有用 Git LFS 这类存的，只列出名字，写明为什么看不了。', make: () => changedTurn([webChanges(MOVED_FILES)], { review: true }) },
     { id: 'change-many', title: '改了很多文件', code: ['ChangesCards', 'ChangesPane'], note: '先列 5 个，其余的点了再展开，免得把回复挤得太远。打开右边时，超过 10 个文件就只展开点的那一个，点 Review 展开第一个。', make: () => changedTurn([webChanges(MANY_FILES)]) },
     { id: 'change-others', title: '别的会话也在改', code: ['ChangesCards'], note: '同一段时间里，别的会话也在这个仓库里干活，就在下面说明。App 只知道仓库前后有什么不同，分不出每一处是谁改的，不能都算在这一轮头上。这时撤销会把别的会话改的也退回去，所以一起写明。', make: () => changedTurn([webChanges(WEB_FILES, { others: true })], {}, (s) => run(shop(s)[1].chats[1])) },
     { id: 'change-undone', title: '撤销以后', code: ['ChangesCards'], note: '点 Undo，这个仓库在这一轮里改的文件全部变回这一轮开始之前的样子：新建的删掉，删掉的找回来，你自己之前没提交的修改也还在。只动卡片里列出的文件，别的仓库不动。不弹窗确认，因为点 Redo 就能再改回来。只动文件，不动 git：不会提交，也不会取消提交。下一条消息会告诉 Bot 你撤销了，免得它以为改动还在。命令在别处做的事（比如改了数据库）撤销不了。', make: () => changedTurn([webChanges(WEB_FILES, { undone: true }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
@@ -2284,7 +2284,7 @@ const PAGES = [
             spec('项目里只有一个仓库', changesCards([repoChanges(HEADLINE_FILES)]), 'wide'), spec('几个仓库', changesCards([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })]), 'wide'),
             spec('新建、删除、改名，没有行数的', changesCards([webChanges(MOVED_FILES)]), 'wide'), spec('很多', changesCards([webChanges(MANY_FILES)]), 'wide'),
             spec('别的会话也在改', changesCards([webChanges(WEB_FILES, { others: true })]), 'wide'), spec('撤销以后', changesCards([webChanges(WEB_FILES, { undone: true })]), 'wide'),
-            ...Object.keys(UNDO_PROBLEM).map((problem) => spec({ changed: '没撤销：文件后来又变过', redoChanged: '没改回来：撤销以后又变过', busy: '没撤销：有 Bot 正在这个仓库里干活', large: '没撤销：有个没提交过的文件太大，没留下原来的内容', failed: '没撤销成' }[problem], changesCards([webChanges(WEB_FILES.slice(0, 1), { problem, undone: problem === 'redoChanged' })]), 'wide')),
+            ...Object.keys(UNDO_PROBLEM).map((problem) => spec({ changed: '没撤销：文件后来又变过', redoChanged: '没改回来：撤销以后又变过', busy: '没撤销：有 Bot 正在这个仓库里干活', notKept: '没撤销：没留下原来的内容，比如文件太大', failed: '没撤销成' }[problem], changesCards([webChanges(WEB_FILES.slice(0, 1), { problem, undone: problem === 'redoChanged' })]), 'wide')),
             spec('没记下来', NOT_RECORDED, 'wide')]),
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
     ].join('') },

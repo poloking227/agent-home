@@ -271,6 +271,7 @@ test('what each turn changed comes back with the chat, and broken entries are sk
         { type: 'turn_end', reason: 'end_turn' },
         { type: 'changes_undone', changeId: 'a' },
         { type: 'changes_redone', changeId: 'a' },
+        { type: 'undo_told', changeIds: ['a'] },
     ]
     for (const entry of entries) recorder.add(entry)
     const good = { type: 'files_changed', changeId: 'a', folder: app, files }
@@ -287,6 +288,8 @@ test('what each turn changed comes back with the chat, and broken entries are sk
         { ...good, repo: 1 },
         { ...good, folder: undefined },
         { type: 'changes_undone' },
+        { type: 'undo_told' },
+        { type: 'undo_told', changeIds: [1] },
         { type: 'changes_not_recorded', repo: 1 },
     ]
     for (const bad of broken) await appendFile(path.join(folder, 'events.jsonl'), `\n${JSON.stringify(bad)}`)

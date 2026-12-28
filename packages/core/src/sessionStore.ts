@@ -261,6 +261,8 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
         case 'changes_undone':
         case 'changes_redone':
             return isText(data.changeId)
+        case 'undo_told':
+            return Array.isArray(data.changeIds) && data.changeIds.every(isText)
         case 'turn_end':
             return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
         default:

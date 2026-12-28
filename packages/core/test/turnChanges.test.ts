@@ -303,6 +303,9 @@ test('files that cannot be shown say why, and the ones that were not kept cannot
         await write('min.js', 'a'.repeat(20_000))
     })
     assert.deepEqual(images.files, [{ path: 'image.png', look: 'binary' }, { path: 'min.js', kind: 'new', look: 'large' }])
+    // 内容留着，撤销要用，但是不能拿来逐行比
+    await assert.rejects(changes.diff(folder, images.changeId, 0))
+    await assert.rejects(changes.diff(folder, images.changeId, 1))
     assert.deepEqual(await undo(images), { ok: true })
     assert.equal(await read('min.js'), undefined)
 
@@ -341,6 +344,37 @@ test('files that git stores in another form are not shown, and never written bac
     assert.deepEqual(event.files, [{ path: 'app.key', look: 'large' }, { path: 'design.psd', kind: 'deleted', look: 'large' }])
     assert.deepEqual(await undo(event), { ok: false, problem: 'notKept', path: 'app.key' })
     assert.equal(await read('app.key'), 'another\n')
+})
+
+test('content that git had encrypted is not taken for the old file when the turn removes the filter', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { changed, write, commit, git, undo, read } = opened
+    git('config', 'filter.secret.clean', 'tr a-z b-za')
+    git('config', 'filter.secret.smudge', 'tr b-za a-z')
+    await write('.gitattributes', '*.key filter=secret\n')
+    await write('app.key', 'secret\n')
+    commit('more')
+    const event = await changed(async () => {
+        await write('.gitattributes', '')
+        await write('app.key', 'another\n')
+    })
+    assert.deepEqual(event.files, [{ path: '.gitattributes', lines: { added: 0, removed: 1 } }, { path: 'app.key', look: 'large' }])
+    assert.deepEqual(await undo(event), { ok: false, problem: 'notKept', path: 'app.key' })
+    assert.equal(await read('app.key'), 'another\n')
+})
+
+test('a file whose old line endings cannot be brought back exactly is not undone', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { changed, write, git, undo, read } = opened
+    git('config', 'core.autocrlf', 'true')
+    // 两种换行混在一起，git 存的时候会变成一种
+    await write('mixed.txt', 'one\r\ntwo\nthree\r\n')
+    const event = await changed(() => write('mixed.txt', 'changed\n'))
+    assert.deepEqual(event.files, [{ path: 'mixed.txt', look: 'large' }])
+    assert.deepEqual(await undo(event), { ok: false, problem: 'notKept', path: 'mixed.txt' })
+    assert.equal(await read('mixed.txt'), 'changed\n')
 })
 
 test('what a turn changed can be read later, whatever happened since', async (t) => {
@@ -519,6 +553,42 @@ test('undo keeps the permissions of a file, and brings links back', { skip: proc
     assert.deepEqual(await undo(event, true), { ok: true })
     assert.equal(await readlink(at('link')), 'src/b.txt')
     assert.equal((await mode('plain.sh')) & 0o100, 0o100)
+
+    // 没提交过的文件，原来只有自己能看的，找回来还是只有自己能看
+    await write('my.pem', 'secret\n')
+    await chmod(at('my.pem'), 0o600)
+    const deleted = await changed(() => rm(at('my.pem')))
+    assert.deepEqual(await undo(deleted), { ok: true })
+    assert.equal(await mode('my.pem'), 0o600)
+
+    // 后来改了能不能运行，也是变过了
+    const edited = await changed(() => writeFile(at('private.txt'), 'changed again\n'))
+    await chmod(at('private.txt'), 0o700)
+    assert.deepEqual(await undo(edited), { ok: false, problem: 'changed', path: 'private.txt' })
+    assert.equal(await mode('private.txt'), 0o700)
+    // 只改了能不能运行的，自己已经改回去了
+    const executable = await changed(() => chmod(at('src/b.txt'), 0o755))
+    await chmod(at('src/b.txt'), 0o644)
+    assert.deepEqual(await undo(executable), { ok: true })
+
+    // 链接很短，指到的文件再大也没关系
+    await write('.gitignore', 'big.bin\n')
+    await write('big.bin', 'x'.repeat(6 * 1024 * 1024))
+    const linked = await changed(() => symlink('big.bin', at('to-big')))
+    assert.deepEqual(linked.files, [{ path: 'to-big', kind: 'new', lines: { added: 1, removed: 0 } }])
+})
+
+test('something that is not a file is never waited for', { skip: process.platform === 'win32' && 'Windows has no named pipes in folders' }, async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { app, changed, write, undo } = opened
+    const event = await changed(() => write('a.txt', 'bot\n'))
+    await rm(path.join(app, 'a.txt'))
+    execFileSync('mkfifo', [path.join(app, 'a.txt')])
+    // 去读它的话，会一直等到有人往里面写
+    assert.deepEqual(await undo(event), { ok: false, problem: 'changed', path: 'a.txt' })
+    const deleted = await changed(() => write('src/b.txt', 'bot\n'))
+    assert.deepEqual(names(deleted.files), ['changed src/b.txt'])
 })
 
 test('undo never writes through a link that leads out of the repository', { skip: process.platform === 'win32' && 'links need a setting on Windows' }, async (t) => {
@@ -609,6 +679,27 @@ test('when writing fails halfway, the files that were already changed are put ba
     await writeFile(path.join(folder, `${event.changeId}.json`), '{"root":"relative","keep":[],"files":[]}')
     assert.deepEqual(await undo(event, true), { ok: false, problem: 'failed' })
     assert.equal(await read('a.txt'), 'one\ntwo\nthree\n')
+})
+
+test('a file saved by somebody else while undo is writing is kept, and the rest is put back', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { app, changed, write, undo, read } = opened
+    const event = await changed(async () => {
+        await write('a.txt', 'bot\n')
+        await write('src/b.txt', 'bot\n')
+    })
+    const fs = await import('node:fs')
+    const real = fs.promises.rename
+    t.mock.method(fs.promises, 'rename', async (from: string, to: string) => {
+        // 写第一个文件的时候，别的程序正好保存了第二个
+        if (to === path.join(app, 'a.txt') && (await read('src/b.txt')) === 'bot\n') await writeFile(path.join(app, 'src', 'b.txt'), 'mine\n')
+        return real(from, to)
+    })
+    applyFsMocks(t)
+    assert.deepEqual(await undo(event), { ok: false, problem: 'changed', path: 'src/b.txt' })
+    assert.equal(await read('src/b.txt'), 'mine\n')
+    assert.equal(await read('a.txt'), 'bot\n')
 })
 
 test('nothing is undone while a bot is working in the same repository', async (t) => {
@@ -722,6 +813,7 @@ test('the agent hears about what was undone since the last message', () => {
         { type: 'turn_end', reason: 'end_turn' },
         { type: 'changes_undone', changeId: '1' },
         { type: 'user', text: 'next' },
+        { type: 'undo_told', changeIds: ['1'] },
         changed('2', { path: 'b.txt' }),
         changed('3', { path: 'c.txt' }),
         { type: 'changes_redone', changeId: '1' },
@@ -733,7 +825,9 @@ test('the agent hears about what was undone since the last message', () => {
         ['1', { files: [at('a.txt'), at('old.txt'), at('src/new.txt')], undone: false }],
         ['2', { files: [at('b.txt')], undone: true }],
     ])
-    assert.equal(findReverted(entries.slice(0, 5)).size, 0)
+    assert.equal(findReverted(entries.slice(0, 6)).size, 0)
+    // 发了消息不等于说过了：/compact 这样的命令带不了
+    assert.deepEqual([...findReverted(entries.slice(0, 5)).keys()], ['1'])
     const reverted = new Map<string, Reverted>()
     addReverted(reverted, '1', { files: [], undone: true })
     addReverted(reverted, '1', { files: [], undone: false })

@@ -287,6 +287,8 @@ function replay(session: SessionView, entry: HistoryEntry): SessionView {
             return { ...session, items: [...session.items, { kind: 'user', id: makeId('user'), text: entry.text }] }
         case 'permission_answer':
             return answerItem(session, entry.requestId, entry.optionId)
+        case 'undo_told':
+            return session
         case 'interrupted':
             return { ...session, items: [...settleItems(session.items, false), { kind: 'notice', id: makeId('notice'), reason: 'interrupted' }] }
         default:

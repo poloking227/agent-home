@@ -71,6 +71,8 @@ type OpenSession = SessionInfo & {
     preparing?: 'waiting' | 'stopped'
     /** 正在进行的这一轮，结束时用它比较出改了哪些文件 */
     turn?: RunningTurn
+    /** 跟着这一轮的消息告诉 agent 的撤销。这一轮没有出错，才算它知道了 */
+    telling?: [string, Reverted][]
     /** agent 说这一轮结束了，但是还在比较改了哪些文件，等比较完再告诉网页 */
     ending?: Extract<SessionEvent['event'], { type: 'turn_end' }>
     /** 会话、bot 或项目被删掉了，不只是关闭 */
@@ -215,11 +217,11 @@ export function registerSessionHandlers(): void {
         for (const event of update?.events ?? []) open.send(event)
         if (skills) open.session.namedFolders = namedFoldersOf([docsFolder, docs.teamFolder], skills.folders)
         // 命令同样不能带，留到下一条
-        const reverted = isCommand ? undefined : revertedNote([...open.reverted.values()])
-        if (!isCommand) open.reverted.clear()
-        const note = [update?.note, reverted].filter((part) => part !== undefined).join('\n\n') || undefined
+        const telling = isCommand ? [] : [...open.reverted]
+        const note = [update?.note, revertedNote(telling.map(([, item]) => item))].filter((part) => part !== undefined).join('\n\n') || undefined
         open.tools.startTurn()
         open.turn = turn
+        open.telling = telling
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
         open.session.prompt(text, note).catch((error: unknown) => {
@@ -418,6 +420,10 @@ async function endTurn(open: OpenSession, turn: RunningTurn, end: NonNullable<Op
     if (sessions.get(open.id) !== open) return
     for (const event of events) open.send(event)
     open.send(end)
+    // 这一轮里又撤销、又改回来的，还要再说
+    const told = end.reason === 'error' ? [] : (open.telling ?? []).filter(([changeId, item]) => open.reverted.get(changeId) === item).map(([changeId]) => changeId)
+    for (const changeId of told) open.reverted.delete(changeId)
+    if (told.length > 0) open.recorder?.add({ type: 'undo_told', changeIds: told })
     open.turn = undefined
     open.ending = undefined
 }

@@ -34,9 +34,13 @@ export type Snapshot = {
     tree: string
     /** 不读内容的文件，见 MAX_FILE_BYTES。值是大小和修改时间，用来看它变没变 */
     skipped: Map<string, string>
+    /** 这次读过内容的文件，也就是没提交过、或者改过还没提交的。记着当时的大小和权限 */
+    read: Map<string, FileInfo>
     /** 开始记的时间，毫秒 */
     startedAt: number
 }
+
+type FileInfo = { size: number; permissions: number }
 
 /** git 记的文件类型。exec 是能直接运行的，link 是符号链接 */
 export type FileMode = 'file' | 'exec' | 'link'
@@ -189,9 +193,9 @@ export async function takeSnapshot(repository: Repository, folder: string, signa
     // 先去掉再加：原来是文件、现在变成了文件夹的话，反过来会失败。不读内容的也去掉，前后两次都靠 skipped 来比
     const removed = [...gone, ...skipped.keys()]
     if (removed.length > 0) await git(repository.root, ['update-index', '-z', '--force-remove', '--stdin'], { ...options, input: joinList(removed) })
-    if (read.length > 0) await git(repository.root, ['update-index', '-z', '--add', '--remove', '--replace', '--stdin'], { ...options, input: joinList(read) })
+    if (read.size > 0) await git(repository.root, ['update-index', '-z', '--add', '--remove', '--replace', '--stdin'], { ...options, input: joinList([...read.keys()]) })
     const tree = (await git(repository.root, ['write-tree'], options)).trim()
-    return { repository, index, objects, tree, skipped, startedAt }
+    return { repository, index, objects, tree, skipped, read: new Map([...(previous?.read ?? []), ...read]), startedAt }
 }
 
 /** 用自己的 index；新的内容写到自己的文件夹里，用户仓库里的只读 */
@@ -215,26 +219,26 @@ async function copyIndex(from: string, to: string): Promise<void> {
 }
 
 /** 把变过的文件分成三种：要读内容的、已经没有了的、不读内容的 */
-async function sortOut(root: string, paths: string[], options: GitOptions, before: Map<string, string> = new Map()): Promise<{ read: string[]; gone: string[]; skipped: Map<string, string> }> {
+async function sortOut(root: string, paths: string[], options: GitOptions, before: Map<string, string> = new Map()): Promise<{ read: Map<string, FileInfo>; gone: string[]; skipped: Map<string, string> }> {
     const gone: string[] = []
-    const found: { file: string; size: number; mark: string; readable: boolean }[] = []
+    const found: { file: string; info: FileInfo; mark: string; readable: boolean }[] = []
     await inBatches(paths, async (file) => {
         const full = path.join(root, file)
         const info = await lstat(full).catch(() => undefined)
-        // 变成了文件夹的话，里面的文件会各自列出来
-        if (!info || info.isDirectory()) return void gone.push(file)
+        // 变成了文件夹的话，里面的文件会各自列出来。管道这样的不是文件，git 也不记
+        if (!info || !(info.isFile() || info.isSymbolicLink())) return void gone.push(file)
         const readable = info.isSymbolicLink() || (await access(full, constants.R_OK).then(() => true, () => false))
-        found.push({ file, size: info.size, mark: `${info.size}:${info.mtimeMs}`, readable })
+        found.push({ file, info: { size: info.size, permissions: info.mode & 0o777 }, mark: `${info.size}:${info.mtimeMs}`, readable })
     })
     const filtered = await findFiltered(root, found.map(({ file }) => file), options)
-    const read: string[] = []
+    const read = new Map<string, FileInfo>()
     const skipped = new Map<string, string>()
     let total = 0
-    for (const { file, size, mark, readable } of found.sort((a, b) => a.size - b.size)) {
-        total += size
+    for (const { file, info, mark, readable } of found.sort((a, b) => a.info.size - b.info.size)) {
+        total += info.size
         // 上次没读、现在也没变的，这次也不读：读了的话，前后两次对不上，会以为它变了
-        if (!readable || size > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES || filtered.has(file) || before.get(file) === mark) skipped.set(file, mark)
-        else read.push(file)
+        if (!readable || info.size > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES || filtered.has(file) || before.get(file) === mark) skipped.set(file, mark)
+        else read.set(file, info)
     }
     return { read, gone, skipped }
 }
@@ -242,10 +246,11 @@ async function sortOut(root: string, paths: string[], options: GitOptions, befor
 /**
  * 哪些文件存进 git 之前要先经过别的程序，比如 Git LFS 和 git-crypt。
  * git 里存的不是文件本来的内容，不能拿来看，更不能写回去
+ * @param cached 照 index 里的 .gitattributes 看，不照现在的
  */
-async function findFiltered(root: string, files: string[], options: GitOptions): Promise<Set<string>> {
+async function findFiltered(root: string, files: string[], options: GitOptions, cached = false): Promise<Set<string>> {
     if (files.length === 0) return new Set()
-    const fields = (await git(root, ['check-attr', '-z', '--stdin', 'filter'], { ...options, input: joinList(files) })).split('\0')
+    const fields = (await git(root, ['check-attr', ...(cached ? ['--cached'] : []), '-z', '--stdin', 'filter'], { ...options, input: joinList(files) })).split('\0')
     const filtered = new Set<string>()
     // 每个文件三项：路径、filter、值
     for (let i = 0; i + 2 < fields.length; i += 3) {
@@ -287,9 +292,12 @@ export async function compareSnapshots(before: Snapshot, after: Snapshot, signal
     }
 
     const touched = await dropOld(before, [...changes.values()], signal)
-    const filtered = await findFiltered(root, touched.flatMap((change) => [change.path, change.from ?? change.path]), options)
+    const files = touched.flatMap((change) => [change.path, change.from ?? change.path])
+    // 这一轮里改了 .gitattributes 的话，原来的内容要照原来的设定看
+    const [filteredNow, filteredBefore] = await Promise.all([findFiltered(root, files, options), findFiltered(root, files, { ...options, env: gitEnv(before.repository, before.index, before.objects) }, true)])
+    const isFiltered = (file: string): boolean => filteredNow.has(file) || filteredBefore.has(file)
     return touched
-        .map((change) => (filtered.has(change.path) || (change.from !== undefined && filtered.has(change.from)) ? { ...change, skipped: true as const } : change))
+        .map((change) => (isFiltered(change.path) || isFiltered(change.from ?? change.path) ? { ...change, skipped: true as const } : change))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
@@ -363,7 +371,10 @@ export async function writeOldFiles(before: Snapshot, changes: SnapshotChange[],
     return new Set(written)
 }
 
-/** 一批一批地做，免得几千个文件同时打开 */
+/** 一批一批地做，免得几千个文件同时打开。有一个失败时，等同一批的都停下来再抛出错误：调用方接着会删掉它们正在读的文件 */
 export async function inBatches<T>(items: T[], work: (item: T) => Promise<unknown>): Promise<void> {
-    for (let i = 0; i < items.length; i += 64) await Promise.all(items.slice(i, i + 64).map(work))
+    for (let i = 0; i < items.length; i += 64) {
+        const results = await Promise.allSettled(items.slice(i, i + 64).map(work))
+        for (const result of results) if (result.status === 'rejected') throw result.reason
+    }
 }

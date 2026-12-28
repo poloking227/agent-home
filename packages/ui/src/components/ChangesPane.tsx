@@ -36,25 +36,14 @@ export function ChangesPane({ item, asked, target, onLoad, onClose }: ChangesPan
     const jumpRef = useRef<number | null>(null)
     const boxRef = useRef<HTMLDivElement>(null)
     const closeRef = useRef<HTMLButtonElement>(null)
-    /** 从哪里点过来的，关掉以后焦点回到那里 */
-    const openerRef = useRef<Element | null>(null)
 
     useLayoutEffect(() => {
         setOpened(files.length <= MAX_OPENED ? new Set(files.keys()) : new Set([target.file]))
         jumpRef.current = target.file
         // 窗口窄时聊天被盖住了，点的那个按钮也看不到了，焦点要放到这边来
-        openerRef.current = document.activeElement
         closeRef.current?.focus()
         // 只在用户点了的时候重新展开，files 不会变
     }, [target])
-
-    // 用 useEffect：清理时聊天已经重新显示出来了，焦点才放得回去
-    useEffect(
-        () => () => {
-            if (openerRef.current instanceof HTMLElement) openerRef.current.focus({ preventScroll: true })
-        },
-        [],
-    )
 
     useEffect(() => {
         if (failed) return
@@ -164,7 +153,8 @@ function FileSection({ file, lines, open, onToggle }: { file: ChangedFile; lines
 /** 没有改动可以逐行看的时候写什么。有的话是 undefined */
 function describeContent({ look, from }: ChangedFile, lines: DiffLine[] | undefined): string | undefined {
     if (look === 'binary') return 'This is not a text file, so there is nothing to show here.'
-    if (look === 'large') return 'This file is too large to show here.'
+    // 太大的，还有用 Git LFS 这类存的
+    if (look === 'large') return 'This file is too large to show here, or Git stores it in another form.'
     if (!lines || lines.some(isChanged)) return undefined
     if (from !== undefined) return 'Only its name changed.'
     // 内容没变还算改了的，是能不能运行变了

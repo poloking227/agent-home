@@ -4,7 +4,7 @@
  */
 export const CORE_VERSION = '0.1.0'
 
-export type { PermissionOption, AgentEvent, ChangesNotRecordedEvent, ChangesUndoneEvent, DocSavedEvent, DocsUpdatedEvent, FilesChangedEvent, MemoryMovedEvent, MemorySavedEvent, MemoryUndoneEvent, MemoryUpdatedEvent, SessionEvent, SkillsUpdatedEvent, ToolCallKind } from './event'
+export type { PermissionOption, AgentEvent, ChangesNotRecordedEvent, ChangesUndoneEvent, DocSavedEvent, DocsUpdatedEvent, FilesChangedEvent, MemoryMovedEvent, MemorySavedEvent, MemoryUndoneEvent, MemoryUpdatedEvent, SessionEvent, SkillsUpdatedEvent, ToolCallKind, UndoToldEvent } from './event'
 
 export type { ChangedFile, UndoChangesResult } from './changes'
 

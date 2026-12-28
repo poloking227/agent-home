@@ -59,6 +59,8 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     const followRef = useRef(!session.draft)
     /** 右边打开着哪一次改动，点的是第几个文件 */
     const [review, setReview] = useState<{ changeId: string; file: number } | null>(null)
+    /** 从哪里点开的，关掉以后焦点回到那里 */
+    const openerRef = useRef<Element | null>(null)
     const reviewedAt = session.items.findIndex((item) => item.kind === 'changes' && item.id === review?.changeId)
     const reviewed = session.items[reviewedAt]
 
@@ -91,6 +93,13 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
         observer.observe(box)
         return () => observer.disconnect()
     }, [])
+
+    // 窗口窄时，关掉以后聊天才重新显示出来，这时焦点才放得回去
+    useEffect(() => {
+        if (review) return
+        if (openerRef.current instanceof HTMLElement) openerRef.current.focus({ preventScroll: true })
+        openerRef.current = null
+    }, [review])
 
     const waitingForUser = isWaitingForUser(session)
     const agentName = AGENTS[session.agentId].name
@@ -135,7 +144,10 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                 <ChangesCards
                                     key={group.items[0]?.id}
                                     items={group.items}
-                                    onReview={({ id }, file) => setReview({ changeId: id, file })}
+                                    onReview={({ id }, file) => {
+                                        openerRef.current = document.activeElement
+                                        setReview({ changeId: id, file })
+                                    }}
                                     onUndo={({ id, undone }) => onUndoChanges(id, Boolean(undone))}
                                 />
                             ) : (

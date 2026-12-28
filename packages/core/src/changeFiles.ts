@@ -17,8 +17,8 @@ import { ID_PATTERN, isNotFound, writeJson, writeText } from './storage.ts'
  * 内容自己存一份，不靠用户的 git：以后提交、换分支、git 清理了旧的内容，以前的每一轮照样能看。
  */
 
-/** 文件在某一刻的样子。没有 hash 就是没有留下内容 */
-export type FileState = { mode: FileMode; hash?: string }
+/** 文件在某一刻的样子。没有 hash 就是没有留下内容；permissions 是那时的权限，不知道的没有 */
+export type FileState = { mode: FileMode; hash?: string; permissions?: number }
 
 /** 改了的一个文件。before 没有就是新建的，after 没有就是删掉的 */
 export type StoredFile = {
@@ -88,11 +88,12 @@ export async function readChanges(folder: string, id: string): Promise<StoredCha
     return data
 }
 
-/** 从硬盘上读一个文件，没有的话是 undefined。符号链接读的是它指向哪里，不是指向的内容 */
+/** 从硬盘上读一个文件，没有的话是 undefined，文件夹、管道这些不是文件的也是。符号链接读的是它指向哪里，不是指向的内容 */
 export async function readState(file: string): Promise<{ link: boolean; data: Buffer; size: number; permissions: number } | undefined> {
     try {
         const info = await lstat(file)
-        if (info.isDirectory()) return undefined
+        // 不能去读管道：会一直等到有人往里面写
+        if (!info.isFile() && !info.isSymbolicLink()) return undefined
         const link = info.isSymbolicLink()
         return { link, data: link ? Buffer.from(await readlink(file)) : await readFile(file), size: info.size, permissions: info.mode & 0o777 }
     } catch (error) {
@@ -104,18 +105,17 @@ export async function readState(file: string): Promise<{ link: boolean; data: Bu
 
 /** 一个文件加减了几行，看不了内容的话是为什么。没有 before 或 after 的是空的 */
 export function describeFile(before: Uint8Array | undefined, after: Uint8Array | undefined): Pick<ChangedFile, 'lines' | 'look'> {
-    if ([before, after].some((data) => data && isBinary(data))) return { look: 'binary' }
-    const [old, now] = toTexts(before, after)
-    if (isTooLong(old) || isTooLong(now)) return { look: 'large' }
-    const { lines } = describeChange(old, now)
-    return { lines }
+    const texts = toTexts(before, after)
+    return typeof texts === 'string' ? { look: texts } : { lines: describeChange(...texts).lines }
 }
 
 /** 一个文件具体改了什么，没改的行也在里面。内容读不出来，或者看不了时抛出错误 */
 export async function diffFile(folder: string, { before, after }: StoredFile): Promise<DiffLine[]> {
     const [old, now] = await Promise.all([before, after].map((state) => (state?.hash === undefined ? undefined : readContent(folder, state.hash))))
     if ((before && !old) || (after && !now)) throw new Error('The contents of this file were not kept')
-    return diffTexts(...toTexts(old, now))
+    const texts = toTexts(old, now)
+    if (typeof texts === 'string') throw new Error('This file cannot be compared line by line')
+    return diffTexts(...texts)
 }
 
 /** 和 git 的判断一样：开头有 0 的不是文字 */
@@ -123,10 +123,12 @@ const isBinary = (data: Uint8Array): boolean => data.subarray(0, 8000).includes(
 
 const isTooLong = (text: string): boolean => text.length > MAX_SHOWN_CHARS || text.split('\n').some((line) => line.length > MAX_LINE_CHARS)
 
-/** 变成可以逐行比较的文字。不是 UTF-8 的字会显示成问号，但是英文的代码仍然看得懂 */
-function toTexts(before: Uint8Array | undefined, after: Uint8Array | undefined): [string, string] {
+/** 变成可以逐行比较的文字，看不了的话返回为什么。不是 UTF-8 的字会显示成问号，但是英文的代码仍然看得懂 */
+function toTexts(before: Uint8Array | undefined, after: Uint8Array | undefined): [string, string] | NonNullable<ChangedFile['look']> {
+    if ([before, after].some((data) => data && isBinary(data))) return 'binary'
     const old = Buffer.from(before ?? []).toString('utf8')
     const now = Buffer.from(after ?? []).toString('utf8')
+    if (isTooLong(old) || isTooLong(now)) return 'large'
     // Windows 上 agent 常常把 \r\n 写成 \n，不管的话每一行都算改了。只改了换行的就照原样比，不能说什么都没变
     const [unixOld, unixNow] = [old, now].map((text) => text.replaceAll('\r\n', '\n')) as [string, string]
     const pair: [string, string] = unixOld === unixNow ? [old, now] : [unixOld, unixNow]
@@ -148,35 +150,50 @@ export async function applyChanges(folder: string, { root, keep, files }: Stored
         const pairs: { path: string; before?: FileState; after?: FileState }[] = from === undefined ? [{ path: file, before, after }] : [{ path: from, before }, { path: file, after }]
         return pairs.map((pair) => (redo ? { path: pair.path, from: pair.before, to: pair.after } : { path: pair.path, from: pair.after, to: pair.before }))
     })
+    /** 一个文件现在能不能改。能的话返回它现在的样子，已经是要的样子了的不用改 */
+    const check = async (step: Step): Promise<{ now: Current } | 'done' | 'changed'> => {
+        const full = await resolveInside(root, step.path)
+        if (full === undefined) return 'changed'
+        const now = await currentState(full)
+        // 用户已经自己把它变回去了的
+        if (isSame(now, step.to) && (!needsChmod(step) || (typeof now === 'object' && isExec(now.permissions) === (step.to?.mode === 'exec')))) return 'done'
+        // 要写文件的地方现在是一个文件夹：里面的文件也要在这次删掉的话，没有问题。删完还有别的，写的时候会失败，再变回去
+        const makesRoom = now === 'other' && !step.from && steps.some((other) => !other.to && other.path.startsWith(`${step.path}/`))
+        return isSame(now, step.from) || makesRoom ? { now } : 'changed'
+    }
     try {
         if ((await realpath(root)) !== root) return { ok: false, problem: 'failed' }
-        const todo: (Step & { data?: Buffer; permissions?: number })[] = []
+        const todo: (Step & { data?: Buffer })[] = []
         for (const step of steps) {
             const { from, to } = step
             if ((from && from.hash === undefined) || (to && to.hash === undefined)) return { ok: false, problem: 'notKept', path: step.path }
-            const full = await resolveInside(root, step.path)
-            if (full === undefined) return { ok: false, problem: 'changed', path: step.path }
-            const now = await currentState(full)
-            // 用户已经自己把它变回去了的，不用再动
-            if (isSame(now, to) && (process.platform === 'win32' || isExec(now) === (to?.mode === 'exec'))) continue
-            // 要写文件的地方现在是一个文件夹：里面的文件也要在这次删掉的话，没有问题。删完还有别的，写的时候会失败，再变回去
-            const makesRoom = now === 'folder' && !from && steps.some((other) => !other.to && other.path.startsWith(`${step.path}/`))
-            if (!isSame(now, from) && !makesRoom) return { ok: false, problem: 'changed', path: step.path }
+            const state = await check(step)
+            if (state === 'changed') return { ok: false, problem: 'changed', path: step.path }
             // 先把内容都读出来，读不出来的话一个文件都还没有动
-            todo.push({ ...step, data: to?.hash === undefined ? undefined : await readContent(folder, to.hash), permissions: typeof now === 'object' ? now.permissions : undefined })
+            if (state !== 'done') todo.push({ ...step, data: to?.hash === undefined ? undefined : await readContent(folder, to.hash) })
         }
         // 先删再写：删掉一个文件夹里的全部文件以后，才能在那里写一个同名的文件
         todo.sort((a, b) => Number(a.to !== undefined) - Number(b.to !== undefined))
-        const done: typeof todo = []
-        try {
-            for (const step of todo) {
-                done.push(step)
-                await writeState(root, keep, step.path, step.to, step.data, step.permissions)
+        const done: DoneStep[] = []
+        for (const step of todo) {
+            // 动手之前再看一次：文件很多时，前面的写完了，后面的可能刚被别的程序改过
+            const state = await check(step)
+            if (state === 'done') continue
+            if (state === 'changed') {
+                await putBack(folder, root, keep, done)
+                return { ok: false, problem: 'changed', path: step.path }
             }
-        } catch (error) {
-            console.error('[changes] applying the changes failed, putting the files back:', error)
-            await putBack(folder, root, keep, done)
-            return { ok: false, problem: 'failed' }
+            const permissions = typeof state.now === 'object' ? state.now.permissions : undefined
+            try {
+                await writeState(root, keep, step, step.data, permissions)
+                done.push({ ...step, permissions })
+            } catch (error) {
+                console.error('[changes] applying the changes failed, putting the files back:', error)
+                // 可能已经为它建了文件夹
+                await removeEmptyFolders(path.dirname(path.join(root, step.path)), [root, ...keep])
+                await putBack(folder, root, keep, done)
+                return { ok: false, problem: 'failed' }
+            }
         }
         return { ok: true }
     } catch (error) {
@@ -185,11 +202,15 @@ export async function applyChanges(folder: string, { root, keep, files }: Stored
     }
 }
 
-/** 做到一半出错了，把动过的变回去。倒着来，和做的时候顺序相反 */
-async function putBack(folder: string, root: string, keep: string[], done: (Step & { permissions?: number })[]): Promise<void> {
-    for (const { path: file, from, permissions } of [...done].reverse()) {
+/** 做完了的一步。permissions 是做之前的权限 */
+type DoneStep = Step & { permissions: number | undefined }
+
+/** 没能全部做完，把动过的变回去。倒着来，和做的时候顺序相反。这期间又被改过的不动，免得盖掉 */
+async function putBack(folder: string, root: string, keep: string[], done: DoneStep[]): Promise<void> {
+    for (const { path: file, from, to, permissions } of [...done].reverse()) {
         try {
-            await writeState(root, keep, file, from, from?.hash === undefined ? undefined : await readContent(folder, from.hash), permissions)
+            if (!isSame(await currentState(path.join(root, file)), to && { ...to, permissions: undefined })) throw new Error('It has changed in the meantime')
+            await writeState(root, keep, { path: file, from: to, to: from && { ...from, permissions } }, from?.hash === undefined ? undefined : await readContent(folder, from.hash), undefined)
         } catch (error) {
             console.error(`[changes] ${file} could not be put back:`, error)
         }
@@ -208,28 +229,45 @@ async function resolveInside(root: string, file: string): Promise<string | undef
     }
 }
 
-type CurrentState = { link: boolean; hash: string; permissions: number }
+/** 一个路径现在的样子。other 是文件夹、管道这些不是文件的 */
+type Current = { link: boolean; hash: string; permissions: number } | 'other' | undefined
 
-async function currentState(file: string): Promise<CurrentState | 'folder' | undefined> {
+async function currentState(file: string): Promise<Current> {
     const info = await lstat(file).catch(() => undefined)
-    if (info?.isDirectory()) return 'folder'
+    if (!info) return undefined
+    if (!info.isFile() && !info.isSymbolicLink()) return 'other'
     // 留下来的都没有这么大，不用读就知道变过了
-    if (info && info.size > MAX_FILE_BYTES) return { link: false, hash: '', permissions: 0 }
+    if (info.size > MAX_FILE_BYTES) return { link: false, hash: '', permissions: 0 }
     const state = await readState(file)
     return state && { link: state.link, hash: createHash('sha256').update(state.data).digest('hex'), permissions: state.permissions }
 }
 
-/** 不看能不能运行：只改了这个的话，照样能撤销 */
-function isSame(now: CurrentState | 'folder' | undefined, expected: FileState | undefined): boolean {
-    if (!expected || now === undefined || now === 'folder') return now === undefined && !expected
-    // Windows 上的 git 默认把符号链接存成普通的文件
-    return now.hash === expected.hash && (process.platform === 'win32' || now.link === (expected.mode === 'link'))
+/** Windows 上没有能不能运行这个权限，git 默认也把符号链接存成普通的文件 */
+const isWindows = process.platform === 'win32'
+
+function isSame(now: Current, expected: FileState | undefined): boolean {
+    if (!expected || typeof now !== 'object') return now === undefined && !expected
+    if (now.hash !== expected.hash) return false
+    if (isWindows) return true
+    // 和记下来的权限比，不看 mode：有的硬盘上每个文件都能运行，git 那边却记着不能
+    const isExecSame = expected.permissions === undefined || now.link || isExec(now.permissions) === isExec(expected.permissions)
+    return now.link === (expected.mode === 'link') && isExecSame
 }
 
-const isExec = (now: CurrentState | 'folder' | undefined): boolean => typeof now === 'object' && !now.link && (now.permissions & 0o100) !== 0
+const isExec = (permissions: number): boolean => (permissions & 0o100) !== 0
 
-/** 把一个文件变成 to 的样子，没有 to 就是删掉。permissions 是它现在的权限，没有就是现在没有这个文件 */
-async function writeState(root: string, keep: string[], file: string, to: FileState | undefined, data: Buffer | undefined, permissions: number | undefined): Promise<void> {
+/** 只有能不能运行变了，内容没变 */
+const needsChmod = ({ from, to }: Step): boolean => !isWindows && from !== undefined && to !== undefined && from.hash === to.hash && from.mode !== to.mode
+
+/** 原来就有的文件，权限不变，除非这一轮改的就是能不能运行 */
+function keepPermissions(permissions: number, from: FileMode | undefined, to: FileMode): number {
+    if (from === to) return permissions
+    // 能读的人都能运行，和 git 一样
+    return to === 'exec' ? permissions | ((permissions & 0o444) >> 2) : permissions & ~0o111
+}
+
+/** 把一个文件从 from 变成 to，没有 to 就是删掉。permissions 是它现在的权限，没有就是现在没有这个文件 */
+async function writeState(root: string, keep: string[], { path: file, from, to }: Step, data: Buffer | undefined, permissions: number | undefined): Promise<void> {
     const full = path.join(root, file)
     if (!to) {
         await rm(full, { force: true })
@@ -241,12 +279,12 @@ async function writeState(root: string, keep: string[], file: string, to: FileSt
     // 先写到旁边再改名，原因见 writeText
     const temporary = path.join(path.dirname(full), `.${randomUUID()}.tmp`)
     try {
-        if (to.mode === 'link' && process.platform !== 'win32') await symlink(data.toString(), temporary)
+        if (to.mode === 'link' && !isWindows) await symlink(data.toString(), temporary)
         else {
-            const exec = to.mode === 'exec'
-            await writeFile(temporary, data, { mode: exec ? 0o777 : 0o666 })
-            // 原来就有的文件，除了能不能运行，别的权限不变
-            if (permissions !== undefined) await chmod(temporary, exec ? permissions | ((permissions & 0o444) >> 2) : permissions & ~0o111)
+            // 一开始就用最终的权限来写，不能先让别人看得到。没记下来权限的，照系统默认的
+            const wanted = permissions === undefined || from?.mode === 'link' ? to.permissions : keepPermissions(permissions, from?.mode, to.mode)
+            await writeFile(temporary, data, { mode: wanted ?? (to.mode === 'exec' ? 0o777 : 0o666) })
+            if (wanted !== undefined) await chmod(temporary, wanted)
         }
         await rename(temporary, full)
     } catch (error) {
@@ -278,7 +316,8 @@ function isStoredFile(data: unknown): data is StoredFile {
 
 function isFileState(data: unknown): data is FileState {
     if (typeof data !== 'object' || data === null) return false
-    const { mode, hash } = data as Record<string, unknown>
+    const { mode, hash, permissions } = data as Record<string, unknown>
+    const isPermissions = permissions === undefined || (Number.isInteger(permissions) && Number(permissions) >= 0 && Number(permissions) <= 0o777)
     // 哈希会用作文件名
-    return (mode === 'file' || mode === 'exec' || mode === 'link') && (hash === undefined || (typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)))
+    return isPermissions && (mode === 'file' || mode === 'exec' || mode === 'link') && (hash === undefined || (typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)))
 }

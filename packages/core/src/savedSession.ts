@@ -1,5 +1,5 @@
 import type { AgentId } from './agent'
-import type { ChangesUndoneEvent, MemoryMovedEvent, MemoryUndoneEvent, SessionEvent } from './event'
+import type { ChangesUndoneEvent, MemoryMovedEvent, MemoryUndoneEvent, SessionEvent, UndoToldEvent } from './event'
 import type { ModelSettings } from './model'
 import type { PermissionMode } from './permission'
 
@@ -30,7 +30,7 @@ export type SessionChoice = { permissionMode: PermissionMode; modelId?: string; 
  * - permission_answer：在某张权限卡片上选了哪个选项
  * - memory_updated、docs_updated、skills_updated：上面那条消息带上了新的记忆、新的文档列表、新的 skill 列表
  * - memory_saved、doc_saved：bot 改了记忆、文档；memory_undone：用户撤销了前面某一条 memory_saved；memory_moved：把它挪到了另一边，之后以这里的 change 为准
- * - files_changed、changes_not_recorded：这一轮改了哪些文件；changes_undone、changes_redone：用户撤销了前面某一条 files_changed，或者又改了回来
+ * - files_changed、changes_not_recorded：这一轮改了哪些文件；changes_undone、changes_redone：用户撤销了前面某一条 files_changed，或者又改了回来；undo_told：agent 知道了哪几次撤销
  * - interrupted：这一轮没有跑完 App 就关了。它不在文件里，读的时候发现缺了 turn_end 才补上
  */
-export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | MemoryMovedEvent | MemoryUndoneEvent | ChangesUndoneEvent | SessionEvent['event']
+export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | MemoryMovedEvent | MemoryUndoneEvent | ChangesUndoneEvent | UndoToldEvent | SessionEvent['event']
