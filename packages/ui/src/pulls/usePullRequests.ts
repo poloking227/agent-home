@@ -179,12 +179,16 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
 
     const progressOf = (key: string): MergeProgress => merges.get(mergeId(projectId ?? '', key)) ?? {}
 
-    // 上次说不准的，后来自己读到已经合并了：接着做完，删分支、告诉 bot。和用户点 Check again 一样
-    const landed = (data?.items ?? []).filter(({ key, state }) => state === 'merged' && progressOf(key).failure?.problem === 'unsure' && !progressOf(key).doing).map(({ key }) => key).join('\n')
+    // 上次说不准的，后来自己读到已经合并了：接着做完，删分支、告诉 bot。和用户点 Check again 一样。
+    // 每次读到只问一次：这时又连不上的话，等下次读到再问，不能一直问下去
+    const finishedRef = useRef(new Set<string>())
+    const landed = (data?.items ?? []).filter(({ key, state }) => state === 'merged' && progressOf(key).failure?.problem === 'unsure' && !progressOf(key).doing).map(({ key, readAt }) => `${key} ${readAt}`).join('\n')
     useEffect(() => {
-        for (const key of landed === '' ? [] : landed.split('\n')) {
-            const { draft } = progressOf(key)
-            if (draft) void merge({ ...draft, check: true })
+        for (const item of landed === '' ? [] : landed.split('\n')) {
+            const { draft } = progressOf(item.slice(0, item.lastIndexOf(' ')))
+            if (!draft || finishedRef.current.has(item)) continue
+            finishedRef.current.add(item)
+            void merge({ ...draft, check: true })
         }
     }, [landed])
 

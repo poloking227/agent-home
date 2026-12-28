@@ -48,11 +48,11 @@ export async function mergePullRequest(gh: RunGh, pull: Pull, { head, into, meth
     let seen: Seen
     try {
         // 先看现在的样子：用户看到的可能是半分钟以前的。管理员能绕过规则，这时 GitHub 会直接合进去，所以要在这里拦
-        seen = await readBoth(gh, pull, pause)
+        seen = await readBoth(gh, pull, head, pause)
         // 有没有冲突要现算，刚有别的 PR 合进去时，头一次问常常还没有结果
         for (let i = 0; i < COMPUTING_TRIES && !check && seen.info.merge?.block === 'computing' && seen.info.head === head; i++) {
             await pause()
-            seen = await readBoth(gh, pull, pause)
+            seen = await readBoth(gh, pull, head, pause)
         }
     } catch (error) {
         console.warn('[merge] could not ask GitHub before merging:', error)
@@ -72,11 +72,11 @@ export async function mergePullRequest(gh: RunGh, pull: Pull, { head, into, meth
     // 说没做成的，也可能已经合了，比如合完以后才断的，所以一定要再看一次
     let now: Seen
     try {
-        now = await readBoth(gh, pull, pause)
+        now = await readBoth(gh, pull, head, pause)
         // 没有回答的话，可能还在路上
         if (!sent.error && !now.info.state) {
             await pause()
-            now = await readBoth(gh, pull, pause)
+            now = await readBoth(gh, pull, head, pause)
         }
     } catch (error) {
         console.warn(`[merge] could not tell whether ${pull.repository}#${pull.number} was merged:`, error)
@@ -87,18 +87,19 @@ export async function mergePullRequest(gh: RunGh, pull: Pull, { head, into, meth
     return { result, info: now.info }
 }
 
-/** 某一刻的样子。commits 的最后一个一定就是 info.head */
+/** 某一刻的样子。info.head 和用户看到的不一样时，它一定在 commits 里 */
 type Seen = { info: PullRequestInfo; ids: { repository: string; pull: string }; commits: CommitNode['commit'][] }
 
 /** 两样是分开问的，中间可能又有人推了，对不上就重新问。问不到、或者已经没有这个 PR 时抛出错误 */
-async function readBoth(gh: RunGh, pull: Pull, pause: () => Promise<void>): Promise<Seen> {
+async function readBoth(gh: RunGh, pull: Pull, seen: string, pause: () => Promise<void>): Promise<Seen> {
     for (let i = 0; i < READ_TRIES; i++) {
         if (i > 0) await pause()
         const [info, { repository }] = await Promise.all([readOne(gh, pull), readExtra(gh, pull)])
         const node = repository?.pullRequest
         if (!info || !repository || !node) break
         const commits = (node.recent.nodes ?? []).filter((item) => item !== null).map(({ commit }) => commit)
-        if (info.state || commits.at(-1)?.oid === info.head) return { info, ids: { repository: repository.id, pull: node.id }, commits }
+        // 没有变的话用不到提交的列表
+        if (info.state || info.head === seen || commits.some(({ oid }) => oid === info.head)) return { info, ids: { repository: repository.id, pull: node.id }, commits }
     }
     throw new Error(`Could not read ${pull.repository}#${pull.number}`)
 }

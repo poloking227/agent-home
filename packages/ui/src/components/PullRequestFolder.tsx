@@ -72,6 +72,9 @@ export function FolderPart({ projectId, pr, local, onLeft }: FolderPartProps) {
     const [working, setWorking] = useState<string | null>(null)
     /** 点过以后的结果。count 是当时读过几次 */
     const [left, setLeft] = useState<{ folder: string; result: Exclude<LeaveResult, { problem: 'changed' }>; count: number } | null>(null)
+    /** 切换要几分钟时，中间可能又读过几次 */
+    const countRef = useRef(local.count)
+    countRef.current = local.count
     // 只是有这个分支、停在别处的，没有什么要切的
     const folder = local.folder?.away ? null : local.folder
     // 之后又读到文件夹停在旧分支上，比如用户在终端里切回来了，上次的结果就不算了
@@ -89,7 +92,7 @@ export function FolderPart({ projectId, pr, local, onLeft }: FolderPartProps) {
         const isChanged = !result.ok && result.problem === 'changed'
         // 和看到的不一样了，重新读一次就知道为什么不能切
         if (isChanged) await local.reload()
-        setLeft(isChanged ? null : { folder: target, result, count: local.count })
+        setLeft(isChanged ? null : { folder: target, result, count: countRef.current })
         setWorking(null)
         if (result.ok || result.switched) onLeft(target)
     }

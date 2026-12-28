@@ -120,8 +120,9 @@ export async function leavePullRequestBranch(repository: Repository, pull: Pull,
         if (isAgain ? !(await isOn(into)) : !(await isReady())) return { ok: false, switched: false, problem: 'changed' }
         if (!isAgain) {
             const old = await readTip(repository, local)
-            // 先把目标分支往前挪好再切，不经过旧的样子：旧的里面可能还跟踪着现在被忽略了的文件，经过它就会盖掉用户的那一份
-            if (old !== undefined && fetched.code === 0 && (await isAncestor(repository, old, latest))) await write(['update-ref', '-m', 'merged: Fast-forward', local, latest, old], READ_LIMIT_MS)
+            // 先把目标分支往前挪好再切，不经过旧的样子：旧的里面可能还跟踪着现在被忽略了的文件，经过它就会盖掉用户的那一份。
+            // 别的 worktree 正在 rebase 它的话，git 不让挪
+            if (old !== undefined && fetched.code === 0 && (await isAncestor(repository, old, latest))) await write(['branch', '--quiet', '--force', '--no-track', into, latest], READ_LIMIT_MS)
             const keep = ['checkout', '--quiet', '--no-overwrite-ignore']
             let result = await write(old !== undefined ? [...keep, into, '--'] : [...keep, '-b', into, '--track', latest], SWITCH_LIMIT_MS)
             // 只克隆了一个分支的，git 不让把别的分支记成上游

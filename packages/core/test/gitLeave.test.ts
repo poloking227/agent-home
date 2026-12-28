@@ -252,3 +252,26 @@ test('updates from the repository of the pull request, not from a fork', async (
     assert.equal(await findFetchRemote(repository, 'acme/web'), 'upstream')
     assert.equal(await findFetchRemote(repository, 'ann/web'), 'origin')
 })
+
+test('leaves the other branch alone while another worktree is rebasing it', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { leave, where, git, ask, root } = opened
+    assert.equal(ask('config', '--get', 'branch.main.merge'), 'refs/heads/main')
+    const other = path.join(root, 'other')
+    git('checkout', '-q', '-b', 'elsewhere', 'main')
+    git('commit', '--allow-empty', '-m', 'base')
+    git('checkout', '-q', 'louder')
+    git('worktree', 'add', '-q', other, 'main')
+    const main = ask('rev-parse', 'main')
+    // 停在一半：第一步就失败
+    assert.throws(() => execFileSync('git', ['-C', other, 'rebase', '--exec', 'false', '--root'], { stdio: 'ignore' }))
+    const result = await leave()
+    assert.ok(!result.ok && !result.switched)
+    assert.deepEqual([where(), ask('rev-parse', 'main')], ['louder', main])
+    execFileSync('git', ['-C', other, 'rebase', '--abort'], { stdio: 'ignore' })
+    git('worktree', 'remove', '--force', other)
+    // 挪动以后，记着的上游还在
+    assert.deepEqual(await leave(), { ok: true })
+    assert.equal(ask('config', '--get', 'branch.main.merge'), 'refs/heads/main')
+})

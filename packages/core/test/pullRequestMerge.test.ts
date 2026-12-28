@@ -44,6 +44,8 @@ test('says why GitHub does not let a pull request be merged', async () => {
         // 能绕过规则的人，GitHub 说可以，也不替他绕
         ['review', { ...rules({ viewerCanMergeAsAdmin: true }), reviewDecision: 'REVIEW_REQUIRED' }],
         ['checks', { ...rules({ viewerCanMergeAsAdmin: true, ...ruled(needsChecks('lint')) }), checks: [checkRun('lint', 'FAILURE')] }],
+        ['changes', { ...rules({ viewerCanMergeAsAdmin: true, ...ruled(needsReview({ requiredApprovingReviewCount: 1 })) }), reviewDecision: 'CHANGES_REQUESTED' }],
+        // 不要求批准的，有人要求改也只是提醒
         [undefined, { ...rules({ viewerCanMergeAsAdmin: true, ...ruled(needsChecks('lint')) }), checks: [checkRun('lint', 'SUCCESS')], reviewDecision: 'CHANGES_REQUESTED', threads: [thread] }],
         ['changes', { ...rules({ ...blocked, ...ruled(needsChecks('lint')) }), checks: [checkRun('lint', 'SKIPPED')], reviewDecision: 'CHANGES_REQUESTED' }],
         ['review', { ...rules(blocked), reviewDecision: 'REVIEW_REQUIRED' }],
@@ -182,6 +184,8 @@ test('shows the commits that belong to the version it reports', async () => {
     const { result } = await merge()
     assert.ok(!result.ok && result.problem === 'moved')
     assert.deepEqual([result.head, result.commits.map(({ subject }) => subject)], ['b', ['Subject of b']])
+    // 没有人推新的，只是列表排得不一样，照样能合
+    assert.deepEqual((await open({ recent: ['head-7', 'a'] }).merge()).result, { ok: true })
     // 一直对不上就不给看，不能让用户确认没看过的
     assert.deepEqual((await open({ headRefOid: 'b', recent: ['head-7'] }).merge()).result, { ok: false, problem: 'offline' })
 })

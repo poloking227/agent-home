@@ -73,7 +73,7 @@ export function toMerge(node: MergeNode, known: Known): PullRequestMerge | undef
     const linear = baseRef?.refUpdateRule?.requiresLinearHistory ?? false
     const methods = findMethods(repository, rules, linear).filter((method) => method !== 'rebase' || node.canBeRebased)
     const approvals = Math.max(baseRef?.refUpdateRule?.requiredApprovingReviewCount ?? 0, ...rules.map(({ parameters }) => parameters?.requiredApprovingReviewCount ?? 0))
-    const block = findBlock(node, known, rules) ?? (methods.length === 0 ? 'other' : undefined)
+    const block = findBlock(node, known, rules, approvals > 0) ?? (methods.length === 0 ? 'other' : undefined)
     return {
         commits: node.allCommits.totalCount,
         methods,
@@ -98,7 +98,8 @@ function findMethods(repository: NonNullable<MergeNode['baseRepository']>, rules
         .map(([, method]) => method)
 }
 
-function findBlock(node: MergeNode, known: Known, rules: Rule[]): PullRequestMerge['block'] {
+/** @param needsApproval 规则要求有人批准 */
+function findBlock(node: MergeNode, known: Known, rules: Rule[], needsApproval: boolean): PullRequestMerge['block'] {
     const { mergeStateStatus: status, baseRepository, baseRef } = node
     if (!['ADMIN', 'MAINTAIN', 'WRITE'].includes(baseRepository?.viewerPermission ?? '')) return 'permission'
     if (known.draft) return 'draft'
@@ -119,7 +120,8 @@ function findBlock(node: MergeNode, known: Known, rules: Rule[]): PullRequestMer
     if (results.some((result) => result === 'failed' || result === 'cancelled')) return 'checks'
     // 还没有出现的也算：刚推上去，或者要等别的先跑完。没有全读到的话，可能只是没读到
     if (results.some((result) => result === 'running' || result === 'waiting') || (!known.cut && [...required].some((name) => !known.checks.some((check) => check.name === name)))) return 'running'
-    if (!isAllowed && known.decision === 'CHANGES_REQUESTED') return 'changes'
+    // 不要求批准的仓库里，有人要求改也只是提醒
+    if ((!isAllowed || needsApproval) && known.decision === 'CHANGES_REQUESTED') return 'changes'
     if (known.decision === 'REVIEW_REQUIRED') return 'review'
     if (known.unresolved > 0 && (old?.requiresConversationResolution || rules.some(({ parameters }) => parameters?.requiredReviewThreadResolution))) return 'comments'
     return isAllowed ? undefined : 'other'
