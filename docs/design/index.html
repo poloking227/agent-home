@@ -348,6 +348,22 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* 项目的窗口里，要不要和团队共享 */
 .share { display: flex; align-items: flex-start; gap: 10px; width: 100%; margin-top: 16px; text-align: left; }
 .share .xs { display: block; margin-top: 2px; }
+/* 提交的窗口里，选提交哪些文件。文件多时在框里滚动，下面的按钮才不会被挤出去 */
+.choose { max-height: 200px; overflow-y: auto; }
+.choose button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 14px; text-align: left; font-size: 13px; line-height: 20px; color: var(--color-ink-3); transition: background-color .15s; }
+.choose button:is(:hover, .is-hover) { background: var(--color-hover); }
+.choose button:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.choose button + button { border-top: 1px solid var(--color-line); }
+.choose .group { min-height: 32px; background: var(--color-card); font-size: 12px; line-height: 16px; color: var(--color-ink-2); }
+.choose .lines { margin-left: auto; }
+.app .choose .tick { margin-top: 0; }
+.dialog .label-row { display: flex; justify-content: space-between; }
+.dialog .short { min-height: 60px; }
+.dialog .two { display: grid; grid-template-columns: 1fr 1.4fr; column-gap: 12px; }
+.dialog .output { max-height: 120px; margin-top: 8px; padding: 8px 12px; overflow: auto; border-radius: 8px; background: var(--color-card); font-family: var(--mono); font-size: 12.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.dialog .foot .wait { margin-right: auto; }
+.share:disabled { color: var(--color-ink-3); }
+.share:disabled .tick { border-color: var(--color-line); }
 /* 选 Skill 的窗口。搜索和按钮不动，只有中间的列表滚动；高度固定，搜索时窗口才不会忽大忽小 */
 .dialog.pick { display: flex; flex-direction: column; height: min(640px, calc(100% - 48px)); overflow: hidden; }
 .dialog.pick > * { flex: none; }
@@ -358,9 +374,9 @@ textarea.input { min-height: 96px; resize: vertical; }
 .dialog.pick .foot .count { margin-right: auto; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .pick .menu-item { background: transparent; }
 .pick .menu-item:is(:hover, .is-hover) { background: var(--color-hover); }
-:is(.pick, .share) .tick { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin-top: 2px; border: 1px solid color-mix(in oklab, var(--color-ink) 45%, transparent); border-radius: 4px; }
-:is(.pick, .share)[aria-checked=true] .tick, .pick [aria-checked=true] .tick { border-color: transparent; background: var(--color-link); color: var(--color-page); }
-.app :is(.pick, .share) .tick svg { width: 12px; height: 12px; stroke-width: 2; }
+:is(.pick, .share, .choose) .tick { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin-top: 2px; border: 1px solid color-mix(in oklab, var(--color-ink) 45%, transparent); border-radius: 4px; }
+:is(.pick, .share)[aria-checked=true] .tick, :is(.pick, .choose) [aria-checked=true] .tick { border-color: transparent; background: var(--color-link); color: var(--color-page); }
+.app :is(.pick, .share, .choose) .tick svg { width: 12px; height: 12px; stroke-width: 2; }
 
 /* ---------- 文档的版本历史 ---------- */
 /* 一次修改一行，点开以后 diff 就在它下面，左右都顶到卡片的边 */
@@ -404,8 +420,12 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* 右边打开时卡片很窄，先让出总的行数，撤销以后再让出文件数，下面和右边都还看得到，仓库的名字要看得全 */
 @container (max-width: 380px) {
     .turn-head { gap: 8px; }
-    .turn-head .lines, .turn-head:has(.repo):has(.end > span) .count { display: none; }
+    .turn-head .lines, .turn-head:has(.repo):has(.end > span) .count, .turn-head:has(.repo):has(.commit) .count { display: none; }
 }
+/* 卡片最后一行：这个仓库的提交到哪一步了，右边是下一步 */
+.turn-git { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 8px 6px 14px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.turn-git > svg { color: var(--color-ink-3); }
+.turn-git .end { display: flex; flex: none; margin: -2px 0 -2px auto; }
 .turn-file { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 14px; text-align: left; font-size: 13px; line-height: 20px; color: var(--color-ink-3); transition: background-color .15s; }
 .turn-file:is(:hover, .is-hover) { background: var(--color-hover); }
 .turn-file:focus-visible { outline-offset: -2px; border-radius: 12px; }
@@ -588,6 +608,7 @@ const ICON = {
     trash: '<path d="M2 4h12M5.3 4V2.7c0-.4.3-.7.7-.7h4c.4 0 .7.3.7.7V4M12.7 4 12 13.3c0 .4-.3.7-.7.7H4.7c-.4 0-.7-.3-.7-.7L3.3 4M6.7 7.3v3.4M9.3 7.3v3.4"/>',
     people: '<circle cx="6" cy="5.3" r="2.5"/><path d="M1.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2M10.7 3a2.5 2.5 0 0 1 0 4.6M12.2 9.7c1.5.6 2.3 1.9 2.3 3.8"/>',
     person: '<circle cx="8" cy="5.3" r="2.5"/><path d="M3.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2"/>',
+    branch: '<circle cx="4.7" cy="3.4" r="1.7"/><circle cx="4.7" cy="12.6" r="1.7"/><circle cx="11.6" cy="4.7" r="1.7"/><path d="M4.7 5.1v5.8M11.6 6.4c0 2.4-2 2.6-3.9 2.9-1.6.2-2.6.6-3 1.5"/>',
     updown: '<path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6"/>',
     settings: '<path d="M13.3 4.7h-6M9.3 11.3h-6"/><circle cx="11.3" cy="11.3" r="2"/><circle cx="4.7" cy="4.7" r="2"/>',
 }
@@ -843,19 +864,59 @@ const sumLines = (files) => { const all = files.flatMap(fileLines); return lineC
 const countFiles = (n) => (n === 1 ? '1 file changed' : `${n} files changed`)
 const fileInside = (file) => `${pathText(file.path)}${fileKind(file) ? `<span class="keep xs">${fileKind(file)}</span>` : ''}${lineCounts(fileLines(file))}`
 
+/* ---------- 提交、推送和开 PR ---------- */
+/**
+ * 一个仓库现在的样子，放在会话的 git 里，键是仓库的名字，项目里只有一个仓库时是空字符串。卡片上面说的是那一轮，这个说的是现在，所以只写在这个仓库最新的那张卡片上。
+ * branch 是现在的分支；shared 表示它是大家共用的，比如 main；files 是没提交的文件，mine 是这个会话改过的，secret 是可能写着密钥的；
+ * ahead 是有几个提交还没推送；pushed 表示远程仓库里已经有这个分支；local 表示没有远程仓库；pr 是它的 PR；
+ * said 是刚做完什么；blocked 是现在不能提交的原因；problem 是没推上去的原因。
+ * site 是远程仓库在哪个网站上：GitHub、GitLab 这些写名字，认不出来的写网址，比如公司自己搭的；
+ * web 表示 App 不能直接开 PR，要在浏览器里打开那个网站的页面；word 是那个网站怎么叫 PR，GitLab 叫 MR。
+ */
+const gitOf = (key) => currentChat(s).git[key]
+const countCommits = (n) => (n === 1 ? '1 commit' : `${n} commits`)
+const COMMIT_BLOCKED = {
+    busy: 'A bot is still working here. Wait until it finishes, then try again.',
+    merging: 'This repository is in the middle of a merge. Finish it first, or ask the bot to.',
+}
+const PUSH_PROBLEM = {
+    behind: ({ branch, site }) => `${site} has newer commits on ${branch}, so nothing was pushed. Ask the bot to bring them in, then push again.`,
+    login: ({ site }) => `Git could not sign in to ${site}. Run \`git push\` once in a terminal and sign in there, then push again.`,
+    refused: ({ branch, site }) => `${site} does not accept pushes to ${branch}. Ask the bot to move the commit to a new branch.`,
+    failed: () => 'The commit is safe on this computer, but it could not be pushed. Check your connection, then push again.',
+}
+/** 只有这个会话改过的还没提交时才有。别的没提交的文件一直都在的话，不能一直催着提交 */
+const canCommit = (git) => Boolean(git?.files.some(({ mine }) => mine))
+/** 提交到哪一步了，右边是下一步。没有要说的就不出现 */
+function gitRow({ branch, shared, ahead, pushed, local, pr, said, pushing, site, web, word = 'PR' }, key) {
+    const push = local ? '' : `<button class="text-btn" ${act('push', key)}>${shared ? `Push to ${esc(branch)}` : 'Push'}</button>`, open = `<button class="text-btn" ${act('viewPr', key)}>Open PR</button>`
+    // 要在浏览器里开的，先推送了才有：网站上还没有这个分支时，打开也开不了
+    const create = shared || local || (web && ahead) ? '' : `<button class="text-btn" ${web ? `title="Opens ${esc(site)} in your browser" ${act('viewPr', key)}` : act('openPr', key)}>Create ${word}</button>`
+    const [text, buttons] = pushing ? [`Pushing ${branch}`, '']
+        : pr ? (ahead ? [`${countCommits(ahead)} not in pull request #${pr.n} yet`, push + open] : [`Pull request #${pr.n} into ${pr.into}`, open])
+        : ahead ? [`${countCommits(ahead)} on ${branch}${local ? '' : ', not pushed yet'}`, push + create]
+        : pushed && !shared ? [`${branch} is on ${site}`, create] : [said, '']
+    return text ? `<div class="turn-git" role="status">${icon(pushing ? 'spinner' : 'branch', pushing ? 'spin' : '')}<span class="cut">${esc(text)}</span><span class="end">${buttons}</span></div>` : ''
+}
+
 /** 标题只说改了几个文件，不说是谁改的 */
 const changesTitle = ({ repo, files }) => `${repo ? `<span class="repo cut">${esc(repo)}</span>` : ''}<span class="keep count">${countFiles(files.length)}</span>${sumLines(files)}`
-function changesCard(item, at) {
+/** git 是这个仓库现在的样子，只有最新的那张卡片有 */
+function changesCard(item, at, git) {
     const { files, all, others, undone, problem } = item, shown = all ? files : files.slice(0, FILES_SHOWN), rest = files.length - shown.length
     return `<div class="saves"><div class="turn-head">${changesTitle(item)}
-        <span class="end">${undone ? `<span>Undone</span><button class="text-btn" ${act('redoTurn', at)}>Redo</button>` : `<button class="text-btn" ${act('undoTurn', at)}>Undo</button>`}<button class="text-btn" ${act('review', `${at},-1`)}>Review</button></span></div>
+        <span class="end">${undone ? `<span>Undone</span><button class="text-btn" ${act('redoTurn', at)}>Redo</button>` : `<button class="text-btn" ${act('undoTurn', at)}>Undo</button>`}<button class="text-btn" ${act('review', `${at},-1`)}>Review</button>${canCommit(git) ? `<button class="text-btn commit" ${act('commit', item.repo ?? '')}>Commit</button>` : ''}</span></div>
+        ${git?.blocked ? `<p class="turn-note bad" role="alert">${COMMIT_BLOCKED[git.blocked]}</p>` : ''}
         ${problem ? `<p class="turn-note bad" role="alert">${esc(UNDO_PROBLEM[problem](base(files[0].path)))}</p>` : ''}
         ${shown.map((file, i) => `<button class="turn-file" ${act('review', `${at},${i}`)}>${fileInside(file)}</button>`).join('')}
         ${rest > 0 ? `<button class="turn-more" ${act('allFiles', at)}>Show ${rest} more ${rest === 1 ? 'file' : 'files'}</button>` : ''}
-        ${others ? '<p class="turn-note">Another chat was working here during this turn. Some changes may come from it, and Undo reverts them too.</p>' : ''}</div>`
+        ${others ? '<p class="turn-note">Another chat was working here during this turn. Some changes may come from it, and Undo reverts them too.</p>' : ''}
+        ${git?.problem ? `<p class="turn-note bad why" role="alert">${rich(PUSH_PROBLEM[git.problem](git))}</p>` : ''}${git ? gitRow(git, item.repo ?? '') : ''}</div>`
 }
 /** 同一轮的几个仓库，一个仓库一张 */
-const changesCards = (items, at = 0) => `<div class="turn-cards">${items.map((item, i) => changesCard(item, at + i)).join('')}</div>`
+const changesCards = (items, at = 0, gits = []) => `<div class="turn-cards">${items.map((item, i) => changesCard(item, at + i, gits[i])).join('')}</div>`
+/** 每个仓库只有最新的那张卡片写着现在的样子，也只能从那里提交 */
+const gitFor = (chat, item) => (chat.items.findLast(({ kind, repo }) => kind === 'changes' && repo === item.repo) === item ? chat.git?.[item.repo ?? ''] : undefined)
 /** 没有内容可以比的文件，写明为什么 */
 const LOOK = { binary: 'This is not a text file, so there is nothing to show here.', large: 'This file is too large to show here, or Git stores it in another form.', empty: 'This file is empty.' }
 function fileSection(file, i, { opened, cls = '' }) {
@@ -868,7 +929,7 @@ function fileSection(file, i, { opened, cls = '' }) {
 function reviewPane(s, item) {
     const { files } = item, { items } = currentChat(s), asked = items.slice(0, s.review).findLast(({ kind }) => kind === 'user')?.text ?? ''
     const body = s.reviewFailed ? `<div class="fill">${empty({ title: 'These changes could not be loaded', text: 'Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reloadReview') })}</div>` : files.map((file, i) => fileSection(file, i, { opened: s.reviewed })).join('')
-    return `<aside class="review" aria-label="Changes"><header class="top"><span class="title ${item.repo ? 'cut' : 'keep'}">${item.repo ? esc(item.repo) : countFiles(files.length)}</span>${item.repo ? `<span class="keep s13 t2">${countFiles(files.length)}</span>` : ''}${sumLines(files)}<span class="where cut" title="${esc(asked)}">${esc(asked)}</span><button class="icon-btn" title="Close" ${act('closeReview')}>${icon('x', 's14')}</button></header><div class="files">${body}</div></aside>`
+    return `<aside class="review" aria-label="Changes"><header class="top"><span class="title ${item.repo ? 'cut' : 'keep'}">${item.repo ? esc(item.repo) : countFiles(files.length)}</span>${item.repo ? `<span class="keep s13 t2">${countFiles(files.length)}</span>` : ''}${sumLines(files)}<span class="where cut" title="${esc(asked)}">${esc(asked)}</span>${canCommit(gitFor(currentChat(s), item)) ? `<button class="btn s13 keep" ${act('commit', item.repo ?? '')}>Commit</button>` : ''}<button class="icon-btn" title="Close" ${act('closeReview')}>${icon('x', 's14')}</button></header><div class="files">${body}</div></aside>`
 }
 /** 这一轮没记下来，写在最后。不能什么都不写，否则像是什么都没改 */
 const NOT_RECORDED = '<div class="notice t3">The changes in this turn could not be recorded</div>'
@@ -891,7 +952,7 @@ function chatItems(chat, bot, agent = 'Codex') {
         if (item.kind === 'changes') {
             const group = [item]
             while (chat.items[i + group.length]?.kind === 'changes') group.push(chat.items[i + group.length])
-            html += changesCards(group, i)
+            html += changesCards(group, i, group.map((one) => gitFor(chat, one)))
             i += group.length - 1
         }
         if (item.kind === 'saved') {
@@ -1356,10 +1417,60 @@ function deleteContent(s) {
 const discardDialog = (title) => `<div class="dialog small" role="dialog" aria-label="Discard changes"><h2>${title ? 'Discard your changes?' : 'Discard this doc?'}</h2><p class="say">${title ? `What you changed in “${esc(title)}” since it was last saved will be lost.` : 'It has not been saved yet. What you wrote will be lost.'}</p>
     <div class="foot"><button class="btn" ${act('close')}>Keep editing</button><button class="btn danger" ${act('dropDraft')}>Discard</button></div></div>`
 
+const tickBox = (on) => `<span class="tick">${on ? icon('check') : ''}</span>`
+/** 单独一个打开或关掉的，和团队共享的那个一样 */
+const toggle = (name, on, title, about, off = false) => `<button class="share" role="checkbox" aria-checked="${on}" ${off ? 'disabled' : ''} ${act('flip', name)}>${tickBox(on)}<span class="grow">${title}<span class="xs t3">${about}</span></span></button>`
+/** 没提交的文件，这个会话改过的在前面。只有这个会话改过的话，不分组 */
+function chooseFiles(files, picked, repo) {
+    const row = (file, i) => (`<button role="checkbox" aria-checked="${picked.includes(i)}" ${act('tickFile', i)}>${tickBox(picked.includes(i))}${pathText(file.path)}${fileKind(file) ? `<span class="keep xs">${fileKind(file)}</span>` : ''}${file.secret ? '<span class="keep xs bad">May contain secrets</span>' : ''}${lineCounts(fileLines(file))}</button>`)
+    const group = (mine, title) => {
+        const list = files.map((file, i) => [file, i]).filter(([file]) => Boolean(file.mine) === mine), all = list.every(([, i]) => picked.includes(i))
+        return list.length ? `<button class="group" role="checkbox" aria-checked="${all}" ${act('tickGroup', mine)}>${tickBox(all)}${title}</button>${list.map(([file, i]) => row(file, i)).join('')}` : ''
+    }
+    return `<div class="box choose">${files.every(({ mine }) => mine) ? files.map(row).join('') : group(true, 'Changed in this chat') + group(false, `Other changes in ${esc(repo || 'this repository')}`)}</div>`
+}
+const COMMIT_PROBLEM = {
+    hook: 'A check in this repository failed, so nothing was committed. Fix it or ask the bot to, then commit again.',
+    message: (agent) => `${agent} could not write the message. Write one yourself, or try again.`,
+    name: () => 'Git does not know your name yet. Run `git config --global user.name "Your Name"` and `git config --global user.email you@example.com` in a terminal, then try again.',
+    taken: () => 'There is already a branch with this name. Choose another one.',
+}
+/** 正在做哪一步。写提交信息要几秒到十几秒 */
+const STEP = { message: (agent) => `${agent} is writing the message`, commit: () => 'Committing', text: (agent) => `${agent} is writing the description`, create: () => 'Creating' }
+const waiting = (step, agent) => (step ? `<span class="wait" role="status">${icon('spinner', 'spin')}${STEP[step](agent)}</span>` : '')
+/** target：new 是新开一个分支，current 是现在的分支。picked 是勾了第几个文件；step 是正在做哪一步；problem 是没提交成的原因，output 是检查的输出 */
+function commitDialog({ key, target, name, picked, message, push, step, problem, output }, { branch, shared, files, local, pr, site }, agent) {
+    const isNew = target === 'new', repo = key || 'this repository', open = pr && !isNew
+    const about = local ? 'This repository has no remote, so the commit stays on this computer.' : !push ? 'The commit stays on this computer. You can push it later.' : open ? `This also updates pull request #${pr.n}.` : `People who can open ${esc(key || 'the repository')} on ${esc(site)} will see it.`
+    return `<div class="dialog" role="dialog" aria-label="Commit changes"><h2>Commit changes${key ? ` in ${esc(key)}` : ''}</h2>
+        <div class="${isNew ? 'two' : ''}">${field('Branch', select('target', [['new', 'New branch'], ['current', `${branch} (current)`]], target))}${isNew ? field('Name', textInput('name', name, `Leave empty and ${agent} will name it`)) : ''}</div>
+        ${isNew ? `<p class="tip">Your folder switches to the new branch. ${esc(branch)} stays as it is.</p>` : shared ? `<p class="tip">${esc(branch)} is shared. Once this is pushed, everyone who works on ${esc(repo)} gets it.</p>` : ''}
+        <div class="field label-row"><span>Files</span><span class="t3">${picked.length} of ${files.length}</span></div>${chooseFiles(files, picked, key)}
+        ${field('Message', `<textarea class="input short" data-field="message" placeholder="Leave empty and ${agent} will write it from the changes">${esc(message)}</textarea>`)}
+        ${toggle('push', push && !local, local ? 'Push' : `Push to ${esc(site)}`, about, local)}
+        ${problem ? `<p class="problem why" role="alert">${rich(typeof COMMIT_PROBLEM[problem] === 'string' ? COMMIT_PROBLEM[problem] : COMMIT_PROBLEM[problem](agent))}</p>` : ''}${output ? `<pre class="output">${esc(output)}</pre>` : ''}
+        ${foot({ left: waiting(step, agent), main: `<button class="btn primary" ${picked.length && !step ? '' : 'disabled'} ${act('runCommit')}>${push && !local ? 'Commit and push' : 'Commit'}</button>` })}</div>`
+}
+/** 往哪个分支合并。数的是和那个分支比有几个提交、几个文件，选错了一眼看得出来 */
+const INTO = { main: [1, 3], dev: [1, 3], 'release-2.0': [31, 112] }
+/** 只有 App 能直接开 PR 的网站才有这个窗口，别的在浏览器里开 */
+function prDialog({ into, title, body, draft, step, failure }, { branch, ahead, files, site }, agent) {
+    const [n, changed] = INTO[into], left = files.filter(({ mine }) => mine).length
+    const tips = [ahead ? `Pushes ${countCommits(ahead)} to ${esc(site)} first.` : '', left ? `${left === 1 ? '1 file' : `${left} files`} changed in this chat ${left === 1 ? 'is' : 'are'} not committed, so ${left === 1 ? 'it is' : 'they are'} not included.` : ''].filter(Boolean).join(' ')
+    return `<div class="dialog" role="dialog" aria-label="Create pull request"><h2>Create pull request</h2>
+        <p class="say">${esc(branch)} has ${countCommits(n)} with ${changed} changed files that ${esc(into)} does not have.</p>
+        ${field('Merge into', select('into', Object.keys(INTO).map((id) => [id, id]), into))}
+        ${field('Title', textInput('title', title, `Leave empty and ${agent} will write it`))}
+        ${field('Description', `<textarea class="input" data-field="body" placeholder="Leave empty and ${agent} will write it from the commits">${esc(body)}</textarea>`)}
+        ${toggle('draft', draft, 'Create as a draft', draft ? 'No one is asked to review it until you mark it as ready.' : 'It is ready for review as soon as it is created.')}
+        ${tips ? `<p class="tip">${tips}</p>` : ''}${failure ? `<p class="problem" role="alert">${esc(failure)}</p>` : ''}
+        ${foot({ left: waiting(step, agent), main: `<button class="btn primary" ${step ? 'disabled' : ''} ${act('createPr')}>${draft ? 'Create draft' : 'Create pull request'}</button>` })}</div>`
+}
+
 function dialog(s) {
     if (!s.dialog) return ''
     const { kind } = s.dialog
-    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : kind === 'discard' ? discardDialog(docOf(s.projects[s.p], s.doc)?.title) : kind === 'skills' ? skillDialog(s.dialog) : deleteDialog(deleteContent(s))}</div>`
+    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : kind === 'discard' ? discardDialog(docOf(s.projects[s.p], s.doc)?.title) : kind === 'skills' ? skillDialog(s.dialog) : kind === 'commit' || kind === 'pr' ? (kind === 'pr' ? prDialog : commitDialog)(s.dialog, currentChat(s).git[s.dialog.key], agentOf(s.projects[s.p].bots[s.b])) : deleteDialog(deleteContent(s))}</div>`
 }
 
 /** 整个窗口。同样的 s 总是画出同样的界面，所以缩略图和大图用的是同一个函数 */
@@ -1661,6 +1772,27 @@ const changedTurn = (repos, { review, ...view } = {}, change) => state(view, (s)
     change?.(s, item)
 })
 
+/** 没提交的文件，和上一次提交比。第一轮新建的页面还没提交，所以整个文件都是新的；后两个是你自己改的 */
+const mine = (files) => files.map((file) => ({ ...file, mine: true }))
+const THEME = ':root {\n    --brand: #1f6f54;\n    --radius: 6px;\n}\n'
+const WEB_LEFT = [...mine([{ path: 'src/pages/coupon.tsx', after: COUPON_PAGE_2 }, { path: 'src/routes.tsx', before: "export const routes = [\n    ['/cart', CartPage],\n]\n", after: "export const routes = [\n    ['/cart', CartPage],\n    ['/coupon', CouponPage],\n]\n" }, WEB_FILES[1]]),
+    { path: 'notes.txt', after: 'Ask Ana about gift cards.\n' }, { path: 'src/styles/theme.css', before: THEME, after: THEME.replace('6px', '8px') }]
+/** 两个仓库都在 main 上，都还没提交。shop-web 在 GitHub 上，shop-api 在公司自己搭的 GitLab 上 */
+const COMPANY = { site: 'git.example.com', web: true, word: 'MR' }
+const onMain = () => ({ 'shop-web': { site: 'GitHub', branch: 'main', shared: true, pushed: true, ahead: 0, files: WEB_LEFT }, 'shop-api': { ...COMPANY, branch: 'main', shared: true, pushed: true, ahead: 0, files: mine([{ path: 'src/routes/coupons.ts', after: COUPON_ROUTE_2 }]) } })
+/** 两个仓库各改了几个文件的那一轮。web 是 shop-web 现在的样子，没写的和 onMain 一样；view.dialog 不用写是哪个仓库 */
+const committing = (web = {}, { dialog, ...view } = {}, change) => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })], view, (s, item) => {
+    item.git = onMain()
+    Object.assign(item.git['shop-web'], web)
+    if (dialog) s.dialog = { ...(dialog.kind === 'pr' ? newPr : newCommit)('shop-web', item.git['shop-web']), ...dialog }
+    change?.(s, item)
+})
+/** 刚打开提交的窗口。共用的分支上默认新开一个，勾着这个会话改过的 */
+const newCommit = (key, { shared, files }) => ({ kind: 'commit', key, target: shared ? 'new' : 'current', name: '', picked: files.flatMap(({ mine, secret }, i) => (mine && !secret ? [i] : [])), message: '', push: false, step: '', problem: '', output: '' })
+const newPr = (key) => ({ kind: 'pr', key, into: 'main', title: '', body: '', draft: false, step: '', failure: '' })
+const OWN_BRANCH = { branch: 'coupon-page', shared: false }
+const HOOK_OUTPUT = "src/pages/coupon.tsx\n  12:12  error  'error' is assigned a value but never used\n\n1 problem (1 error, 0 warnings)"
+
 const PLAN_THOUGHT = '<p>The checkout page already has a form component. I can reuse it for the code field, and add one endpoint that checks the code.</p>'
 const INSTALL = ask('pnpm add zod')
 
@@ -1670,6 +1802,7 @@ const GROUPS = [
     ['session', '会话', '侧栏里的会话列表，会话的启动、恢复、删除，以及接不上时怎么办。'],
     ['chat', '对话', '一轮对话从开始到结束：思考、步骤、批准、回复，以及中途切换模型和权限。'],
     ['change', '看改动', '每一轮改了哪些文件，点开看具体改了什么，不对的话撤销。只有文件夹是 git 仓库时才有，几个仓库分开看、分开撤销。'],
+    ['commit', '提交和开 PR', '看完改动以后，直接在 App 里提交、推送、开 PR，不用切到终端。每一步都由你点，几个仓库各做各的。'],
     ['memory', '记忆', '项目的记忆：在哪里写，怎么改，出错时怎么办，以及聊天时怎么看出它变了。'],
     ['doc', '文档', '项目的文档：在哪里写，怎么看和改，每次改了什么，怎么找回来，以及聊天时怎么看出 Bot 用到了它。'],
     ['skill', 'Skill', '项目选用哪些 Skill：从这台电脑上已有的里面选，加上代码仓库自带的。没选的，Bot 不知道。'],
@@ -1761,6 +1894,22 @@ const SCREENS = [
     { id: 'change-undone', title: '撤销以后', code: ['ChangesCards'], note: '点 Undo，这个仓库在这一轮里改的文件全部变回这一轮开始之前的样子：新建的删掉，删掉的找回来，你自己之前没提交的修改也还在。只动卡片里列出的文件，别的仓库不动。不弹窗确认，因为点 Redo 就能再改回来。只动文件，不动 git：不会提交，也不会取消提交。下一条消息会告诉 Bot 你撤销了，免得它以为改动还在。命令在别处做的事（比如改了数据库）撤销不了。', make: () => changedTurn([webChanges(WEB_FILES, { undone: true }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
     { id: 'change-undo-blocked', title: '撤销不了', code: ['ChangesCards'], note: '这一轮里只要有一个文件后来又变过，就一个都不动，免得盖掉后来的修改，或者只退回去一半，代码跑不起来。写明是哪个文件。有 Bot 正在这个仓库里干活时，也要等它做完。每种情况的说明见组件页。', make: () => changedTurn([webChanges(WEB_FILES, { problem: 'changed' }), repoChanges(API_FILES, { repo: 'shop-api' })]) },
     { id: 'change-problem', title: '出错的时候', code: ['ChangesPane', 'EmptyState'], note: '这一轮没记下来的，写一行说明，不能让人以为什么都没改。记下来了但是读不出来的，卡片还在，右边可以再试一次。', make: () => changedTurn([webChanges(WEB_FILES)], { review: true, reviewFailed: true }, (s, item) => { item.items.splice(7, 0, { kind: 'not-recorded' }); s.review++ }) },
+
+    /* ---------- 提交和开 PR ---------- */
+    { id: 'commit-card', title: '从卡片提交', status: 'review', code: ['ChangesCards'], note: '卡片上多一个 Commit。每个仓库只有最新的那张卡片有，因为提交的是现在的文件，不是那一轮的。几个仓库各提交各的，不会一起提交。这个会话改的都提交了，按钮就没有了。可以从这里一直点到开好 PR。', make: () => committing() },
+    { id: 'commit-review', title: '看完改动再提交', status: 'review', code: ['ChangesPane'], note: '右边看改动的那一栏，顶上也有 Commit，看完不用再回去找卡片。打开的是同一个窗口。', make: () => committing({}, { review: true }) },
+    { id: 'commit-new-branch', title: '提交的窗口', status: 'review', code: ['CommitDialog'], note: '现在在 main 上，所以默认新开一个分支，不动 main，也可以改成直接提交到 main。这个会话改过的文件已经勾好，前几轮改的也算；别的没提交的列在下面，不勾，免得把不相干的也带进去。分支的名字和提交信息都可以空着，由这个会话用的 agent 照着改动来写，会用一点它的用量。默认只提交，不推送：这时东西都还在你的电脑上。', make: () => committing({}, { dialog: { kind: 'commit' } }) },
+    { id: 'commit-own-branch', title: '已经在自己的分支上', status: 'review', code: ['CommitDialog'], note: '默认就提交到现在的分支。没有别的没提交的文件时，不分组。勾上推送，按钮跟着变成 Commit and push，下面写明推上去以后谁会看到。推到哪里看仓库连着哪个网站，不一定是 GitHub，见“不在 GitHub 上的仓库”；已经开了 PR 的，写明 PR 也会跟着更新。', make: () => committing({ ...OWN_BRANCH, pushed: true, files: mine(WEB_FILES) }, { dialog: { kind: 'commit', push: true, message: 'Show an error when a coupon has expired' } }) },
+    { id: 'commit-main', title: '直接提交到 main', status: 'review', code: ['CommitDialog'], note: '一个人写的小项目常常这样做，所以不拦，只写明后果。', make: () => committing({}, { dialog: { kind: 'commit', target: 'current' } }) },
+    { id: 'commit-writing', title: '正在写提交信息', status: 'review', code: ['CommitDialog'], note: '提交信息空着时，先由 agent 写，要几秒到十几秒。写好就直接提交。这时还可以点 Cancel，什么都不会提交。聊天记录里不多出一轮。', make: () => committing({}, { dialog: { kind: 'commit', step: 'message' } }) },
+    { id: 'commit-failed', title: '没提交成', status: 'review', code: ['CommitDialog'], note: '仓库自己设了提交前的检查（git hooks）的话，照样会运行，不跳过。没通过就不提交，把检查的原话写出来。填好的都还在，改好以后再点一次。别的原因见组件页。', make: () => committing({}, { dialog: { kind: 'commit', message: 'Show an error when a coupon has expired', problem: 'hook', output: HOOK_OUTPUT } }) },
+    { id: 'commit-blocked', title: '现在不能提交', status: 'review', code: ['ChangesCards'], note: '有 Bot 正在这个仓库里干活时要等它做完，否则会提交改到一半的代码，换分支也会影响它。和撤销一样，写在卡片上。', make: () => committing({ blocked: 'busy' }, {}, (s) => run(shop(s)[1].chats[1])) },
+    { id: 'commit-done', title: '提交以后', status: 'review', code: ['ChangesCards'], note: '卡片最后一行写着提交到哪一步了，右边是下一步。你在终端里提交的，Bot 自己提交的，也一样写在这里。提交用的是你自己在 git 里的名字，不加“由 AI 生成”这类字。下一条消息会告诉 Bot 你提交了什么、现在在哪个分支上。', make: () => committing({ ...OWN_BRANCH, ahead: 1, files: WEB_LEFT.slice(3) }) },
+    { id: 'commit-pushed', title: '推送以后', status: 'review', code: ['ChangesCards'], note: '远程仓库里已经有这个分支了，下一步是开 PR。直接推送到 main 的，没有开 PR 这一步。', make: () => committing({ ...OWN_BRANCH, pushed: true, files: WEB_LEFT.slice(3) }) },
+    { id: 'commit-push-failed', title: '没推上去', status: 'review', code: ['ChangesCards'], note: '提交还在，只是没推上去，写明为什么、怎么办。远程仓库里有更新的提交时，App 不会强行盖掉。', make: () => committing({ ...OWN_BRANCH, pushed: true, ahead: 1, problem: 'behind', files: WEB_LEFT.slice(3) }) },
+    { id: 'commit-pr', title: '开 PR', status: 'review', code: ['PullRequestDialog'], note: '上面写着和要合并到的分支差几个提交、几个文件，选错了分支一眼看得出来，可以换一个试试。第一次默认是仓库的默认分支，以后记住你上次选的。标题和说明可以空着，由 agent 照着提交来写，仓库里有 PR 模板的照模板写。还没推送的会先推送。这个窗口现在只有 GitHub 的仓库有，要装了 GitHub 的命令行工具（gh）并且登录过，别的见下一个画面。', make: () => committing({ ...OWN_BRANCH, ahead: 1, files: WEB_LEFT.slice(3) }, { dialog: { kind: 'pr' } }) },
+    { id: 'commit-other-site', title: '不在 GitHub 上的仓库', status: 'review', code: ['ChangesCards'], note: '仓库在 GitLab、Gitee 或者公司自己搭的网站上，提交和推送都一样，写的是那个网站的名字，认不出来的写网址。推送以后点 Create MR（别的网站叫 Create PR），在浏览器里打开那个网站新建 MR 的页面，分支已经选好，标题和说明在那边写。GitLab 这类网站在推送时会给出这个页面的地址，照着打开就行，不用每家单独接，也不用装别的东西；没给地址的，打开仓库的首页。GitHub 的仓库没装或者没登录命令行工具时，也这样开。', make: () => committing({}, {}, (s, item) => Object.assign(item.git['shop-api'], { branch: 'coupon-expiry', shared: false, pushed: true, files: [] })) },
+    { id: 'commit-pr-done', title: '开好以后', status: 'review', code: ['ChangesCards'], note: '写着 PR 的编号和合并到哪个分支，点 Open PR 在浏览器里打开。以后再改了东西，提交并推送，PR 会自己更新。这一版不在 App 里看检查的结果，也不合并。', make: () => committing({ ...OWN_BRANCH, pushed: true, pr: { n: 42, into: 'main' }, files: WEB_LEFT.slice(3) }) },
 
     /* ---------- 记忆 ---------- */
     { id: 'memory-list', title: '记忆页面', code: ['MemoryPage', 'Sidebar'], note: '从侧栏底部的 Memory 进来，整个项目共用。一条占一行，太长就换行显示。右边是最后一次修改的日期，几条互相冲突时，以时间最新的为准。点一条就能改，鼠标移上去，日期换成删除按钮。可以真的试：改完以后打开一个以前的会话，发一条消息，就会看到 Memory updated。', make: () => memory({ hover: 'memory,1' }) },
@@ -1893,7 +2042,11 @@ function work(item) {
                 item.items.push(saved('memory', 'added', { text }))
             }
             item.items.push(reply(rule ? '<p>Done. All tests pass. I also saved that rule, so the other bots follow it too.</p>' : '<p>Done. All tests pass.</p>'))
-            if (project().name === 'Shop') item.items.push(webChanges([{ path: 'src/pages/coupon.tsx', before: COUPON_PAGE_2, after: COUPON_PAGE_2.replace('Apply<', 'Apply code<') }]))
+            if (project().name === 'Shop') {
+                const file = { path: 'src/pages/coupon.tsx', before: COUPON_PAGE_2, after: COUPON_PAGE_2.replace('Apply<', 'Apply code<') }, web = item.git?.['shop-web']
+                item.items.push(webChanges([file]))
+                if (web) Object.assign(web, { blocked: '', files: [...mine([{ ...file, before: web.files.some(({ path }) => path === file.path) ? undefined : file.before }]), ...web.files.filter(({ path }) => path !== file.path)] })
+            }
             endTurn(item)
         })
         delete item.reads
@@ -2039,7 +2192,50 @@ const DO = {
     undoTurn: (i) => { const item = currentChat(s).items[i]; if (currentChat(s).running) item.problem = 'busy'; else if (item.problem !== 'changed') Object.assign(item, { undone: true, problem: '' }) },
     redoTurn: (i) => { const item = currentChat(s).items[i]; if (currentChat(s).running) item.problem = 'busy'; else Object.assign(item, { undone: false, problem: '' }) },
     reloadReview: () => { s.reviewFailed = false },
-    allFiles: (i) => { currentChat(s).items[i].all = true },
+
+    /** 打开提交的窗口。参数是哪个仓库 */
+    commit: (key) => {
+        const git = gitOf(key), isBusy = bots().some(({ chats }) => chats.some(({ running }) => running))
+        git.blocked = isBusy ? 'busy' : ''
+        if (!isBusy) s.dialog = newCommit(key, git)
+    },
+    tickFile: (i) => { const { picked } = s.dialog, n = Number(i); s.dialog.picked = picked.includes(n) ? picked.filter((at) => at !== n) : [...picked, n] },
+    tickGroup: (which) => {
+        const { key, picked } = s.dialog, list = gitOf(key).files.flatMap(({ mine }, i) => (Boolean(mine) === (which === 'true') ? [i] : [])), all = list.every((i) => picked.includes(i))
+        s.dialog.picked = all ? picked.filter((i) => !list.includes(i)) : [...new Set([...picked, ...list])]
+    },
+    flip: (name) => { s.dialog[name] = !s.dialog[name] },
+    /** 假装在提交。中途关掉窗口就停下来 */
+    runCommit: () => {
+        const d = s.dialog, git = gitOf(d.key), next = (ms, change) => later(ms, () => { if (s.dialog === d) change() })
+        Object.assign(d, { problem: '', output: '', step: d.message.trim() && (d.name.trim() || d.target !== 'new') ? 'commit' : 'message' })
+        const commit = () => {
+            d.step = 'commit'
+            next(700, () => {
+                if (d.target === 'new') Object.assign(git, { branch: d.name.trim() || 'expired-coupon-error', shared: false, pushed: false, ahead: 0, pr: null })
+                Object.assign(git, { ahead: git.ahead + 1, files: git.files.filter((_, i) => !d.picked.includes(i)), said: '', problem: '' })
+                s.dialog = null
+                if (d.push) DO.push(d.key)
+            })
+        }
+        if (d.step === 'commit') commit()
+        else next(1800, commit)
+    },
+    push: (key) => {
+        const git = gitOf(key)
+        Object.assign(git, { pushing: true, problem: '' })
+        later(1200, () => Object.assign(git, { pushing: false, pushed: true, ahead: 0, said: git.shared ? `Pushed to ${git.branch}` : '' }))
+    },
+    openPr: (key) => { s.dialog = newPr(key) },
+    createPr: () => {
+        const d = s.dialog, git = gitOf(d.key), next = (ms, change) => later(ms, () => { if (s.dialog === d) change() })
+        const create = () => { d.step = 'create'; next(900, () => { Object.assign(git, { ahead: 0, pushed: true, problem: '', pr: { n: 42, into: d.into } }); s.dialog = null }) }
+        d.step = 'text'
+        if (d.title.trim() && d.body.trim()) create()
+        else next(1800, create)
+    },
+    /** 真实的会在浏览器里打开 */
+    viewPr: () => {},
 
     openDocs: () => { leavePage(); Object.assign(s, { docs: 'list', c: -1 }) },
     openDoc: (key) => { if (hasDraft(project(), key)) editDoc(key); else Object.assign(s, { docs: 'open', doc: key, docMoved: null, docTaken: null }) },
@@ -2288,6 +2484,19 @@ const PAGES = [
             spec('没记下来', NOT_RECORDED, 'wide')]),
         specs('出错和提示', '出错时写清楚发生了什么、接下来怎么办。', [spec('启动失败', errorCard('Codex could not start', NOT_SIGNED_IN, 'Try again', ''), 'wide'), ...Object.keys(NOTICE).map((reason) => spec(reason, noticeLine(reason)))]),
     ].join('') },
+    { id: 'commit-parts', group: '组件', status: 'review', title: '提交和开 PR', code: ['ChangesCards', 'CommitDialog', 'PullRequestDialog'], note: '按钮上写清楚会做什么：只提交、提交并推送、推送到 main。没做成时写明做到了哪一步，东西还在不在。', body: () => {
+        const card = (more) => changesCards([webChanges(WEB_FILES.slice(0, 1))], 0, [{ ...OWN_BRANCH, site: 'GitHub', ahead: 0, files: [], ...more }]), web = onMain()['shop-web'], own = { ...web, ...OWN_BRANCH, pushed: true }
+        const commit = (git, more) => commitDialog({ ...newCommit('shop-web', git), ...more }, git, 'Codex'), pr = (more, git) => prDialog({ ...newPr('shop-web'), ...more }, { ...own, files: [], ...git }, 'Codex')
+        return [
+            specs('卡片最后一行', '写着现在的样子，右边是下一步。没有要说的就没有这一行。', [['提交了，没推送', { ahead: 1 }], ['正在推送', { pushing: true }], ['推送了，没有 PR', { pushed: true }], ['有 PR', { pushed: true, pr: { n: 42, into: 'main' } }], ['有 PR，又提交了', { pushed: true, ahead: 2, pr: { n: 42, into: 'main' } }], ['提交到了 main', { branch: 'main', shared: true, ahead: 1 }], ['推送到了 main', { branch: 'main', shared: true, said: 'Pushed to main' }], ['在公司自己搭的 GitLab 上，提交了没推送', { ...COMPANY, ahead: 1 }], ['推送了，点 Create MR 在浏览器里开', { ...COMPANY, pushed: true }], ['在 Gitee 上', { site: 'Gitee', web: true, pushed: true }], ['没有远程仓库', { local: true, ahead: 1 }]].map(([label, more]) => spec(label, card(more), 'wide'))),
+            specs('现在不能提交', '', Object.keys(COMMIT_BLOCKED).map((blocked) => spec({ busy: '有 Bot 正在这个仓库里干活', merging: '合并或者 rebase 到一半' }[blocked], card({ blocked, files: WEB_LEFT }), 'wide'))),
+            specs('没推上去', '提交都还在。', Object.keys(PUSH_PROBLEM).map((problem) => spec({ behind: '远程仓库里有更新的提交', login: '没有登录', refused: '仓库不让直接推送，比如受保护的 main', failed: '没有网络，或者别的原因' }[problem], card({ ahead: 1, problem, ...(problem === 'refused' && { branch: 'main', shared: true }) }), 'wide'))),
+            specs('选文件', '整行都能点，点小标题全选或者全不选。像 .env 这样可能写着密钥的，就算是这个会话改的也不勾，推上去就收不回来了。', [spec('有别的没提交的', chooseFiles(WEB_LEFT, [0, 1, 2], 'shop-web'), 'wide'), spec('可能写着密钥的', chooseFiles(mine([{ path: '.env.local', after: 'COUPON_KEY=\n', secret: true }, WEB_FILES[1]]), [1], 'shop-web'), 'wide')]),
+            specs('没提交成', '填好的都还在。', Object.keys(COMMIT_PROBLEM).map((problem) => spec({ hook: '仓库自己的检查没通过', message: 'agent 没写出来，比如没有登录、用量用完了', name: 'git 里没有设名字和邮箱', taken: '分支重名' }[problem], commit(problem === 'taken' ? web : { ...own, files: mine(WEB_FILES) }, { problem, name: problem === 'taken' ? 'coupon-page' : '', output: problem === 'hook' ? HOOK_OUTPUT : '' }), 'wide'))),
+            specs('提交的窗口，别的样子', '', [spec('没有远程仓库', commit({ ...own, local: true, files: mine(WEB_FILES) }), 'wide'), spec('已经有 PR，要推送', commit({ ...own, pr: { n: 42, into: 'main' }, files: mine(WEB_FILES) }, { push: true }), 'wide'), spec('在公司自己搭的网站上', commit({ ...own, ...COMPANY, files: mine(WEB_FILES) }, { push: true }), 'wide')]),
+            specs('开 PR 的窗口', '只有 GitHub 的仓库有，别的在浏览器里开。', [spec('草稿，自己写的标题', pr({ draft: true, title: 'Add a coupon page', into: 'dev' }), 'wide'), spec('正在写说明，还有文件没提交', pr({ step: 'text' }, { ahead: 1, files: mine(WEB_FILES.slice(0, 1)) }), 'wide'), spec('没开成，写 GitHub 的原话', pr({ failure: 'GitHub could not create it: You do not have permission to create pull requests in this repository.' }), 'wide')]),
+        ].join('')
+    } },
     { id: 'memory-parts', group: '组件', title: '记忆', code: ['MemoryPage', 'Sidebar', 'ChatView'], note: '一条记忆就是一行字，所以不用对话框，在列表里直接改。', body: () => [
         specs('侧栏底部的入口', '高 34，和 Bot 一样高，文字和 Bot 的名字对齐。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在 Memory 页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('memory', opts)), 'side-wide'))),
         specs('一条记忆', '整行都能点，点了就改。右边是最后一次修改的日期；手动写进文件、没有时间的空着。Bot 写的，日期前面有它的名字，太长就截断。', [spec('默认、悬停、很长、没有日期、Bot 写的', `<div class="mem-list">${[{ text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' }, { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' }, { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' }, { text: 'Do not edit files in shop-api/generated.' }, { text: TWO_DECIMALS, when: 'Dec 24, 2026', by: 'Frontend' }, { text: 'Test cards start with 4242.', when: 'Dec 24, 2026', by: 'Payments and refunds helper' }].map((item, i) => memoryRow(item, i, i === 1 ? 'is-hover' : '')).join('')}</div>`, 'wide')]),
@@ -2380,7 +2589,7 @@ function draw() {
     const same = held?.dataset.do ? `[data-do="${held.dataset.do}"]${held.dataset.a === undefined ? '' : `[data-a="${CSS.escape(held.dataset.a)}"]`}` : held?.dataset.field ? `[data-field="${held.dataset.field}"]${held.dataset.n ? `[data-n="${held.dataset.n}"]` : ''}` : held?.matches('textarea') ? '.composer textarea' : ''
     // 只有能打字的才有光标位置，按钮和下拉框没有
     const caret = held?.matches('input, textarea') ? [held.selectionStart, held.selectionEnd] : null
-    const wasOpen = Boolean(win.querySelector('.dialog')), listAt = win.querySelector('.dialog.pick .list')?.scrollTop ?? 0, before = win.querySelector('.mem-list')?.closest('.scroll').scrollTop ?? 0
+    const wasOpen = Boolean(win.querySelector('.dialog')), listAt = win.querySelector('.dialog.pick .list')?.scrollTop ?? 0, dialogAt = ['.dialog', '.choose'].map((name) => win.querySelector(name)?.scrollTop ?? 0), before = win.querySelector('.mem-list')?.closest('.scroll').scrollTop ?? 0
     const place = [s.p, s.memory, s.docs, s.skills, s.doc, s.gone].join(), samePage = win.dataset.place === place
     win.dataset.place = place
     const filesAt = win.querySelector('.review .files')?.scrollTop ?? 0
@@ -2394,6 +2603,7 @@ function draw() {
     // 打勾以后列表停在原处；搜索的字变了就从头看起，见 input 里的处理
     const picking = win.querySelector('.dialog.pick .list')
     if (picking) picking.scrollTop = listAt
+    if (wasOpen) ['.dialog', '.choose'].forEach((name, i) => { const box = win.querySelector(name); if (box) box.scrollTop = dialogAt[i] })
     // 会话停在最新的内容；bot 的页面从头看起
     if (scroll && s.c >= 0) scroll.scrollTop = scroll.scrollHeight
     if (s.focusEdit) {
