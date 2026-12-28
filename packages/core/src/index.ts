@@ -4,9 +4,25 @@
  */
 export const CORE_VERSION = '0.1.0'
 
-export type { PermissionOption, AgentEvent, ChangesNotRecordedEvent, ChangesUndoneEvent, DocSavedEvent, DocsUpdatedEvent, FilesChangedEvent, MemoryMovedEvent, MemorySavedEvent, MemoryUndoneEvent, MemoryUpdatedEvent, SessionEvent, SkillsUpdatedEvent, ToolCallKind, UndoToldEvent } from './event'
+export type { PermissionOption, AgentEvent, ChangesNotRecordedEvent, ChangesUndoneEvent, DocSavedEvent, DocsUpdatedEvent, FilesChangedEvent, GitDoneEvent, GitToldEvent, MemoryMovedEvent, MemorySavedEvent, MemoryUndoneEvent, MemoryUpdatedEvent, SessionEvent, SkillsUpdatedEvent, ToolCallKind, UndoToldEvent } from './event'
 
 export type { ChangedFile, UndoChangesResult } from './changes'
+
+export type {
+    CommitDraft,
+    CommitResult,
+    PullRequest,
+    PullRequestBase,
+    PullRequestDraft,
+    PullRequestResult,
+    PullRequestState,
+    PushResult,
+    RepositoryRef,
+    RepositoryState,
+    UncommittedFile,
+    WrittenCommit,
+    WrittenPullRequest,
+} from './repository'
 
 export type { AgentModel, ModelChoice, ModelSettings } from './model'
 

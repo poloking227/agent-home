@@ -17,13 +17,15 @@ type ChangesPaneProps = {
     /** 读出第 file 个文件具体改了什么，读不出来时抛出错误 */
     onLoad: (file: number) => Promise<DiffLine[]>
     onClose: () => void
+    /** 点了 Commit。没有要提交的，或者不是这个仓库最新的一次改动时没有，也就没有按钮 */
+    onCommit?: () => void
 }
 
 /** 不超过这么多个文件时全部展开 */
 const MAX_OPENED = 10
 
 /** 聊天右边的一栏：一轮里一个仓库具体改了什么，文件一个接一个。窗口窄时盖住聊天，否则两边都看不清 */
-export function ChangesPane({ item, asked, target, onLoad, onClose }: ChangesPaneProps) {
+export function ChangesPane({ item, asked, target, onLoad, onClose, onCommit }: ChangesPaneProps) {
     const { files, folder, repo } = item.change
     /** 展开了哪几个文件 */
     const [opened, setOpened] = useState<ReadonlySet<number>>(new Set())
@@ -91,6 +93,15 @@ export function ChangesPane({ item, asked, target, onLoad, onClose }: ChangesPan
                 <span title={asked} className="min-w-0 flex-1 truncate text-ink-3 [-webkit-app-region:no-drag]">
                     {asked}
                 </span>
+                {onCommit && (
+                    <button
+                        type="button"
+                        onClick={onCommit}
+                        className="min-h-8 shrink-0 rounded-lg border border-line px-3.5 text-control transition-colors duration-150 [-webkit-app-region:no-drag] hover:bg-hover"
+                    >
+                        Commit
+                    </button>
+                )}
                 <button
                     ref={closeRef}
                     type="button"

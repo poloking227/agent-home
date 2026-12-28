@@ -1,6 +1,10 @@
 import { useRef, useState } from 'react'
 import type { ChatItem } from '../chat/chatState'
+import { BLOCKED, describeProgress, describePushProblem, type RepositoryView } from '../chat/repositoryView'
 import { ChangedFileLine, countFiles, LineCounts, sumLines } from './ChangedFileLine'
+import { CommandOutput } from './CommandOutput'
+import { ErrorText } from './ErrorText'
+import { BranchIcon, SpinnerIcon } from './icons'
 
 export type ChangesItem = Extract<ChatItem, { kind: 'changes' }>
 
@@ -11,6 +15,13 @@ type ChangesCardsProps = {
     onReview: (item: ChangesItem, file: number) => void
     /** 撤销，已经撤销了的话是再改回来。结果会写进 item 里 */
     onUndo: (item: ChangesItem) => Promise<void>
+    /** 这张卡片的仓库现在的样子，canCommit 是有没有 Commit 按钮。每个仓库只有最新的那张卡片有，别的是 undefined */
+    repositoryOf: (item: ChangesItem) => { view: RepositoryView; canCommit: boolean } | undefined
+    onCommit: (item: ChangesItem) => void
+    onPush: (item: ChangesItem) => void
+    /** 开 PR。能在 App 里开的打开窗口，不能的在浏览器里开 */
+    onCreatePullRequest: (item: ChangesItem) => void
+    onOpenPullRequest: (item: ChangesItem) => void
 }
 
 /** 先列这么多个文件，其余的点了再展开，免得把回复挤得太远 */
@@ -20,19 +31,20 @@ const FILES_SHOWN = 5
 const BUTTON = 'rounded-md px-2 py-1 text-xs text-ink-2 transition-colors duration-150 hover:bg-hover'
 
 /** 这一轮改了哪些文件，放在这一轮的最后，一个仓库一张卡片 */
-export function ChangesCards({ items, onReview, onUndo }: ChangesCardsProps) {
+export function ChangesCards({ items, ...actions }: ChangesCardsProps) {
     return (
         // @container：右边打开时卡片很窄，要按卡片的宽度决定省掉什么，不能按窗口的
         <div className="@container flex flex-col gap-2">
             {items.map((item) => (
-                <Card key={item.id} item={item} onReview={onReview} onUndo={onUndo} />
+                <Card key={item.id} item={item} {...actions} />
             ))}
         </div>
     )
 }
 
-function Card({ item, onReview, onUndo }: { item: ChangesItem } & Pick<ChangesCardsProps, 'onReview' | 'onUndo'>) {
+function Card({ item, onReview, onUndo, repositoryOf, onCommit, onPush, onCreatePullRequest, onOpenPullRequest }: { item: ChangesItem } & Omit<ChangesCardsProps, 'items'>) {
     const { change, undone, problem } = item
+    const { view, canCommit = false } = repositoryOf(item) ?? {}
     const { files, folder, repo, others } = change
     const [all, setAll] = useState(false)
     /** 正在撤销，这时再点不算 */
@@ -55,8 +67,8 @@ function Card({ item, onReview, onUndo }: { item: ChangesItem } & Pick<ChangesCa
                         {repo}
                     </span>
                 )}
-                {/* 窄的时候先让出总的行数，撤销以后再让出文件数：下面和右边都还看得到，仓库的名字要看得全 */}
-                <span className={`shrink-0 ${repo !== undefined && undone ? '@max-[380px]:hidden' : ''}`}>{countFiles(files.length)}</span>
+                {/* 窄的时候先让出总的行数，按钮多时再让出文件数：下面和右边都还看得到，仓库的名字要看得全 */}
+                <span className={`shrink-0 ${repo !== undefined && (undone || canCommit) ? '@max-[380px]:hidden' : ''}`}>{countFiles(files.length)}</span>
                 <LineCounts lines={sumLines(files)} className="@max-[380px]:hidden" />
                 <span className="-my-0.5 ml-auto flex shrink-0">
                     {undone && <span className="px-2 py-1 text-xs text-ink-3">Undone</span>}
@@ -66,8 +78,18 @@ function Card({ item, onReview, onUndo }: { item: ChangesItem } & Pick<ChangesCa
                     <button type="button" onClick={() => onReview(item, 0)} className={BUTTON}>
                         Review
                     </button>
+                    {canCommit && (
+                        <button type="button" onClick={() => onCommit(item)} className={BUTTON}>
+                            Commit
+                        </button>
+                    )}
                 </span>
             </div>
+            {view?.blocked && (
+                <p role="alert" className="px-3.5 py-2 text-bad">
+                    {BLOCKED[view.blocked]}
+                </p>
+            )}
             {problem && (
                 <p role="alert" className="px-3.5 py-2 wrap-anywhere text-bad">
                     {describeProblem(problem, Boolean(undone))}
@@ -89,6 +111,41 @@ function Card({ item, onReview, onUndo }: { item: ChangesItem } & Pick<ChangesCa
                 </button>
             )}
             {others && <p className="px-3.5 py-2">Another chat was working here during this turn. Some changes may come from it, and Undo reverts them too.</p>}
+            {view?.problem && view.state && (
+                <div role="alert" className="px-3.5 py-2 text-bad">
+                    <ErrorText text={describePushProblem(view.problem, view.state)} />
+                    {view.problem.output !== undefined && <CommandOutput text={view.problem.output} />}
+                </div>
+            )}
+            {view && <ProgressRow view={view} onPush={() => onPush(item)} onCreate={() => onCreatePullRequest(item)} onOpen={() => onOpenPullRequest(item)} />}
+        </div>
+    )
+}
+
+/** 最后一行：这个仓库提交到哪一步了，右边是下一步。没有要说的就没有这一行 */
+function ProgressRow({ view, onPush, onCreate, onOpen }: { view: RepositoryView; onPush: () => void; onCreate: () => void; onOpen: () => void }) {
+    const progress = describeProgress(view)
+    if (!progress || !view.state) return null
+    const { branch, shared, site, word } = view.state
+    const inBrowser = view.pr?.how === 'browser'
+    const buttons = {
+        push: { text: shared ? `Push to ${branch}` : 'Push', title: undefined, onClick: onPush },
+        create: { text: `Create ${word}`, title: inBrowser ? `Opens ${site} in your browser` : undefined, onClick: onCreate },
+        open: { text: 'Open PR', title: `Opens ${site} in your browser`, onClick: onOpen },
+    }
+    return (
+        <div role="status" className="flex min-h-9 items-center gap-2.5 py-1.5 pr-2 pl-3.5 text-ink-2">
+            {view.pushing ? <SpinnerIcon className="size-4 shrink-0 text-ink-3" /> : <BranchIcon className="size-4 shrink-0 text-ink-3" />}
+            <span title={progress.text} className="truncate">
+                {progress.text}
+            </span>
+            <span className="-my-0.5 ml-auto flex shrink-0">
+                {progress.actions.map((action) => (
+                    <button key={action} type="button" title={buttons[action].title} onClick={buttons[action].onClick} className={BUTTON}>
+                        {buttons[action].text}
+                    </button>
+                ))}
+            </span>
         </div>
     )
 }

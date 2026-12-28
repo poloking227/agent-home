@@ -5,6 +5,7 @@ import { registerBotHandlers } from './bots'
 import { registerDocHandlers } from './docs'
 import { registerMemoryHandlers } from './memory'
 import { registerProjectHandlers } from './projects'
+import { registerRepositoryHandlers } from './repositories'
 import { closeBotSessions, closeProjectSessions, registerSessionHandlers } from './sessions'
 import { registerSkillHandlers } from './skills'
 
@@ -84,6 +85,8 @@ app.whenReady().then(() => {
 
     /** 会话相关的频道（创建会话、发消息、回答权限请求等）都在 sessions.ts 里登记 */
     registerSessionHandlers()
+    /** 提交、推送和开 PR 的频道在 repositories.ts 里登记 */
+    registerRepositoryHandlers()
     /** 项目相关的频道在 projects.ts 里登记 */
     registerProjectHandlers(closeProjectSessions)
     /** bot 相关的频道在 bots.ts 里登记 */

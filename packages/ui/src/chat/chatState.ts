@@ -288,6 +288,8 @@ function replay(session: SessionView, entry: HistoryEntry): SessionView {
         case 'permission_answer':
             return answerItem(session, entry.requestId, entry.optionId)
         case 'undo_told':
+        case 'git_done':
+        case 'git_told':
             return session
         case 'interrupted':
             return { ...session, items: [...settleItems(session.items, false), { kind: 'notice', id: makeId('notice'), reason: 'interrupted' }] }

@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { chmod, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { findPushProblem, pushBranch, withoutPassword } from '../src/gitPush.ts'
+import { comparePullRequest, createPullRequest, describeBranch, findPullRequest } from '../src/pullRequest.ts'
+import { findNewPullRequestLink, newPullRequestPage, parseRemote, siteName, siteWord } from '../src/remote.ts'
+import { setEnv } from './gitHelpers.ts'
+import { openWithRemote, type Opened } from './repositoryHelpers.ts'
+
+const push = ({ repository }: Opened) => pushBranch(repository, process.env.PATH ?? '')
+
+test('pushes a new branch and remembers where it went', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, write, commitChosen, state, ask } = opened
+    // 从 origin/main 拉出来的分支，git 记的上游是 main
+    git('checkout', '-b', 'louder', '--track', 'origin/main')
+    await write('a.txt', 'changed\n')
+    await commitChosen({ files: ['a.txt'] })
+    assert.equal((await state()).ahead, 1)
+    assert.deepEqual(await push(opened), { result: { ok: true }, branch: 'louder', link: undefined })
+    // 推到了同名的分支，没有直接推到 main 上
+    assert.equal(ask('ls-remote', 'origin', 'refs/heads/main').split('\t')[0], ask('rev-parse', 'main'))
+    assert.equal(ask('ls-remote', 'origin', 'refs/heads/louder').split('\t')[0], ask('rev-parse', 'HEAD'))
+    assert.equal(ask('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/louder')
+    const { ahead, pushed, site } = await state()
+    assert.deepEqual({ ahead, pushed, site }, { ahead: 0, pushed: true, site: 'origin' })
+})
+
+test('never overwrites newer commits, and says when the other side refuses', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, write, commitChosen, ask, remote } = opened
+    await write('a.txt', 'theirs\n')
+    await commitChosen({ files: ['a.txt'] })
+    await push(opened)
+    const theirs = ask('rev-parse', 'HEAD')
+    git('reset', '--hard', 'HEAD~1')
+    // 本地不知道那边有新的
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    await write('b.txt', 'ours\n')
+    await commitChosen({ files: ['b.txt'] })
+    assert.deepEqual((await push(opened)).result, { ok: false, problem: 'behind' })
+    assert.equal(ask('ls-remote', 'origin', 'refs/heads/main').split('\t')[0], theirs)
+
+    git('checkout', '-b', 'locked')
+    const hook = path.join(remote, 'hooks', 'pre-receive')
+    await writeFile(hook, '#!/bin/sh\necho "not allowed"\nexit 1\n')
+    await chmod(hook, 0o755)
+    assert.deepEqual((await push(opened)).result, { ok: false, problem: 'refused' })
+})
+
+test('a repository without a remote can only commit', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, state } = opened
+    git('remote', 'remove', 'origin')
+    const { site, shared, ahead, pushed } = await state()
+    assert.deepEqual({ site, shared, ahead, pushed }, { site: undefined, shared: undefined, ahead: 0, pushed: undefined })
+    const { result } = await push(opened)
+    assert.equal(!result.ok && result.problem, 'failed')
+})
+
+test('tells apart why a push failed', () => {
+    assert.equal(findPushProblem('!\trefs/heads/a:refs/heads/a\t[rejected] (non-fast-forward)\nDone', ''), 'behind')
+    assert.equal(findPushProblem('!\trefs/heads/main:refs/heads/main\t[remote rejected] (protected branch hook declined)', ''), 'refused')
+    for (const text of ["fatal: Authentication failed for 'https://x/'", 'git@github.com: Permission denied (publickey).', "fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'Host key verification failed.', 'The requested URL returned error: 403'])
+        assert.equal(findPushProblem('', text), 'login', text)
+    assert.equal(findPushProblem('', "fatal: unable to access 'https://github.com/': Could not resolve host: github.com"), 'failed')
+    assert.equal(withoutPassword('fatal: https://ann:secret@example.com/x.git and http://token@host/y'), 'fatal: https://example.com/x.git and http://host/y')
+})
+
+test('knows the site from the address, and never keeps the password', () => {
+    const cases: [string, string, string | undefined][] = [
+        ['git@github.com:acme/web.git', 'GitHub', 'https://github.com/acme/web'],
+        ['https://ann:secret@github.com/acme/web.git', 'GitHub', 'https://github.com/acme/web'],
+        ['ssh://git@git.example.com:2222/team/sub/web.git', 'git.example.com', 'https://git.example.com/team/sub/web'],
+        ['http://git.example.com:8080/team/web', 'git.example.com', 'http://git.example.com:8080/team/web'],
+        ['git@gitee.com:acme/web.git', 'Gitee', 'https://gitee.com/acme/web'],
+        ['git@codeup.aliyun.com:5f/web.git', 'Codeup', 'https://codeup.aliyun.com/5f/web'],
+        ['/Users/ann/remote.git', 'origin', undefined],
+        ['../remote.git', 'origin', undefined],
+        ['C:\\repos\\web', 'origin', undefined],
+        ['file:///srv/web.git', 'origin', undefined],
+    ]
+    for (const [url, name, home] of cases) {
+        const remote = parseRemote('origin', url)
+        assert.deepEqual([siteName(remote), remote.home], [name, home], url)
+        assert.ok(!JSON.stringify(remote).includes('secret'))
+    }
+    assert.equal(siteWord(parseRemote('origin', 'git@gitlab.com:a/b.git')), 'MR')
+    assert.equal(siteWord(parseRemote('origin', 'git@git.example.com:a/b.git')), 'PR')
+    assert.equal(siteWord(parseRemote('origin', 'git@git.example.com:a/b.git'), 'https://git.example.com/a/b/-/merge_requests/new'), 'MR')
+})
+
+test('finds the page for a new pull request', () => {
+    const gitlab = 'To git.example.com:a/b.git\nremote: \nremote: To create a merge request for x, visit:\nremote:   https://git.example.com/a/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=x\nremote: \n'
+    const link = findNewPullRequestLink(gitlab)
+    assert.equal(link, 'https://git.example.com/a/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=x')
+    assert.equal(findNewPullRequestLink("remote: Create a pull request for 'x' on GitHub by visiting:        \nremote:      https://github.com/a/b/pull/new/x        \n"), 'https://github.com/a/b/pull/new/x')
+    assert.equal(findNewPullRequestLink('remote: Read https://example.com/news first\nTo https://example.com/pull/1'), undefined)
+    const own = parseRemote('origin', 'git@git.example.com:a/b.git')
+    assert.equal(newPullRequestPage(own, 'x', link), link)
+    assert.equal(newPullRequestPage(own, 'x'), 'https://git.example.com/a/b')
+    assert.equal(newPullRequestPage(parseRemote('origin', 'git@github.com:a/b.git'), 'feat/x y'), 'https://github.com/a/b/compare/feat/x%20y?expand=1')
+    assert.equal(newPullRequestPage(parseRemote('origin', 'git@gitlab.com:a/b.git'), 'x'), 'https://gitlab.com/a/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=x')
+    assert.equal(newPullRequestPage(parseRemote('origin', '/srv/b.git'), 'x'), undefined)
+})
+
+/** 换成一个假的 gh：把收到的参数记下来，照 answer 回答。Windows 上不能直接运行脚本，跳过 */
+async function fakeGh(t: TestContext, { root }: Opened, answer: { stdout?: string; stderr?: string; code?: number }): Promise<() => string[]> {
+    const file = path.join(root, 'gh')
+    const log = path.join(root, 'gh.json')
+    await writeFile(file, `#!${process.execPath}\nconst fs = require('fs')\nfs.writeFileSync(${JSON.stringify(log)}, JSON.stringify([...process.argv.slice(2), fs.readFileSync(0, 'utf8')]))\nprocess.stdout.write(${JSON.stringify(answer.stdout ?? '')})\nprocess.stderr.write(${JSON.stringify(answer.stderr ?? '')})\nprocess.exitCode = ${answer.code ?? 0}\n`)
+    await chmod(file, 0o755)
+    setEnv(t, { GH_PATH: file })
+    return () => JSON.parse(execFileSync(process.execPath, ['-p', `require('fs').readFileSync(${JSON.stringify(log)}, 'utf8')`], { encoding: 'utf8' })) as string[]
+}
+
+const skip = process.platform === 'win32' && 'a script cannot be run directly on Windows'
+
+test('asks GitHub whether the branch has a pull request', { skip }, async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, repository, ask } = opened
+    const find = () => findPullRequest(repository, process.env.PATH ?? '')
+    // 不在 GitHub 上的不用问
+    assert.deepEqual(await find(), { state: { how: 'browser' } })
+    git('remote', 'set-url', 'origin', 'https://github.com/acme/web.git')
+    git('checkout', '-b', 'louder')
+
+    const node = { number: 42, state: 'OPEN', url: 'https://github.com/acme/web/pull/42', baseRefName: 'dev', headRefOid: 'abc', isCrossRepository: false }
+    const reply = (nodes: object[], isFork = false): string => JSON.stringify({ data: { repository: { isFork, pullRequests: { nodes } } } })
+    const asked = await fakeGh(t, opened, { stdout: reply([node]) })
+    assert.deepEqual(await find(), { state: { how: 'app', pr: { number: 42, into: 'dev' } }, pr: { number: 42, into: 'dev', url: node.url } })
+    assert.ok(asked().includes('branch=louder') && asked().includes('owner=acme'))
+    // 别人的 fork 里同名的分支不算
+    await fakeGh(t, opened, { stdout: reply([{ ...node, isCrossRepository: true }]) })
+    assert.deepEqual(await find(), { state: { how: 'app' } })
+    // 合并了，之后没有新的提交
+    await fakeGh(t, opened, { stdout: reply([{ ...node, state: 'MERGED', headRefOid: ask('rev-parse', 'HEAD') }]) })
+    assert.deepEqual((await find()).state, { how: 'app', pr: { number: 42, into: 'dev', merged: true } })
+    await fakeGh(t, opened, { stdout: reply([{ ...node, state: 'MERGED' }]) })
+    assert.deepEqual((await find()).state, { how: 'app' })
+    await fakeGh(t, opened, { stdout: reply([], true) })
+    assert.deepEqual((await find()).state, { how: 'browser' })
+    // 没有登录
+    await fakeGh(t, opened, { stderr: 'To get started with GitHub CLI, please run:  gh auth login', code: 4 })
+    assert.deepEqual((await find()).state, { how: 'browser' })
+})
+
+test('creates a pull request, or says why GitHub did not', { skip }, async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, repository } = opened
+    git('remote', 'set-url', 'origin', 'git@github.com:acme/web.git')
+    git('checkout', '-b', 'louder')
+    const create = (draft: boolean) => createPullRequest(repository, { into: 'dev', title: '-v is louder', body: 'Why\n"quoted"', draft }, process.env.PATH ?? '')
+    const asked = await fakeGh(t, opened, { stdout: 'https://github.com/acme/web/pull/7\n' })
+    assert.deepEqual(await create(true), { number: 7, into: 'dev', url: 'https://github.com/acme/web/pull/7' })
+    assert.deepEqual(asked(), ['pr', 'create', '--repo', 'acme/web', '--head', 'louder', '--base', 'dev', '--title=-v is louder', '--body-file', '-', '--draft', 'Why\n"quoted"'])
+    await fakeGh(t, opened, { stderr: 'pull request create failed: GraphQL: No commits between dev and louder (createPullRequest)\n', code: 1 })
+    await assert.rejects(create(false), { message: 'GitHub could not create it: No commits between dev and louder' })
+})
+
+test('compares with the branch to merge into', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, write, commitChosen, repository } = opened
+    git('push', 'origin', 'main:refs/heads/dev')
+    git('checkout', '-b', 'louder')
+    await write('a.txt', 'changed\n')
+    await commitChosen({ files: ['a.txt'], message: 'Say it louder\n\nIt was too quiet.' })
+    await write('.github/pull_request_template.md', '## What\n')
+    await commitChosen({ files: ['.github/pull_request_template.md'], message: 'Add a template' })
+    assert.deepEqual(await comparePullRequest(repository, undefined), { branches: ['main', 'dev'], into: 'main', commits: 2, files: 2 })
+    assert.equal((await comparePullRequest(repository, 'dev')).into, 'dev')
+    assert.equal((await comparePullRequest(repository, 'deleted')).into, 'main')
+    const described = await describeBranch(repository, 'main')
+    assert.equal(described.branch, 'louder')
+    assert.match(described.commits, /^- Say it louder\n\nIt was too quiet\.[\s\S]*- Add a template/)
+    assert.match(described.patch, /^\+changed$/m)
+    assert.equal(described.template, '## What\n')
+})

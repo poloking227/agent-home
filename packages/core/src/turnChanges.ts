@@ -20,7 +20,8 @@ const FINISH_LIMIT_MS = 10_000
 /** 一轮改了比这还多的文件，就不记了 */
 const MAX_FILES = 2_000
 
-const TEMPORARY = 'agent-home-turn-'
+/** 临时文件夹的名字都用它开头，见 removeOldSnapshots */
+export const TEMPORARY = 'agent-home-turn-'
 
 /** 正在进行的一轮。界面以外的地方只管拿着它，交给 finish 或者 cancel */
 export type RunningTurn = {
@@ -50,9 +51,10 @@ export class TurnChanges {
     async begin(folders: string[]): Promise<RunningTurn> {
         const turn: RunningTurn = { shared: new Set(), snapshots: new Map() }
         this.running.add(turn)
-        const signal = AbortSignal.timeout(this.limits.begin)
         try {
             await this.applying
+            // 等撤销和提交的时间不算
+            const signal = AbortSignal.timeout(this.limits.begin)
             const repositories = await findRepositories(folders, signal)
             turn.roots = new Set(repositories.map(({ root }) => root))
             this.markShared(turn)
@@ -123,7 +125,7 @@ export class TurnChanges {
         const work = this.applying.then(async (): Promise<{ result: UndoChangesResult; files: string[] }> => {
             try {
                 const changes = await readChanges(folder, changeId)
-                if ([...this.running].some(({ roots }) => !roots || roots.has(changes.root))) return { result: { ok: false, problem: 'busy' }, files: [] }
+                if (this.isBusy(changes.root)) return { result: { ok: false, problem: 'busy' }, files: [] }
                 return { result: await applyChanges(folder, changes, redo), files: changes.files.flatMap(({ path: file, from }) => [from, file].filter((item) => item !== undefined).map((item) => path.join(changes.root, item))) }
             } catch (error) {
                 console.error('[changes] could not read the changes:', error)
@@ -132,6 +134,18 @@ export class TurnChanges {
         })
         this.applying = work
         return work
+    }
+
+    /** 有 bot 正在这个仓库里干活。还不知道它在哪些仓库里的也算 */
+    isBusy(root: string): boolean {
+        return [...this.running].some(({ roots }) => !roots || roots.has(root))
+    }
+
+    /** 等这个仓库里没有 bot 干活时再做，比如提交。正在干活的话不等，返回 undefined。做的时候新的一轮要等它做完才开始 */
+    async whileIdle<T>(root: string, work: () => Promise<T>): Promise<T | undefined> {
+        const done = this.applying.then(() => (this.isBusy(root) ? undefined : work()))
+        this.applying = done.catch(() => {})
+        return done
     }
 
     /** 同一个仓库里有别的一轮在进行，两边都记下来 */

@@ -1,11 +1,12 @@
 import type { AgentId, AgentInfo, Bot, BotIcon, PermissionMode, SaveBotResult } from '@agent-home/core'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { AgentModels } from '../agents'
 import { listAgents, saveBot } from '../bridge'
 import { AgentPicker } from './AgentPicker'
 import { nextBotIcon } from './botIcons'
 import { BotIconPicker } from './BotIconPicker'
 import { Dialog, DialogButton } from './Dialog'
+import { Field, FIELD, INPUT } from './Field'
 import { PERMISSION_MODES } from './PermissionModeMenu'
 
 type BotDialogProps = {
@@ -23,10 +24,6 @@ type BotDialogProps = {
     onDelete?: () => void
     onClose: () => void
 }
-
-const INPUT = 'block w-full rounded-lg border border-line bg-page px-3 py-1.5 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-ink/45 disabled:text-ink-3'
-/** 放在 Field 里的，和上面的名字隔开一点 */
-const FIELD = `mt-1.5 ${INPUT}`
 
 /** 新建和编辑 bot 共用的窗口 */
 export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels, onSaved, onDelete, onClose }: BotDialogProps) {
@@ -192,15 +189,5 @@ export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels
                 </DialogButton>
             </div>
         </Dialog>
-    )
-}
-
-/** 一项设定：上面是名字，下面是输入框。用 label 包住，点名字也能选中输入框 */
-function Field({ label, children }: { label: string; children: ReactNode }) {
-    return (
-        <label className="mt-4 block min-w-0 text-control text-ink-2">
-            {label}
-            {children}
-        </label>
     )
 }

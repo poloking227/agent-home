@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto'
+import { ipcMain, shell } from 'electron'
+import type { CommitDraft, CommitResult, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
+import {
+    commitFiles,
+    comparePullRequest,
+    createPullRequest,
+    describeBranch,
+    describeRecent,
+    describeUncommitted,
+    findPullRequest,
+    findRepositories,
+    listUncommitted,
+    loginShellPath,
+    newPullRequestPage,
+    pushBranch,
+    readBranch,
+    readRepository,
+    siteName,
+    toFreeBranchName,
+    writeCommit,
+    writePullRequest,
+    type Repository,
+    type Writer,
+} from '@agent-home/core/node'
+import { findSessionSetup, recordGitDone, turnChanges } from './sessions'
+
+/** 提交、推送和开 PR。都是用户点了按钮才做，做完记进聊天记录，下一条消息告诉 agent */
+
+const READ_LIMIT_MS = 15_000
+
+/** 推送时网站给的新建 PR 的地址，键见 linkKey。只在 App 开着时有用，没有的话打开网站的首页，那里一般也有提示 */
+const links = new Map<string, string>()
+/** 正在写提交信息或者正在提交的，键见 refKey，用来停止 */
+const working = new Map<string, AbortController>()
+
+const refKey = ({ sessionId, folder }: RepositoryRef): string => `${sessionId}\n${folder}`
+const linkKey = (root: string, branch: string | undefined): string => `${root}\n${branch}`
+const readSignal = (): AbortSignal => AbortSignal.timeout(READ_LIMIT_MS)
+
+export function registerRepositoryHandlers(): void {
+    ipcMain.handle('agent-home:read-repository', async (_event, ref: unknown): Promise<RepositoryState> => {
+        const { repository } = await openRepository(ref)
+        const { branch } = await readBranch(repository, readSignal())
+        const state = await readRepository(repository, readSignal(), links.get(linkKey(repository.root, branch)))
+        return turnChanges.isBusy(repository.root) ? { ...state, blocked: 'busy' } : state
+    })
+
+    ipcMain.handle('agent-home:find-pull-request', async (_event, ref: unknown): Promise<PullRequestState> => {
+        const { repository } = await openRepository(ref)
+        return (await findPullRequest(repository, await loginShellPath())).state
+    })
+
+    ipcMain.handle('agent-home:write-commit', async (_event, ref: unknown, files: unknown): Promise<WrittenCommit> => {
+        if (!isTextList(files)) throw new Error('Invalid files')
+        return stoppable(ref, async (signal) => {
+            const { repository, writer } = await openRepository(ref)
+            const chosen = (await listUncommitted(repository, readSignal())).filter((file) => files.includes(file.path))
+            const [patch, recent] = await Promise.all([describeUncommitted(repository, chosen, readSignal()), describeRecent(repository, readSignal())])
+            const { message, branch } = await writeCommit(writer, { files: chosen, patch, ...recent }, signal)
+            return { message, branch: await toFreeBranchName(repository, branch, readSignal()) }
+        })
+    })
+
+    ipcMain.handle('agent-home:commit-files', async (_event, ref: unknown, draft: unknown): Promise<CommitResult> => {
+        if (!isCommitDraft(draft)) return { ok: false, problem: 'failed' }
+        return stoppable(ref, async (signal) => {
+            const { repository, ref: checked } = await openRepository(ref)
+            const searchPath = await loginShellPath()
+            const committed = await turnChanges.whileIdle(repository.root, () => commitFiles(repository, draft, searchPath, signal))
+            if (!committed) return { ok: false, problem: 'busy' }
+            const { result, done } = committed
+            if (done?.branch !== undefined) {
+                const subject = draft.message.trim().split('\n')[0] ?? ''
+                record(checked, { folder: repository.root, branch: done.branch, did: 'committed', commit: done.commit, subject, ...(draft.newBranch !== undefined && { newBranch: true }) })
+            }
+            return result
+        })
+    })
+
+    ipcMain.handle('agent-home:stop-commit', (_event, ref: unknown): void => {
+        if (isRepositoryRef(ref)) working.get(refKey(ref))?.abort(new Error('Stopped by the user'))
+    })
+
+    ipcMain.handle('agent-home:push-branch', async (_event, ref: unknown): Promise<PushResult> => {
+        const { repository, ref: checked } = await openRepository(ref)
+        return push(checked, repository, await loginShellPath())
+    })
+
+    ipcMain.handle('agent-home:compare-pull-request', async (_event, ref: unknown, into: unknown): Promise<PullRequestBase> => {
+        const { repository } = await openRepository(ref)
+        return comparePullRequest(repository, typeof into === 'string' ? into : undefined)
+    })
+
+    ipcMain.handle('agent-home:write-pull-request', async (_event, ref: unknown, into: unknown): Promise<WrittenPullRequest> => {
+        if (typeof into !== 'string') throw new Error('Invalid branch')
+        return stoppable(ref, async (signal) => {
+            const { repository, writer } = await openRepository(ref)
+            const [branch, { recent }] = await Promise.all([describeBranch(repository, into), describeRecent(repository, readSignal())])
+            return writePullRequest(writer, { ...branch, into, recent }, signal)
+        })
+    })
+
+    ipcMain.handle('agent-home:create-pull-request', async (_event, ref: unknown, draft: unknown): Promise<PullRequestResult> => {
+        const { repository, ref: checked } = await openRepository(ref)
+        if (!isPullRequestDraft(draft)) return { ok: false, error: 'The pull request could not be created.' }
+        const searchPath = await loginShellPath()
+        const { ahead, pushed } = await readRepository(repository, readSignal())
+        if (ahead > 0 || !pushed) {
+            const result = await push(checked, repository, searchPath)
+            if (!result.ok) return { ok: false, push: result }
+        }
+        try {
+            const { url, ...pr } = await createPullRequest(repository, draft, searchPath)
+            const { branch = '' } = await readBranch(repository, readSignal())
+            record(checked, { folder: repository.root, branch, did: 'pull_request', url, into: pr.into })
+            return { ok: true, pr }
+        } catch (error) {
+            console.error('[repositories] creating a pull request failed:', error)
+            return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        }
+    })
+
+    ipcMain.handle('agent-home:open-pull-request', async (_event, ref: unknown): Promise<void> => {
+        const { repository } = await openRepository(ref)
+        const { branch, target, remote } = await readBranch(repository, readSignal())
+        const { pr } = await findPullRequest(repository, await loginShellPath())
+        const page = pr?.url ?? (remote && target !== undefined ? newPullRequestPage(remote, target, links.get(linkKey(repository.root, branch))) : undefined)
+        // 地址来自远程仓库，和聊天里的链接一样，只放行网页
+        if (page === undefined || !/^https?:/i.test(page)) throw new Error('There is no page to open')
+        await shell.openExternal(page)
+    })
+}
+
+async function push(ref: RepositoryRef, repository: Repository, searchPath: string): Promise<PushResult> {
+    const { result, branch, link } = await pushBranch(repository, searchPath)
+    if (link !== undefined) links.set(linkKey(repository.root, branch), link)
+    if (result.ok && branch !== undefined) {
+        const { remote } = await readBranch(repository, readSignal())
+        record(ref, { folder: repository.root, branch, did: 'pushed', site: remote ? siteName(remote) : '' })
+    }
+    return result
+}
+
+/** Omit 会把几种合成一种，要分开算 */
+type Unnamed<T> = T extends unknown ? Omit<T, 'type' | 'id'> : never
+
+/** 记不下来也不影响：已经提交了，只是 agent 不知道 */
+function record({ projectId, sessionId }: RepositoryRef, event: Unnamed<Parameters<typeof recordGitDone>[2]>): void {
+    try {
+        recordGitDone(projectId, sessionId, { type: 'git_done', id: randomUUID(), ...event })
+    } catch (error) {
+        console.error('[repositories] could not record what was done:', error)
+    }
+}
+
+/** 同一个仓库一次只做一件，新的开始时停下旧的。一开始就要登记，不能先等别的：用户可能马上就点了取消 */
+async function stoppable<T>(ref: unknown, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (!isRepositoryRef(ref)) throw new Error('Invalid repository')
+    const key = refKey(ref)
+    const controller = new AbortController()
+    working.get(key)?.abort(new Error('Replaced by a new one'))
+    working.set(key, controller)
+    try {
+        return await work(controller.signal)
+    } finally {
+        if (working.get(key) === controller) working.delete(key)
+    }
+}
+
+/** 参数来自网页，不可信：只能是这个会话的文件夹所在的仓库，否则网页就能在任何地方运行 git */
+async function openRepository(ref: unknown): Promise<{ ref: RepositoryRef; repository: Repository; writer: Writer }> {
+    if (!isRepositoryRef(ref)) throw new Error('Invalid repository')
+    const setup = await findSessionSetup(ref.projectId, ref.sessionId)
+    const repository = setup && (await findRepositories(setup.folders, readSignal())).find(({ root }) => root === ref.folder)
+    if (!repository) throw new Error('This chat does not work in that repository')
+    return { ref, repository, writer: setup }
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string'
+const isTextList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText)
+const isOptionalText = (value: unknown): boolean => value === undefined || isText(value)
+
+function isRepositoryRef(value: unknown): value is RepositoryRef {
+    const { projectId, sessionId, folder } = (value ?? {}) as Record<string, unknown>
+    return [projectId, sessionId, folder].every(isText)
+}
+
+function isCommitDraft(value: unknown): value is CommitDraft {
+    const { files, message, newBranch, onBranch } = (value ?? {}) as Record<string, unknown>
+    return isTextList(files) && isText(message) && message.trim() !== '' && isOptionalText(newBranch) && isOptionalText(onBranch)
+}
+
+function isPullRequestDraft(value: unknown): value is PullRequestDraft {
+    const { into, title, body, draft } = (value ?? {}) as Record<string, unknown>
+    return [into, title, body].every(isText) && title !== '' && typeof draft === 'boolean'
+}

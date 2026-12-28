@@ -878,6 +878,7 @@ const countCommits = (n) => (n === 1 ? '1 commit' : `${n} commits`)
 const COMMIT_BLOCKED = {
     busy: 'A bot is still working here. Wait until it finishes, then try again.',
     merging: 'This repository is in the middle of a merge. Finish it first, or ask the bot to.',
+    unreadable: 'This repository could not be read. Check that you can open its folder, then try again.',
 }
 const PUSH_PROBLEM = {
     behind: ({ branch, site }) => `${site} has newer commits on ${branch}, so nothing was pushed. Ask the bot to bring them in, then push again.`,
@@ -893,8 +894,8 @@ function gitRow({ branch, shared, ahead, pushed, local, pr, said, pushing, site,
     // 要在浏览器里开的，先推送了才有：网站上还没有这个分支时，打开也开不了
     const create = shared || local || (web && ahead) ? '' : `<button class="text-btn" ${web ? `title="Opens ${esc(site)} in your browser" ${act('viewPr', key)}` : act('openPr', key)}>Create ${word}</button>`
     const [text, buttons] = pushing ? [`Pushing ${branch}`, '']
-        : pr ? (ahead ? [`${countCommits(ahead)} not in pull request #${pr.n} yet`, push + open] : [`Pull request #${pr.n} into ${pr.into}`, open])
-        : ahead ? [`${countCommits(ahead)} on ${branch}${local ? '' : ', not pushed yet'}`, push + create]
+        : pr ? (ahead ? [`${countCommits(ahead)} not in pull request #${pr.n} yet`, push + open] : [`Pull request #${pr.n} ${pr.merged ? 'was merged ' : ''}into ${pr.into}`, open])
+        : ahead ? [`${countCommits(ahead)} on ${branch}, not pushed yet`, push + create]
         : pushed && !shared ? [`${branch} is on ${site}`, create] : [said, '']
     return text ? `<div class="turn-git" role="status">${icon(pushing ? 'spinner' : 'branch', pushing ? 'spin' : '')}<span class="cut">${esc(text)}</span><span class="end">${buttons}</span></div>` : ''
 }
@@ -1434,6 +1435,9 @@ const COMMIT_PROBLEM = {
     message: (agent) => `${agent} could not write the message. Write one yourself, or try again.`,
     name: () => 'Git does not know your name yet. Run `git config --global user.name "Your Name"` and `git config --global user.email you@example.com` in a terminal, then try again.',
     taken: () => 'There is already a branch with this name. Choose another one.',
+    badName: () => 'This name cannot be used for a branch. Choose another one.',
+    changed: () => 'Something changed while this window was open, so nothing was committed. Check the branch and the files, then commit again.',
+    failed: () => 'Git could not commit these files, so nothing was committed.',
 }
 /** 正在做哪一步。写提交信息要几秒到十几秒 */
 const STEP = { message: (agent) => `${agent} is writing the message`, commit: () => 'Committing', text: (agent) => `${agent} is writing the description`, create: () => 'Creating' }
@@ -1443,7 +1447,7 @@ function commitDialog({ key, target, name, picked, message, push, step, problem,
     const isNew = target === 'new', repo = key || 'this repository', open = pr && !isNew
     const about = local ? 'This repository has no remote, so the commit stays on this computer.' : !push ? 'The commit stays on this computer. You can push it later.' : open ? `This also updates pull request #${pr.n}.` : `People who can open ${esc(key || 'the repository')} on ${esc(site)} will see it.`
     return `<div class="dialog" role="dialog" aria-label="Commit changes"><h2>Commit changes${key ? ` in ${esc(key)}` : ''}</h2>
-        <div class="${isNew ? 'two' : ''}">${field('Branch', select('target', [['new', 'New branch'], ['current', `${branch} (current)`]], target))}${isNew ? field('Name', textInput('name', name, `Leave empty and ${agent} will name it`)) : ''}</div>
+        <div class="${isNew ? 'two' : ''}">${field('Branch', select('target', [['new', 'New branch'], ['current', `${branch} (current)`]], target))}${isNew ? field('Name', textInput('name', name, `Named by ${agent} if empty`)) : ''}</div>
         ${isNew ? `<p class="tip">Your folder switches to the new branch. ${esc(branch)} stays as it is.</p>` : shared ? `<p class="tip">${esc(branch)} is shared. Once this is pushed, everyone who works on ${esc(repo)} gets it.</p>` : ''}
         <div class="field label-row"><span>Files</span><span class="t3">${picked.length} of ${files.length}</span></div>${chooseFiles(files, picked, key)}
         ${field('Message', `<textarea class="input short" data-field="message" placeholder="Leave empty and ${agent} will write it from the changes">${esc(message)}</textarea>`)}
@@ -2488,11 +2492,11 @@ const PAGES = [
         const card = (more) => changesCards([webChanges(WEB_FILES.slice(0, 1))], 0, [{ ...OWN_BRANCH, site: 'GitHub', ahead: 0, files: [], ...more }]), web = onMain()['shop-web'], own = { ...web, ...OWN_BRANCH, pushed: true }
         const commit = (git, more) => commitDialog({ ...newCommit('shop-web', git), ...more }, git, 'Codex'), pr = (more, git) => prDialog({ ...newPr('shop-web'), ...more }, { ...own, files: [], ...git }, 'Codex')
         return [
-            specs('卡片最后一行', '写着现在的样子，右边是下一步。没有要说的就没有这一行。', [['提交了，没推送', { ahead: 1 }], ['正在推送', { pushing: true }], ['推送了，没有 PR', { pushed: true }], ['有 PR', { pushed: true, pr: { n: 42, into: 'main' } }], ['有 PR，又提交了', { pushed: true, ahead: 2, pr: { n: 42, into: 'main' } }], ['提交到了 main', { branch: 'main', shared: true, ahead: 1 }], ['推送到了 main', { branch: 'main', shared: true, said: 'Pushed to main' }], ['在公司自己搭的 GitLab 上，提交了没推送', { ...COMPANY, ahead: 1 }], ['推送了，点 Create MR 在浏览器里开', { ...COMPANY, pushed: true }], ['在 Gitee 上', { site: 'Gitee', web: true, pushed: true }], ['没有远程仓库', { local: true, ahead: 1 }]].map(([label, more]) => spec(label, card(more), 'wide'))),
-            specs('现在不能提交', '', Object.keys(COMMIT_BLOCKED).map((blocked) => spec({ busy: '有 Bot 正在这个仓库里干活', merging: '合并或者 rebase 到一半' }[blocked], card({ blocked, files: WEB_LEFT }), 'wide'))),
-            specs('没推上去', '提交都还在。', Object.keys(PUSH_PROBLEM).map((problem) => spec({ behind: '远程仓库里有更新的提交', login: '没有登录', refused: '仓库不让直接推送，比如受保护的 main', failed: '没有网络，或者别的原因' }[problem], card({ ahead: 1, problem, ...(problem === 'refused' && { branch: 'main', shared: true }) }), 'wide'))),
+            specs('卡片最后一行', '写着现在的样子，右边是下一步。没有要说的就没有这一行。', [['提交了，没推送', { ahead: 1 }], ['正在推送', { pushing: true }], ['推送了，没有 PR', { pushed: true }], ['有 PR', { pushed: true, pr: { n: 42, into: 'main' } }], ['有 PR，又提交了', { pushed: true, ahead: 2, pr: { n: 42, into: 'main' } }], ['PR 已经合并了', { pushed: true, pr: { n: 42, into: 'main', merged: true } }], ['提交到了 main', { branch: 'main', shared: true, ahead: 1 }], ['推送到了 main', { branch: 'main', shared: true, said: 'Pushed to main' }], ['在公司自己搭的 GitLab 上，提交了没推送', { ...COMPANY, ahead: 1 }], ['推送了，点 Create MR 在浏览器里开', { ...COMPANY, pushed: true }], ['在 Gitee 上', { site: 'Gitee', web: true, pushed: true }], ['没有远程仓库，刚提交', { local: true, said: 'Committed to coupon-page' }]].map(([label, more]) => spec(label, card(more), 'wide'))),
+            specs('现在不能提交', '', Object.keys(COMMIT_BLOCKED).map((blocked) => spec({ busy: '有 Bot 正在这个仓库里干活', merging: '合并或者 rebase 到一半', unreadable: '仓库读不出来，比如文件夹被移走了' }[blocked], card({ blocked, files: WEB_LEFT }), 'wide'))),
+            specs('没推上去', '提交都还在。', Object.keys(PUSH_PROBLEM).map((problem) => spec({ behind: '远程仓库里有更新的提交', login: '没有登录', refused: '仓库不让直接推送，比如受保护的 main', failed: '没有网络。别的原因下面会写 git 的原话' }[problem], card({ ahead: 1, problem, ...(problem === 'refused' && { branch: 'main', shared: true }) }), 'wide'))),
             specs('选文件', '整行都能点，点小标题全选或者全不选。像 .env 这样可能写着密钥的，就算是这个会话改的也不勾，推上去就收不回来了。', [spec('有别的没提交的', chooseFiles(WEB_LEFT, [0, 1, 2], 'shop-web'), 'wide'), spec('可能写着密钥的', chooseFiles(mine([{ path: '.env.local', after: 'COUPON_KEY=\n', secret: true }, WEB_FILES[1]]), [1], 'shop-web'), 'wide')]),
-            specs('没提交成', '填好的都还在。', Object.keys(COMMIT_PROBLEM).map((problem) => spec({ hook: '仓库自己的检查没通过', message: 'agent 没写出来，比如没有登录、用量用完了', name: 'git 里没有设名字和邮箱', taken: '分支重名' }[problem], commit(problem === 'taken' ? web : { ...own, files: mine(WEB_FILES) }, { problem, name: problem === 'taken' ? 'coupon-page' : '', output: problem === 'hook' ? HOOK_OUTPUT : '' }), 'wide'))),
+            specs('没提交成', '填好的都还在。', Object.keys(COMMIT_PROBLEM).map((problem) => spec({ hook: '仓库自己的检查没通过', message: 'agent 没写出来，比如没有登录、用量用完了', name: 'git 里没有设名字和邮箱', taken: '分支重名', badName: '不能用作分支的名字', changed: '窗口开着的时候文件或者分支又变了，列表会换成新的', failed: '别的原因，下面是 git 的原话' }[problem], commit(problem === 'taken' || problem === 'badName' ? web : { ...own, files: mine(WEB_FILES) }, { problem, name: problem === 'taken' ? 'coupon-page' : problem === 'badName' ? 'coupon page' : '', output: problem === 'hook' ? HOOK_OUTPUT : problem === 'failed' ? 'error: gpg failed to sign the data\nfatal: failed to write commit object' : '' }), 'wide'))),
             specs('提交的窗口，别的样子', '', [spec('没有远程仓库', commit({ ...own, local: true, files: mine(WEB_FILES) }), 'wide'), spec('已经有 PR，要推送', commit({ ...own, pr: { n: 42, into: 'main' }, files: mine(WEB_FILES) }, { push: true }), 'wide'), spec('在公司自己搭的网站上', commit({ ...own, ...COMPANY, files: mine(WEB_FILES) }, { push: true }), 'wide')]),
             specs('开 PR 的窗口', '只有 GitHub 的仓库有，别的在浏览器里开。', [spec('草稿，自己写的标题', pr({ draft: true, title: 'Add a coupon page', into: 'dev' }), 'wide'), spec('正在写说明，还有文件没提交', pr({ step: 'text' }, { ahead: 1, files: mine(WEB_FILES.slice(0, 1)) }), 'wide'), spec('没开成，写 GitHub 的原话', pr({ failure: 'GitHub could not create it: You do not have permission to create pull requests in this repository.' }), 'wide')]),
         ].join('')

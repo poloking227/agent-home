@@ -263,6 +263,13 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
             return isText(data.changeId)
         case 'undo_told':
             return Array.isArray(data.changeIds) && data.changeIds.every(isText)
+        case 'git_done':
+            return (
+                [data.id, data.folder, data.branch].every(isText) &&
+                ((data.did === 'committed' && [data.commit, data.subject].every(isText) && isOptionalTrue(data.newBranch)) || (data.did === 'pushed' && isText(data.site)) || (data.did === 'pull_request' && [data.url, data.into].every(isText)))
+            )
+        case 'git_told':
+            return Array.isArray(data.ids) && data.ids.every(isText)
         case 'turn_end':
             return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
         default:

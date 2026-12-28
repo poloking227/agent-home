@@ -165,6 +165,19 @@ export type ChangesUndoneEvent = { type: 'changes_undone' | 'changes_redone'; ch
 export type UndoToldEvent = { type: 'undo_told'; changeIds: string[] }
 
 /**
+ * 用户在 App 里提交、推送或者开了 PR。只写进聊天记录，下一条消息告诉 agent，免得它又提交一次，或者以为还在原来的分支上。
+ * 界面用不到：卡片上写的是仓库现在的样子，见 RepositoryState
+ */
+export type GitDoneEvent = { type: 'git_done'; id: string; folder: string; branch: string } & (
+    | { did: 'committed'; commit: string; subject: string; /** 新开了一个分支来提交 */ newBranch?: true }
+    | { did: 'pushed'; site: string }
+    | { did: 'pull_request'; url: string; into: string }
+)
+
+/** 前面这几次提交、推送和开 PR，agent 已经知道了。和 undo_told 一样 */
+export type GitToldEvent = { type: 'git_told'; ids: string[] }
+
+/**
  * 主进程发给界面的事件：在外面包一层，标明它属于哪个会话。
  * 同时开着多个会话时，界面按 sessionId 把事件分给对应的聊天窗口。
  */
