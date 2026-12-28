@@ -4,6 +4,16 @@ import type { AgentProgram, FoundProgram } from './agentProgram.ts'
 import type { AgentModel } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 
+/** 让 agent 写一小段文字，比如提交信息，见 writer.ts */
+export type TextRequest = {
+    prompt: string
+    /** 回答是一个 JSON 对象，有这几项，都是文字 */
+    fields: string[]
+    modelId?: string
+    effortId?: string
+    signal: AbortSignal
+}
+
 /**
  * 接入一个 agent 要写的全部东西，每家一份（Codex 的在 codex.ts），全部列在 agents.ts。
  * session.ts 只认这个类型，不知道背后是哪一家，所以里面不能出现某一家的名字和做法。
@@ -46,4 +56,9 @@ export type AgentDriver = {
     compactsSilently?: true
     /** 不启动会话就能问到有哪些模型的才有。要联网，可能要好几秒，问不到时抛出错误 */
     listModels?: (program: Required<FoundProgram>) => Promise<AgentModel[]>
+    /**
+     * 不开会话就能写一小段文字的才有，这样它自己那里不会多一条聊天记录。没有的话就开一个会话来写。
+     * folder 是一个空的文件夹，在里面运行，可以放临时文件，用完由调用方删掉。写不出来时抛出错误
+     */
+    writeText?: (program: Required<FoundProgram>, request: TextRequest, folder: string) => Promise<string>
 }

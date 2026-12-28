@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CommitDraft, CommitResult, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
 import { isSameDoc, refOf } from './docs/docRef.ts'
 import { moveAt } from './memory/memoryEdit.ts'
 
@@ -143,6 +143,23 @@ export async function diffChange(projectId: string, sessionId: string, changeId:
 export async function undoChanges(projectId: string, sessionId: string, changeId: string, redo: boolean): Promise<UndoChangesResult> {
     return window.agentHome?.undoChanges(projectId, sessionId, changeId, redo) ?? { ok: true }
 }
+
+/** 下面这组是提交、推送和开 PR。在浏览器里预览时没有会话，用不到，所以没有假的数据 */
+function desktop(): AgentHomeApi {
+    if (!window.agentHome) throw new Error('The browser preview has no Git repositories')
+    return window.agentHome
+}
+
+export const readRepository = async (ref: RepositoryRef): Promise<RepositoryState> => desktop().readRepository(ref)
+export const findPullRequest = async (ref: RepositoryRef): Promise<PullRequestState> => desktop().findPullRequest(ref)
+export const writeCommit = async (ref: RepositoryRef, files: string[]): Promise<WrittenCommit> => desktop().writeCommit(ref, files)
+export const commitFiles = async (ref: RepositoryRef, draft: CommitDraft): Promise<CommitResult> => desktop().commitFiles(ref, draft)
+export const stopCommit = async (ref: RepositoryRef): Promise<void> => desktop().stopCommit(ref)
+export const pushBranch = async (ref: RepositoryRef, branch: string): Promise<PushResult> => desktop().pushBranch(ref, branch)
+export const comparePullRequest = async (ref: RepositoryRef, into?: string): Promise<PullRequestBase> => desktop().comparePullRequest(ref, into)
+export const writePullRequest = async (ref: RepositoryRef, into: string): Promise<WrittenPullRequest> => desktop().writePullRequest(ref, into)
+export const createPullRequest = async (ref: RepositoryRef, draft: PullRequestDraft): Promise<PullRequestResult> => desktop().createPullRequest(ref, draft)
+export const openPullRequest = async (ref: RepositoryRef): Promise<void> => desktop().openPullRequest(ref)
 
 /**
  * bot 改了记忆或者文档时调用 listener，正开着的页面靠它重新读。返回取消订阅的函数。

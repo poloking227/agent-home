@@ -82,12 +82,12 @@ const SETTINGS = [
 ].flatMap((setting) => ['-c', setting])
 
 /** 从 git 的钩子里启动 App 的话，环境变量里会有这些，指着别的仓库 */
-const OTHER_REPOSITORY = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX']
+export const OTHER_REPOSITORY = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX']
 
 type GitOptions = { env?: Record<string, string>; input?: string; signal: AbortSignal }
 
-/** 运行 git，返回它输出的内容，失败时抛出错误 */
-function git(folder: string, args: string[], { env, input, signal }: GitOptions): Promise<string> {
+/** 运行 git 来读东西，返回它输出的内容，失败时抛出错误。不会改用户的仓库；要改的（提交、推送）在 gitWrite.ts */
+export function git(folder: string, args: string[], { env, input, signal }: GitOptions): Promise<string> {
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !OTHER_REPOSITORY.includes(name)))
     return new Promise((resolve, reject) => {
         const child = execFile(
@@ -111,7 +111,7 @@ function git(folder: string, args: string[], { env, input, signal }: GitOptions)
 }
 
 /** git 用 -z 时，每一项后面有一个 \0 */
-const splitList = (text: string): string[] => text.split('\0').filter((item) => item !== '')
+export const splitList = (text: string): string[] => text.split('\0').filter((item) => item !== '')
 const joinList = (items: string[]): string => items.map((item) => `${item}\0`).join('')
 
 /**
@@ -199,14 +199,14 @@ export async function takeSnapshot(repository: Repository, folder: string, signa
 }
 
 /** 用自己的 index；新的内容写到自己的文件夹里，用户仓库里的只读 */
-function gitEnv(repository: Repository, index: string, objects: string): Record<string, string> {
+export function gitEnv(repository: Repository, index: string, objects: string): Record<string, string> {
     // 几个文件夹之间在 Windows 上用分号隔开，别的系统上用冒号，文件夹的名字里也可能有，所以要加引号
     const quoted = `"${repository.objects.replaceAll(path.sep, '/').replace(/["\\]/g, '\\$&')}"`
     return { GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted }
 }
 
-/** 复制一份 index。修改时间也要一样：git 靠它判断一个文件是不是刚写完 index 就又改了，要不要重新读一遍内容 */
-async function copyIndex(from: string, to: string): Promise<void> {
+/** 复制一份 index，没有的话什么也不做。修改时间也要一样：git 靠它判断一个文件是不是刚写完 index 就又改了，要不要重新读一遍内容 */
+export async function copyIndex(from: string, to: string): Promise<void> {
     try {
         const { atimeMs, mtimeMs } = await stat(from)
         await copyFile(from, to)

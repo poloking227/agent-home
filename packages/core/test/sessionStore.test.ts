@@ -272,6 +272,10 @@ test('what each turn changed comes back with the chat, and broken entries are sk
         { type: 'changes_undone', changeId: 'a' },
         { type: 'changes_redone', changeId: 'a' },
         { type: 'undo_told', changeIds: ['a'] },
+        { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'committed', commit: 'abc', subject: 'Say it', newBranch: true },
+        { type: 'git_done', id: '2', folder: app, branch: 'x', did: 'pushed', site: 'GitHub' },
+        { type: 'git_done', id: '3', folder: app, branch: 'x', did: 'pull_request', url: 'https://github.com/a/b/pull/1', into: 'main' },
+        { type: 'git_told', ids: ['1', '2'] },
     ]
     for (const entry of entries) recorder.add(entry)
     const good = { type: 'files_changed', changeId: 'a', folder: app, files }
@@ -290,6 +294,10 @@ test('what each turn changed comes back with the chat, and broken entries are sk
         { type: 'changes_undone' },
         { type: 'undo_told' },
         { type: 'undo_told', changeIds: [1] },
+        { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'committed', commit: 'abc' },
+        { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'merged' },
+        { type: 'git_done', id: '1', branch: 'x', did: 'pushed', site: 'GitHub' },
+        { type: 'git_told', ids: 'x' },
         { type: 'changes_not_recorded', repo: 1 },
     ]
     for (const bad of broken) await appendFile(path.join(folder, 'events.jsonl'), `\n${JSON.stringify(bad)}`)

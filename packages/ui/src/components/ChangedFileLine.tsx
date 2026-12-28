@@ -1,7 +1,8 @@
 import type { ChangedFile } from '@agent-home/core'
+import type { ReactNode } from 'react'
 
-/** 改了的一个文件写成一行：路径、是不是新建的、加减了几行。聊天里的卡片和右边那一栏共用，外面是一个 flex */
-export function ChangedFileLine({ file: { path, from, kind, lines } }: { file: ChangedFile }) {
+/** 改了的一个文件写成一行：路径、是不是新建的、加减了几行。聊天里的卡片、右边那一栏和提交的窗口共用，外面是一个 flex。children 放在行数前面 */
+export function ChangedFileLine({ file: { path, from, kind, lines }, children }: { file: ChangedFile; children?: ReactNode }) {
     const nameAt = path.lastIndexOf('/') + 1
     return (
         <>
@@ -11,6 +12,7 @@ export function ChangedFileLine({ file: { path, from, kind, lines } }: { file: C
                 <span className="max-w-full shrink-0 truncate text-ink">{path.slice(nameAt)}</span>
             </span>
             {(kind || from !== undefined) && <span className="shrink-0 text-xs">{kind === 'new' ? 'New' : kind === 'deleted' ? 'Deleted' : 'Renamed'}</span>}
+            {children}
             <LineCounts lines={lines} className="ml-auto" />
         </>
     )

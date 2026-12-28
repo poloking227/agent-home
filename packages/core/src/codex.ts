@@ -5,12 +5,16 @@
  * - 用户自己安装的 codex 命令（真正干活的程序）
  * - 项目依赖里 codex-acp 的入口文件（把 codex 包装成 ACP 协议的 Node 程序）
  */
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import type { AgentDriver } from './agentDriver.ts'
+import type { AgentDriver, TextRequest } from './agentDriver.ts'
 import { TOOL_SERVER_NAME } from './agentTools.ts'
+import { runCommand } from './runCommand.ts'
+
+/** 写一小段文字最多等这么久。调用方也会限制，这里是最后的保险 */
+const WRITE_LIMIT_MS = 180_000
 
 /**
  * 返回 codex-acp 入口文件的完整路径。
@@ -78,6 +82,37 @@ async function readRegularFile(file: string): Promise<string> {
     }
 }
 
+/**
+ * 用 codex exec 写一小段文字。--ephemeral 让它不留下聊天记录。
+ * 用户的设置照用（比如自己配的模型服务），只关掉用不到的：命令、插件、hooks 和 skill，省一大半用量，也快得多。
+ * 参数里不能有空格和引号，见 runCommand。在 0.172.0 上确认过。
+ */
+async function writeText({ command, searchPath }: { command: string; searchPath: string }, { prompt, fields, modelId, effortId, signal }: TextRequest, folder: string): Promise<string> {
+    const schema = { type: 'object', properties: Object.fromEntries(fields.map((name) => [name, { type: 'string' }])), required: fields, additionalProperties: false }
+    const env = { ...process.env, PATH: searchPath }
+    const [note, servers] = await Promise.all([globalAgentsMdNote(folder), listMcpServers(command, folder, env, signal), writeFile(path.join(folder, 'schema.json'), JSON.stringify(schema))])
+    const off = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks'].map((name) => `features.${name}=false`)
+    const settings = [...off, ...servers.map((name) => `mcp_servers.${name}.enabled=false`), 'skills.include_instructions=false', 'web_search=disabled', ...(modelId === undefined ? [] : [`model=${modelId}`]), ...(effortId === undefined ? [] : [`model_reasoning_effort=${effortId}`])]
+    const args = ['exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '--color', 'never', ...settings.flatMap((item) => ['-c', item]), '--output-schema', 'schema.json', '--output-last-message', 'answer.json', '-']
+    const { code } = await runCommand(command, args, { cwd: folder, env, input: [note, prompt].filter(Boolean).join('\n\n'), signal, timeout: WRITE_LIMIT_MS })
+    // 不写它的输出：里面有整段消息，也就是用户的代码，不能记进日志
+    if (code !== 0) throw new Error(`codex exec failed with code ${code}`)
+    return readFile(path.join(folder, 'answer.json'), 'utf8')
+}
+
+/** 用户在 Codex 里设的 MCP 服务，写文字时用不到，要一个个关掉，它没有全部关掉的设置。插件带的不用管，插件已经关了。问不到时当作没有 */
+async function listMcpServers(command: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
+    try {
+        const { stdout } = await runCommand(command, ['-c', 'features.plugins=false', '-c', 'features.apps=false', 'mcp', 'list', '--json'], { cwd, env, signal, timeout: 10_000 })
+        const names = (JSON.parse(stdout) as { name?: unknown }[]).map(({ name }) => name)
+        return names.filter((name) => typeof name === 'string').filter((name) => /^[\w-]+$/.test(name))
+    } catch (error) {
+        signal.throwIfAborted()
+        console.warn('[codex] could not list the MCP servers:', error)
+        return []
+    }
+}
+
 export const codex: AgentDriver = {
     id: 'codex',
     name: 'Codex',
@@ -102,4 +137,6 @@ export const codex: AgentDriver = {
     // 它自己的默认值是 'agent'，不是 'workspace-write'，所以会话启动后要主动切换一次
     modeIds: { ask: 'workspace-write', auto: 'agent', 'full-access': 'agent-full-access' },
     toOwnToolCall: ({ rawInput }) => toOwnToolCall(rawInput),
+    // CODEX_CONFIG 是给 codex-acp 的，codex exec 不认。用户在里面换过模型服务的话，要用会话来写，不能把代码发到别的服务去
+    ...(process.env.CODEX_CONFIG === undefined && { writeText }),
 }

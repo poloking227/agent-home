@@ -1,16 +1,21 @@
-import type { Bot, DiffLine, PermissionMode, PermissionOption } from '@agent-home/core'
+import type { Bot, DiffLine, PermissionMode, PermissionOption, RepositoryState } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AGENTS } from '../agents'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
+import { BLOCKED, canCommit, changedInChat, isChangedInChat } from '../chat/repositoryView'
+import { useRepositories } from '../chat/useRepositories'
 import { BotAvatar } from './BotAvatar'
 import { ChangesCards, type ChangesItem } from './ChangesCards'
 import { ChangesPane } from './ChangesPane'
+import { CommitDialog } from './CommitDialog'
 import { Composer } from './Composer'
 import { EmptyState } from './EmptyState'
+import { ErrorText } from './ErrorText'
 import { SpinnerIcon } from './icons'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
+import { PullRequestDialog } from './PullRequestDialog'
 import { SavedRows } from './SavedRows'
 import { ThoughtBlock } from './ThoughtBlock'
 import { ToolCallGroup } from './ToolCallRow'
@@ -63,6 +68,11 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     const openerRef = useRef<Element | null>(null)
     const reviewedAt = session.items.findIndex((item) => item.kind === 'changes' && item.id === review?.changeId)
     const reviewed = session.items[reviewedAt]
+    const repositories = useRepositories(session)
+    /** 正在提交或者开 PR 的是哪个仓库。state 是打开窗口时的样子：之后万一读不出来了，窗口也要留着，填好的才不会丢 */
+    const [publishing, setPublishing] = useState<{ kind: 'commit' | 'pull-request'; folder: string; repo?: string; state: RepositoryState } | null>(null)
+    /** 第几次点 Commit。要先读一下仓库，读的时候又点了另一个仓库的，前一次不算 */
+    const startingRef = useRef(0)
 
     const last = session.items.at(-1)
 
@@ -100,6 +110,21 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
         if (openerRef.current instanceof HTMLElement) openerRef.current.focus({ preventScroll: true })
         openerRef.current = null
     }, [review])
+
+    /** 每个仓库最新的那张卡片，只有它写着现在的样子，也只能从那里提交。键是仓库的文件夹 */
+    const newestCards = new Map(session.items.flatMap((item) => (item.kind === 'changes' ? [[item.change.folder, item.id]] : [])))
+
+    function repositoryOf({ id, change }: ChangesItem) {
+        const view = newestCards.get(change.folder) === id ? repositories.views.get(change.folder) : undefined
+        // 正在干活的时候文件还在变，等这一轮结束
+        return view ? { view, canCommit: !session.running && canCommit(view, changedInChat(session.items, change.folder)) } : undefined
+    }
+
+    async function startCommit({ change: { folder, repo } }: ChangesItem) {
+        const starting = ++startingRef.current
+        const state = await repositories.prepareCommit(folder)
+        if (state && starting === startingRef.current) setPublishing({ kind: 'commit', folder, repo, state })
+    }
 
     const waitingForUser = isWaitingForUser(session)
     const agentName = AGENTS[session.agentId].name
@@ -149,6 +174,18 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                         setReview({ changeId: id, file })
                                     }}
                                     onUndo={({ id, undone }) => onUndoChanges(id, Boolean(undone))}
+                                    repositoryOf={repositoryOf}
+                                    onCommit={(item) => void startCommit(item)}
+                                    onPush={({ change }) => {
+                                        const branch = repositories.views.get(change.folder)?.state?.branch
+                                        if (branch !== undefined) void repositories.push(change.folder, branch)
+                                    }}
+                                    onCreatePullRequest={({ change: { folder, repo } }) => {
+                                        const { pr, state } = repositories.views.get(folder) ?? {}
+                                        if (pr?.how === 'app' && state) setPublishing({ kind: 'pull-request', folder, repo, state })
+                                        else void repositories.openPage(folder)
+                                    }}
+                                    onOpenPullRequest={({ change }) => void repositories.openPage(change.folder)}
                                 />
                             ) : (
                                 <ChatItemView
@@ -208,6 +245,11 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
         </main>
     )
 
+    const publishedView = publishing ? repositories.views.get(publishing.folder) : undefined
+    const publishedState = publishedView?.state ?? publishing?.state
+    const reviewedRepository = reviewed?.kind === 'changes' ? repositoryOf(reviewed) : undefined
+    const publishedFiles = publishing ? changedInChat(session.items, publishing.folder) : new Set<string>()
+
     return (
         <>
             {chat}
@@ -219,6 +261,45 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     target={review}
                     onLoad={(file) => onLoadChange(review.changeId, file)}
                     onClose={() => setReview(null)}
+                    onCommit={reviewedRepository?.canCommit ? () => void startCommit(reviewed) : undefined}
+                    blocked={reviewedRepository?.view.blocked && BLOCKED[reviewedRepository.view.blocked]}
+                />
+            )}
+            {publishing?.kind === 'commit' && publishedState && (
+                <CommitDialog
+                    key={publishing.folder}
+                    repository={repositories.refOf(publishing.folder)}
+                    repo={publishing.repo}
+                    state={publishedState}
+                    changed={publishedFiles}
+                    agentName={agentName}
+                    onRefresh={() => repositories.refresh(publishing.folder)}
+                    pullRequest={publishedView?.pr?.how === 'app' && !publishedView.pr.pr?.merged ? publishedView.pr.pr?.number : undefined}
+                    onCommitted={(push, branch) => {
+                        setPublishing(null)
+                        void (push && branch !== undefined ? repositories.push(publishing.folder, branch) : repositories.finishCommit(publishing.folder))
+                    }}
+                    onClose={() => setPublishing(null)}
+                />
+            )}
+            {publishing?.kind === 'pull-request' && publishedState && (
+                <PullRequestDialog
+                    key={publishing.folder}
+                    repository={repositories.refOf(publishing.folder)}
+                    state={publishedState}
+                    // 开的是点开窗口时看到的那个分支
+                    branch={publishing.state.branch ?? ''}
+                    uncommitted={publishedState.files.filter((file) => isChangedInChat(file, publishedFiles)).length}
+                    agentName={agentName}
+                    onRefresh={() => void repositories.refresh(publishing.folder)}
+                    onCreated={() => {
+                        setPublishing(null)
+                        void repositories.refresh(publishing.folder)
+                    }}
+                    onClose={() => {
+                        setPublishing(null)
+                        void repositories.refresh(publishing.folder)
+                    }}
                 />
             )}
         </>
@@ -277,25 +358,6 @@ function BotPage({ session, bot, onRetry }: { session: SessionView; bot: Bot; on
                 </EmptyState>
             )}
         </div>
-    )
-}
-
-/**
- * 启动失败的原因，按原文显示，只有反引号里的命令用等宽字体。
- * 不能用 Markdown：里面可能有文件路径，像 _project_ 这样的文件夹名会被当成斜体，显示成别的名字。
- */
-function ErrorText({ text }: { text: string }) {
-    // 按反引号切开后，第奇数段（从 0 数）就是反引号里面的
-    return text.split('`').map((part, index) =>
-        index % 2 === 1 ? (
-            <code key={index} className="rounded-sm bg-hover px-1 py-0.5 font-mono text-code select-text">
-                {part}
-            </code>
-        ) : (
-            <span key={index} className="wrap-anywhere whitespace-pre-wrap select-text">
-                {part}
-            </span>
-        ),
     )
 }
 

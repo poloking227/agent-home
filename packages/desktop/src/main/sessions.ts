@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentId, Bot, CreateSessionResult, DiffLine, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, Bot, CreateSessionResult, DiffLine, GitDoneEvent, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
 import {
     addReverted,
     AgentSession,
     Briefing,
     chatInstructions,
     describeMissing,
+    findGitDone,
     findReverted,
+    gitDoneNote,
     isMemoryChange,
     isPermissionMode,
     ProjectTools,
@@ -23,6 +25,7 @@ import {
     type SessionOptions,
     type SessionRecorder,
     type StoredSession,
+    type Writer,
 } from '@agent-home/core/node'
 import { botStore } from './bots'
 import { docsForAgent, docStore } from './docs'
@@ -50,6 +53,8 @@ type SessionInfo = {
     botId: string
     /** 用户撤销了、还没告诉 agent 的改动，键是改动的 id。正在启动的也要有：那时也能撤销 */
     reverted: Map<string, Reverted>
+    /** 用户在 App 里提交、推送、开了 PR，还没告诉 agent 的，先发生的在前 */
+    gitDone: GitDoneEvent[]
 }
 
 /** 一个开着的会话 */
@@ -71,8 +76,8 @@ type OpenSession = SessionInfo & {
     preparing?: 'waiting' | 'stopped'
     /** 正在进行的这一轮，结束时用它比较出改了哪些文件 */
     turn?: RunningTurn
-    /** 跟着这一轮的消息告诉 agent 的撤销。这一轮正常结束，才算它知道了 */
-    telling?: [string, Reverted][]
+    /** 跟着这一轮的消息告诉 agent 的撤销和提交。这一轮正常结束，才算它知道了 */
+    telling?: { reverted: [string, Reverted][]; gitDone: GitDoneEvent[] }
     /** agent 说这一轮结束了，但是还在比较改了哪些文件，等比较完再告诉网页 */
     ending?: Extract<SessionEvent['event'], { type: 'turn_end' }>
     /** 会话、bot 或项目被删掉了，不只是关闭 */
@@ -90,7 +95,7 @@ type SessionPlan = {
 }
 
 /** 比较每一轮改了哪些文件，撤销也在这里。所有会话共用一个，才知道有没有别的会话在同一个仓库里干活 */
-const turnChanges = new TurnChanges()
+export const turnChanges = new TurnChanges()
 
 /** 所有开着的会话，键是 sessionId */
 const sessions = new Map<string, OpenSession>()
@@ -124,7 +129,7 @@ export function registerSessionHandlers(): void {
         if (typeof projectId !== 'string' || typeof botId !== 'string') {
             return { ok: false, error: 'Invalid project or bot' }
         }
-        return startSession({ id: randomUUID(), owner: event.sender, projectId, botId, reverted: new Map() }, async () => {
+        return startSession({ id: randomUUID(), owner: event.sender, projectId, botId, reverted: new Map(), gitDone: [] }, async () => {
             const project = await projectStore.get(projectId)
             if (!project) throw new Error('This project no longer exists.')
             const bot = await botStore.get(projectId, botId)
@@ -145,7 +150,7 @@ export function registerSessionHandlers(): void {
             return { ok: false, error: 'This chat is already open.' }
         }
         // 是哪个 bot 要读了文件才知道。但登记不能等：读的时候窗口也可能刷新，那样就找不到它了
-        const info: SessionInfo = { id: sessionId, owner: event.sender, projectId, botId: '', reverted: new Map() }
+        const info: SessionInfo = { id: sessionId, owner: event.sender, projectId, botId: '', reverted: new Map(), gitDone: [] }
         return startSession(info, async () => {
             const saved = (await sessionStore.get(projectId, sessionId)) ?? unsaved.get(sessionId)
             if (!saved) throw new Error('This chat no longer exists.')
@@ -155,10 +160,12 @@ export function registerSessionHandlers(): void {
             const options = { ...choice, agentId: saved.agentId, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
             const { memory = '', docs = '', skills = '', saving = '' } = saved
-            // 没有启动期间，用户可能撤销过改动。读不出来就不说，不能因为这个就接不上
+            // 没有启动期间，用户可能撤销过改动，或者提交过。读不出来就不说，不能因为这个就接不上
             const history = await sessionStore.readHistory(projectId, sessionId).catch(() => [])
             // 读的时候又撤销了的，以那次为准
             for (const [changeId, item] of findReverted(history)) if (!info.reverted.has(changeId)) info.reverted.set(changeId, item)
+            // 读的时候又提交了的，可能两边都有
+            info.gitDone = [...findGitDone(history).filter(({ id }) => !info.gitDone.some((item) => item.id === id)), ...info.gitDone]
             return { options, role: saved.instructions, known: { memory, docs, skills, saving } }
         })
     })
@@ -217,8 +224,8 @@ export function registerSessionHandlers(): void {
         for (const event of update?.events ?? []) open.send(event)
         if (skills) open.session.namedFolders = namedFoldersOf([docsFolder, docs.teamFolder], skills.folders)
         // 命令同样不能带，留到下一条
-        const telling = isCommand ? [] : [...open.reverted]
-        const note = [update?.note, revertedNote(telling.map(([, item]) => item))].filter((part) => part !== undefined).join('\n\n') || undefined
+        const telling = isCommand ? { reverted: [], gitDone: [] } : { reverted: [...open.reverted], gitDone: open.gitDone }
+        const note = [update?.note, revertedNote(telling.reverted.map(([, item]) => item)), gitDoneNote(telling.gitDone)].filter((part) => part !== undefined).join('\n\n') || undefined
         open.tools.startTurn()
         open.turn = turn
         open.telling = telling
@@ -426,15 +433,37 @@ async function endTurn(open: OpenSession, turn: RunningTurn, end: NonNullable<Op
     open.ending = undefined
 }
 
-/** 跟着这一轮的消息发出去的撤销，agent 都知道了。出错和停止时说不准它收到没有，下一条消息再说一次，和记忆一样 */
+/** 跟着这一轮的消息发出去的撤销和提交，agent 都知道了。出错和停止时说不准它收到没有，下一条消息再说一次，和记忆一样 */
 function markTold(open: OpenSession, reason: NonNullable<OpenSession['ending']>['reason']): void {
-    const sent = reason === 'error' || reason === 'cancelled' ? [] : (open.telling ?? [])
+    const { reverted: sent, gitDone } = (reason !== 'error' && reason !== 'cancelled' && open.telling) || { reverted: [], gitDone: [] }
     open.telling = undefined
+    if (gitDone.length > 0) {
+        // 这一轮进行的时候也能推送，那些还没有说过
+        open.gitDone = open.gitDone.filter((item) => !gitDone.includes(item))
+        open.recorder?.add({ type: 'git_told', ids: gitDone.map(({ id }) => id) })
+    }
     // 这期间又改回来的，还没有说过
     const told = sent.filter(([changeId, item]) => open.reverted.get(changeId) === item).map(([changeId]) => changeId)
     if (told.length === 0) return
     for (const changeId of told) open.reverted.delete(changeId)
     open.recorder?.add({ type: 'undo_told', changeIds: told })
+}
+
+/** 会话能用的文件夹，以及写提交信息用哪个 agent 和模型。没有这个会话时是 undefined */
+export async function findSessionSetup(projectId: string, sessionId: string): Promise<(Writer & { folders: string[] }) | undefined> {
+    const open = sessions.get(sessionId)
+    if (open?.projectId === projectId) return { folders: open.session.folders, agentId: open.agentId, modelSettings: open.session.modelSettings }
+    const saved = (await sessionStore.get(projectId, sessionId)) ?? unsaved.get(sessionId)
+    return saved && { folders: saved.folders, agentId: saved.agentId, modelSettings: saved.modelSettings }
+}
+
+/** 记下用户在 App 里提交、推送或者开了 PR，下一条消息告诉 agent。会话不用开着，和撤销改动时一样 */
+export function recordGitDone(projectId: string, sessionId: string, event: GitDoneEvent): void {
+    const open = sessions.get(sessionId)
+    const recorder = open?.recorder ?? sessionStore.recorder(projectId, sessionId)
+    recorder.add(event)
+    const info = open ?? [...startingSessions.values()].find((item) => item.id === sessionId)
+    if (info) info.gitDone = [...info.gitDone, event]
 }
 
 /** 会话放改动的文件夹。参数来自网页，格式不对时是 undefined */

@@ -862,3 +862,48 @@ test('the agent hears about what was undone since the last message', () => {
     // 最后一次排在最后
     assert.deepEqual([...reverted.values()].map(({ undone }) => undone), [true, false])
 })
+
+test('committing waits for no one: it is refused while a bot works here, and a new turn waits for it', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { changes, app } = opened
+    const running = await changes.begin([app])
+    assert.equal(changes.isBusy(app), true)
+    assert.equal(await changes.whileIdle(app, async () => 'done'), undefined)
+    // 别的仓库不受影响
+    assert.equal(await changes.whileIdle(path.join(app, 'other'), async () => 'done'), 'done')
+    await changes.cancel(running)
+
+    const order: string[] = []
+    let start = (): void => {}
+    const started = new Promise<void>((resolve) => (start = resolve))
+    const committing = changes.whileIdle(app, async () => {
+        start()
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        order.push('committed')
+        return 'done'
+    })
+    await started
+    // 别的仓库里照常开始
+    const elsewhere = await changes.begin([path.dirname(app)])
+    assert.equal(order.length, 0)
+    await changes.cancel(elsewhere)
+    const next = changes.begin([app]).then((turn) => {
+        order.push('started')
+        return turn
+    })
+    assert.equal(await committing, 'done')
+    await changes.cancel(await next)
+    assert.deepEqual(order, ['committed', 'started'])
+    // 两个提交都在等同一个时，也是一个一个来
+    let active = 0
+    const work = async (): Promise<number> => {
+        active++
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return active--
+    }
+    assert.deepEqual(await Promise.all([changes.whileIdle(app, work), changes.whileIdle(app, work), changes.whileIdle(app, work)]), [1, 1, 1])
+    // 没做成的不影响后面的
+    await assert.rejects(changes.whileIdle(app, async () => Promise.reject(new Error('no'))))
+    assert.equal(await changes.whileIdle(app, async () => 'done'), 'done')
+})

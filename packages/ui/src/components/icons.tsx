@@ -152,6 +152,18 @@ export function TrashIcon(props: IconProps) {
     )
 }
 
+/** git 的分支 */
+export function BranchIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="4.7" cy="3.4" r="1.7" />
+            <circle cx="4.7" cy="12.6" r="1.7" />
+            <circle cx="11.6" cy="4.7" r="1.7" />
+            <path d="M4.7 5.1v5.8M11.6 6.4c0 2.4-2 2.6-3.9 2.9-1.6.2-2.6.6-3 1.5" />
+        </Svg>
+    )
+}
+
 /** 上下两个小箭头，表示点开可以换成别的 */
 export function UpDownIcon(props: IconProps) {
     return (

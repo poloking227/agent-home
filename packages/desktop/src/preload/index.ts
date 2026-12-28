@@ -63,6 +63,19 @@ const api: AgentHomeApi = {
     sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
     diffChange: (projectId, sessionId, changeId, file) => ipcRenderer.invoke('agent-home:diff-change', projectId, sessionId, changeId, file),
     undoChanges: (projectId, sessionId, changeId, redo) => ipcRenderer.invoke('agent-home:undo-changes', projectId, sessionId, changeId, redo),
+
+    /** 提交、推送和开 PR，主进程那边在 main/repositories.ts 里登记 */
+    readRepository: (ref) => ipcRenderer.invoke('agent-home:read-repository', ref),
+    findPullRequest: (ref) => ipcRenderer.invoke('agent-home:find-pull-request', ref),
+    writeCommit: (ref, files) => ipcRenderer.invoke('agent-home:write-commit', ref, files),
+    commitFiles: (ref, draft) => ipcRenderer.invoke('agent-home:commit-files', ref, draft),
+    stopCommit: (ref) => ipcRenderer.invoke('agent-home:stop-commit', ref),
+    pushBranch: (ref, branch) => ipcRenderer.invoke('agent-home:push-branch', ref, branch),
+    comparePullRequest: (ref, into) => ipcRenderer.invoke('agent-home:compare-pull-request', ref, into),
+    writePullRequest: (ref, into) => ipcRenderer.invoke('agent-home:write-pull-request', ref, into),
+    createPullRequest: (ref, draft) => ipcRenderer.invoke('agent-home:create-pull-request', ref, draft),
+    openPullRequest: (ref) => ipcRenderer.invoke('agent-home:open-pull-request', ref),
+
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),
     setModel: (sessionId, modelId) => ipcRenderer.invoke('agent-home:set-model', sessionId, modelId),
