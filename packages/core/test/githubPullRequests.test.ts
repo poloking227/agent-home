@@ -92,6 +92,7 @@ test('says why a list could not be read', async () => {
     }
     // 超时也算没读到
     await assert.rejects(listOpenPullRequests(() => Promise.reject(new Error('gh did not finish')), 'acme/web'), (error) => error instanceof GithubError && error.problem === 'failed')
+    await assert.rejects(listOpenPullRequests(() => Promise.reject(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' })), 'acme/web'), (error) => error instanceof GithubError && error.problem === 'no-gh')
     // token 被收回了
     await assert.rejects(listOpenPullRequests(async () => ({ code: 1, stdout: '{"message":"Bad credentials"}', stderr: 'gh: Bad credentials (HTTP 401)', output: '' }), 'acme/web'), (error) => error instanceof GithubError && error.problem === 'signed-out')
 })

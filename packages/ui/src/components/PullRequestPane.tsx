@@ -44,9 +44,13 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
     const old = data.problem !== undefined
 
     // 窗口窄时左边被盖住了，点的那个按钮也看不到了，焦点要放到这边来
-    useEffect(() => closeRef.current?.focus({ preventScroll: true }), [])
-    // 在列表里换了一个，从头看起
-    useEffect(() => boxRef.current?.scrollTo(0, 0), [only?.key])
+    useEffect(() => {
+        closeRef.current?.focus({ preventScroll: true })
+    }, [])
+    // 在列表里换了一个，从头看起。不能直接返回 scrollTo 的结果：它是一个 Promise，React 会把它当成清理的函数来调用
+    useEffect(() => {
+        boxRef.current?.scrollTo(0, 0)
+    }, [only?.key])
 
     const isOpen = ({ key, state }: PullRequestInfo, index: number): boolean => opened.get(key) ?? (expand === undefined ? index === 0 && !state : key === expand)
 
@@ -189,7 +193,7 @@ function Part({ title, status, action, children }: { title: string; status: Stat
     const isEmpty = Array.isArray(children) ? children.flat().every((child) => !child) : !children
     return (
         <section>
-            <header className="mb-1.5 flex min-h-8 items-center gap-2.5">
+            <header className={`flex min-h-8 items-center gap-2.5 ${isEmpty ? '' : 'mb-1.5'}`}>
                 <h3 className="shrink-0 font-medium">{title}</h3>
                 <span className={`truncate text-control ${TONE[status.tone]}`}>{status.text}</span>
                 {action}
@@ -245,8 +249,8 @@ function Reviews({ pr, action }: { pr: PullRequestInfo; action: ReactNode }) {
     return (
         <Part title="Reviews" status={status} action={action}>
             {pr.reviews.map(({ who, you, said, text }) => (
-                <div key={who} className="px-3.5 py-2 text-control">
-                    <div className="flex items-center gap-2.5">
+                <div key={who} className={`px-3.5 text-control ${text === undefined ? 'flex min-h-9 items-center py-1.5' : 'py-2'}`}>
+                    <div className="flex flex-1 items-center gap-2.5">
                         <span className="truncate">{you ? 'You' : who}</span>
                         <span className={`ml-auto shrink-0 text-xs ${TONE[SAID[said].tone]}`}>{SAID[said].text}</span>
                     </div>

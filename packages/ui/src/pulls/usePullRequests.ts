@@ -85,7 +85,8 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
         if (opened !== undefined) void refresh({ keys: [opened] }, true)
     }, [opened])
     useEffect(() => {
-        if (page && data?.onGithub && Date.now() - listedRef.current > CHAT_INTERVAL_MS) void refresh({ list: true }, true)
+        // 不看 onGithub：文件夹可能刚连上 GitHub。没有连的话，主进程不会去问
+        if (page && Date.now() - listedRef.current > CHAT_INTERVAL_MS) void refresh({ list: true }, true)
     }, [page])
 
     useEffect(() => {

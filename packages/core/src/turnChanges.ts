@@ -72,13 +72,11 @@ export class TurnChanges {
                 repositories.map(async (repository, index) => {
                     // 先占一个位置：没记下来的也要留着，结束时才知道要说明；几个仓库的顺序也和项目里的一样
                     turn.snapshots.set(repository.root, undefined)
-                    const tips = await readTips(repository, signal).catch((error: unknown) => console.warn(`[changes] could not read the branches of ${repository.root}:`, error))
-                    if (tips) turn.tips.set(repository, tips)
-                    try {
-                        turn.snapshots.set(repository.root, await takeSnapshot(repository, path.join(folder, String(index)), signal))
-                    } catch (error) {
-                        console.warn(`[changes] could not record ${repository.root} before the turn:`, error)
-                    }
+                    const [snapshot, tips] = await Promise.allSettled([takeSnapshot(repository, path.join(folder, String(index)), signal), readTips(repository, signal)])
+                    if (snapshot.status === 'fulfilled') turn.snapshots.set(repository.root, snapshot.value)
+                    else console.warn(`[changes] could not record ${repository.root} before the turn:`, snapshot.reason)
+                    if (tips.status === 'fulfilled') turn.tips.set(repository, tips.value)
+                    else console.warn(`[changes] could not read the branches of ${repository.root}:`, tips.reason)
                 }),
             )
         } catch (error) {

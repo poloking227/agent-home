@@ -22,13 +22,15 @@ export type Tips = {
 
 export async function readTips({ root }: Repository, signal: AbortSignal): Promise<Tips> {
     const at = Math.floor(Date.now() / 1000)
-    const text = await git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(HEAD)%00%(worktreepath)', 'refs/heads', 'refs/remotes'], { signal })
+    const list = async (refs: string, ...fields: string[]): Promise<string[][]> =>
+        (await git(root, ['for-each-ref', `--format=${['refname', ...fields].map((field) => `%(${field})`).join('%00')}`, refs], { signal })).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'))
+    // 远程的可能有上万个，不问提交时间：那要一个个读出来，要好几秒
+    const [local, remote] = await Promise.all([list('refs/heads', 'objectname', 'committerdate:unix', 'HEAD', 'worktreepath'), list('refs/remotes', 'objectname')])
     const tips: Tips = { local: new Map(), remote: new Map(), at }
-    for (const line of text.split(/\r?\n/)) {
-        const [name = '', commit = '', committedAt, here, worktree = ''] = line.split('\0')
-        if (name.startsWith('refs/heads/')) tips.local.set(name.slice('refs/heads/'.length), { commit, committedAt: Number(committedAt), elsewhere: worktree !== '' && here !== '*' })
-        const remote = /^refs\/remotes\/[^/]+\/(.+)$/.exec(name)?.[1]
-        if (remote !== undefined) tips.remote.set(remote, (tips.remote.get(remote) ?? new Set()).add(commit))
+    for (const [name = '', commit = '', committedAt, here, worktree = ''] of local) tips.local.set(name.slice('refs/heads/'.length), { commit, committedAt: Number(committedAt), elsewhere: worktree !== '' && here !== '*' })
+    for (const [name = '', commit = ''] of remote) {
+        const branch = /^refs\/remotes\/[^/]+\/(.+)$/.exec(name)?.[1]
+        if (branch !== undefined) tips.remote.set(branch, (tips.remote.get(branch) ?? new Set()).add(commit))
     }
     return tips
 }

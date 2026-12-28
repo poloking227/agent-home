@@ -1,5 +1,6 @@
 import { pullRequestKey, type PullRequestCheck, type PullRequestComment, type PullRequestInfo, type PullRequestReview } from './pullRequests.ts'
 import type { Finished } from './runCommand.ts'
+import { isNotFound } from './storage.ts'
 
 /**
  * 向 GitHub 问 PR 现在怎么样，用的是用户自己装的 gh。
@@ -155,7 +156,8 @@ async function ask<T>(gh: RunGh, query: string, variables: string[], timeout: nu
     try {
         answer = await gh(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`, ...variables], timeout)
     } catch (error) {
-        throw new GithubError('failed', String(error))
+        // 刚卸载掉，或者 GH_PATH 指的地方没有
+        throw new GithubError(isNotFound(error) ? 'no-gh' : 'failed', String(error))
     }
     if (!answer) throw new GithubError('no-gh', 'The GitHub CLI could not be found')
     const { code, stdout, stderr } = answer

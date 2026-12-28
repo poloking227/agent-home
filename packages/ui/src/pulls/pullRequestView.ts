@@ -59,7 +59,7 @@ export function countToFix({ items, listed }: Pick<ProjectPullRequests, 'items' 
 
 /** 列表里的，自己开的和别人开的分开，最近有动静的在前。读列表以后又合并了的不列 */
 export function listOpen({ items, listed }: Pick<ProjectPullRequests, 'items' | 'listed'>): { mine: PullRequestInfo[]; others: PullRequestInfo[] } {
-    const open = items.filter((pr) => listed.includes(pr.key) && !pr.state).sort((a, b) => b.updatedAt - a.updatedAt)
+    const open = items.filter((pr) => listed.includes(pr.key) && !pr.state).sort((a, b) => b.updatedAt - a.updatedAt || b.number - a.number)
     return { mine: open.filter(({ by }) => by === undefined), others: open.filter(({ by }) => by !== undefined) }
 }
 
