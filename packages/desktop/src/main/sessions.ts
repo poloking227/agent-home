@@ -479,13 +479,21 @@ export async function findSessionSetup(projectId: string, sessionId: string): Pr
     return saved && { folders: saved.folders, agentId: saved.agentId, modelSettings: saved.modelSettings }
 }
 
-/** 记下用户在 App 里提交、推送或者开了 PR，下一条消息告诉 agent。会话不用开着，和撤销改动时一样 */
-export function recordGitDone(projectId: string, sessionId: string, event: GitDoneEvent): void {
-    const open = sessions.get(sessionId)
-    const recorder = open?.recorder ?? sessionStore.recorder(projectId, sessionId)
-    recorder.add(event)
-    const info = open ?? [...startingSessions.values()].find((item) => item.id === sessionId)
-    if (info) info.gitDone = [...info.gitDone, event]
+/** Omit 会把几种合成一种，要分开算 */
+type Unnamed<T> = T extends unknown ? Omit<T, 'type' | 'id' | 'at'> : never
+
+/** 记下用户在 App 里提交、推送、开 PR 或者合并了，下一条消息告诉 agent。会话不用开着，和撤销改动时一样。记不下来也不影响：已经做完了，只是 agent 不知道 */
+export function recordGitDone(projectId: string, sessionId: string, done: Unnamed<GitDoneEvent>): void {
+    try {
+        const event: GitDoneEvent = { type: 'git_done', id: randomUUID(), at: Date.now(), ...done }
+        const open = sessions.get(sessionId)
+        const recorder = open?.recorder ?? sessionStore.recorder(projectId, sessionId)
+        recorder.add(event)
+        const info = open ?? [...startingSessions.values()].find((item) => item.id === sessionId)
+        if (info) info.gitDone = [...info.gitDone, event]
+    } catch (error) {
+        console.error('[sessions] could not record what was done with Git:', error)
+    }
 }
 
 /** 会话放改动的文件夹。参数来自网页，格式不对时是 undefined */

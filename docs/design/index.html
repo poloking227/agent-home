@@ -360,7 +360,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .dialog .label-row { display: flex; justify-content: space-between; }
 .dialog .short { min-height: 60px; }
 .dialog .two { display: grid; grid-template-columns: 1fr 1.4fr; column-gap: 12px; }
-.dialog .output { max-height: 120px; margin-top: 8px; padding: 8px 12px; overflow: auto; border-radius: 8px; background: var(--color-card); font-family: var(--mono); font-size: 12.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+:is(.dialog, .pull-row) .output { max-height: 120px; margin-top: 8px; padding: 8px 12px; overflow: auto; border-radius: 8px; background: var(--color-card); font-family: var(--mono); font-size: 12.5px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .dialog .foot .wait { margin-right: auto; }
 .share:disabled { color: var(--color-ink-3); }
 .share:disabled .tick { border-color: var(--color-line); }
@@ -498,6 +498,10 @@ button.pull-row:focus-visible { outline-offset: -2px; border-radius: 12px; }
 /* 一个会话有几个 PR 时，一个接一个，用的是 file-head */
 .file-head .pr-state { flex: none; margin-left: auto; font-size: 12px; line-height: 16px; }
 .pull-fold { border-bottom: 1px solid var(--color-line); }
+/* 合并的窗口里，写明合并的是哪一个；下面是刚推上来的提交 */
+.dialog .which { margin-top: 6px; overflow-wrap: anywhere; }
+.dialog .which + .help { margin-top: 0; }
+.dialog .saves { margin-top: 8px; }
 @container (max-width: 1099px) {
     .main:has(+ .review) { display: none; }
     .review { flex: 1; width: auto; border-left: 0; }
@@ -1350,9 +1354,12 @@ function skillDialog({ picked, find = '', failure, none }) {
  * checks 每项是 { name, result, took }，result 见 CHECK，一个也没有就是没有跑过检查；
  * reviews 每项是 { who, said, text }，said 见 REVIEW，每个人只留最后一次，who 是 you 表示请了你；comments 是还没解决的评论，每项是 { who, path, line, text }；
  * conflict 表示和要合并到的分支有冲突；away 是仓库的文件夹现在在哪个别的分支上，taken 是别的会话的 Bot 正在那里干活。
+ * 合并用到的：commits 是有几个提交；gate 是 GitHub 不让合的原因，见 MERGE_BLOCK，没写就是让合；methods 是仓库和目标分支的规则都允许的合并方式，见 METHOD；
+ * drop 是合并后 GitHub 上的分支怎么办：ask 由你勾，auto 是仓库设了自动删，used 是别的 PR 合并到过它，open 是还有别的开着的 PR 从它来，shared 是大家共用的，fork 是在别人的仓库里，后四种不删；
+ * merging 是正在合并；fresh 是刚在这里合并的，右边那一栏关掉之前留在原来的位置；tidy 是合并以后这台电脑上的文件夹，见 tidyPart。
  */
 const prKey = ({ repo, n }) => `${repo}#${n}`
-const prsOf = (project, item) => (item.prs ?? []).map((key) => project.prs.find((pr) => prKey(pr) === key)).filter(Boolean).toSorted((a, b) => Boolean(a.state) - Boolean(b.state))
+const prsOf = (project, item) => (item.prs ?? []).map((key) => project.prs.find((pr) => prKey(pr) === key)).filter(Boolean).toSorted((a, b) => Boolean(a.state && !a.fresh) - Boolean(b.state && !b.fresh))
 /** 开了这个 PR，或者往它的分支上提交过的会话，最近聊过的在前 */
 const chatsOf = (project, pr) => project.bots.flatMap((bot, b) => bot.chats.map((item, c) => ({ bot, item, at: `${b},${c}` }))).filter(({ item }) => item.prs?.includes(prKey(pr)))
 /** 项目里只有一个仓库时不写仓库的名字，和改动的卡片一样 */
@@ -1431,24 +1438,125 @@ function commentsPart(pr, button, all) {
     return pullPart('Comments', `${comments.length} unresolved`, 't2', `${shown.map(({ who, path, line, text }) => `<button class="pull-row tall" ${OUT} ${act('viewPr')}><span><span class="keep">${esc(who)}</span><span class="end" style="flex:0 1 auto;min-width:0">${pathText(`${path}:${line}`)}</span></span><span class="words">${esc(text)}</span></button>`).join('')}${rest ? `<button class="turn-more" ${act('allComments', prKey(pr))}>Show ${rest} more</button>` : ''}`, button)
 }
 
+/* ---------- 合并 PR ---------- */
+/** 几种合并方式：选项、按钮上的字、会怎样 */
+const METHOD = {
+    merge: ['Create a merge commit', 'Merge', ({ commits, into }) => `Keeps ${commits === 1 ? 'the commit' : `the ${commits} commits`} and adds one that joins ${commits === 1 ? 'it' : 'them'} to ${into}.`],
+    squash: ['Squash into one commit', 'Squash and merge', ({ commits, into, title, n }) => `${commits === 1 ? 'Adds one commit' : `Turns the ${commits} commits into one`} on ${into}, called “${title} (#${n})”.`],
+    rebase: ['Rebase', 'Rebase and merge', ({ commits, into }) => `Adds ${commits === 1 ? 'the commit' : `the ${commits} commits one by one`} to the end of ${into}, without a merge commit.`],
+}
+/** 现在不能合并的原因，写在按钮左边。第三项是还要多说的一句，写在下面 */
+const MERGE_BLOCK = {
+    old: () => ['GitHub could not be reached', 't3'],
+    permission: ({ repo }) => ['You do not have permission', 't3', `Only people who can write to ${repo} can merge.`],
+    draft: () => ['Still a draft', 't3', 'Mark it as ready for review on GitHub first.'],
+    conflict: () => ['Resolve the conflicts first', 'bad'],
+    computing: () => ['GitHub is still checking for conflicts', 't2'],
+    asking: () => ['Asking GitHub', 't3'],
+    looking: () => ['Checking this computer', 't3'],
+    checks: () => ['Required checks failed', 'bad'],
+    running: () => ['Waiting for required checks', 't2'],
+    changes: () => ['The requested changes have to be approved first', 't2'],
+    review: ({ approvals = 1 }) => [`Needs ${countOf(approvals, 'more approval')}`, 't2'],
+    comments: () => ['Comments have to be resolved first', 't2'],
+    behind: ({ branch, into }) => [`${into} has newer commits`, 't2', `This repository wants them in ${branch} first. Update the branch on GitHub, then the checks run again.`],
+    queue: ({ into }) => [`${into} uses a merge queue`, 't2', 'Add it to the queue on GitHub.'],
+    queued: () => ['In the merge queue', 't2', 'GitHub merges it when its turn comes.'],
+    other: () => ['GitHub does not allow it yet', 't2', 'Open it on GitHub to see why.'],
+}
+const mergeBlock = (pr, old) => (old ? 'old' : pr.gate === 'permission' ? 'permission' : pr.draft ? 'draft' : pr.conflict ? 'conflict' : pr.gate)
+/** GitHub 让合，但是合之前要知道的。每项是一句话，和写在按钮左边的短的 */
+function mergeRisks(pr) {
+    const failed = checkCount(pr, 'failed'), cancelled = checkCount(pr, 'cancelled'), going = checkCount(pr, 'running', 'waiting'), asked = pr.reviews.filter(({ said }) => said === 'changes').map(({ who }) => who), open = pr.comments.length
+    return [
+        failed && [`${countOf(failed, 'check')} failed.`, `${countOf(failed, 'check')} failed`, 'bad'],
+        cancelled && [`${countOf(cancelled, 'check')} ${cancelled === 1 ? 'was' : 'were'} cancelled.`, `${countOf(cancelled, 'check')} cancelled`, 'bad'],
+        going && [`${countOf(going, 'check')} ${going === 1 ? 'is' : 'are'} still running.`, 'Checks are still running', 't2'],
+        asked.length && [`${asked.join(' and ')} asked for changes.`, 'Changes were requested', 't2'],
+        open && [`${countOf(open, 'comment')} ${open === 1 ? 'is' : 'are'} not resolved.`, `${countOf(open, 'comment')} not resolved`, 't2'],
+    ].filter(Boolean)
+}
+/** 上次没合成，窗口又关掉了的，写在按钮左边。pr.failed 是哪一种 */
+const MERGE_FAILED = { moved: 'Not merged, because new commits were pushed', blocked: 'Not merged, because something changed', refused: 'GitHub did not merge it', offline: 'Not merged, because GitHub could not be reached', unsure: 'Not known whether it was merged', open: 'It was not merged', retargeted: 'Not merged, because it goes into another branch now' }
+/** 放在最上面，不用翻到检查和评论的下面才找得到。都好了，按钮才是黑色的。missing 是这个会话还有改动不在 PR 里 */
+function mergePart(pr, old, missing = false) {
+    const why = mergeBlock(pr, old), risks = mergeRisks(pr)
+    const [say, cls, more] = pr.merging ? ['Merging', 't2'] : why ? MERGE_BLOCK[why](pr) : pr.failed ? [MERGE_FAILED[pr.failed], 'bad'] : risks.length ? [`${risks[0][1]}, but GitHub allows it`, risks[0][2]] : missing ? ['Ready, but without your latest changes', 't2'] : ['Ready', 'ok']
+    return pullPart('Merge', esc(say), cls, more ? `<div class="pull-row t2">${esc(more)}</div>` : '', `<button class="btn s13 ${why || risks.length || missing || pr.merging || pr.failed ? '' : 'primary'}" ${why || pr.merging ? 'disabled' : ''} ${act('askMerge', prKey(pr))}>Merge</button>`)
+}
+
+/** 合并以后，这台电脑上还停在旧分支的文件夹。不自动动它，由你点 */
+const TIDY_BLOCK = {
+    dirty: (n) => `${countOf(n, 'file')} here ${n === 1 ? 'is' : 'are'} not committed. Commit ${n === 1 ? 'it' : 'them'} first, so nothing gets lost.`,
+    busy: () => 'A bot is still working here. Wait until it finishes.',
+    elsewhere: (_, { into }) => `${into} is already open in ~/Projects/shop-web-${into}, so this folder cannot switch to it.`,
+}
+const TIDY_PROBLEM = {
+    gone: ({ into }) => `${into} is not on GitHub any more, so there is nothing to switch to.`,
+    failed: ({ into }) => `Git could not switch to ${into}. This is what Git said:`,
+    offline: ({ into, branch }) => `GitHub could not be reached, so ${into} is not up to date yet. ${branch} is still here.`,
+    diverged: ({ into, branch }) => `${into} here has a commit that is not on GitHub, so it was not updated. ${branch} is still here. Ask the bot to bring ${into} up to date.`,
+}
+/**
+ * tidy：state 是 ready、working、done；own 是旧分支上有几个提交不在 PR 里，有的话不删它；why 是不能整理的原因，见 TIDY_BLOCK；problem 是没做完的原因。
+ * 文件夹不在这个分支上的，没有这一部分
+ */
+function tidyPart(pr, git, busy) {
+    const { repo, branch, into, tidy } = pr, { state, own = 0, problem } = tidy, dirty = git?.files.length ?? 0, title = 'On this computer'
+    const why = tidy.why ?? (busy ? 'busy' : dirty ? 'dirty' : ''), row = (text, cls = 't2') => `<div class="pull-row ${cls}">${text}</div>`
+    const button = (text, off) => `<button class="btn s13 cut" ${off ? 'disabled' : ''} ${act('tidy', prKey(pr))}>${esc(text)}</button>`
+    if (state === 'working') return pullPart(title, `Switching ${esc(repo)} to ${esc(into)}`, 't2', '', button(`Switch to ${into}`, true))
+    if (problem === 'failed') return pullPart(title, `${esc(repo)} is still on ${esc(branch)}`, 't2', `<div class="pull-row bad"><span class="grow">${esc(TIDY_PROBLEM.failed(pr))}<pre class="output">error: The following untracked working tree files would be overwritten by checkout:
+	config.json</pre></span></div>`, button(`Switch to ${into}`))
+    if (problem) return pullPart(title, `${esc(repo)} is ${problem === 'gone' ? `still on ${esc(branch)}` : `on ${esc(into)} now`}`, 't2', row(esc(TIDY_PROBLEM[problem](pr)), problem === 'gone' ? 't2' : 'bad'), problem === 'offline' ? button('Try again') : '')
+    if (state === 'done') return pullPart(title, `${esc(repo)} is on ${esc(into)} now`, 'ok', row(`${icon('check', 'ok')}<span>${esc(`${into} is up to date. ${own ? `${branch} is still here.` : `${branch} was deleted here.`}`)}</span>`))
+    return pullPart(title, `${esc(repo)} is still on ${esc(branch)}`, 't2', row(esc(why ? TIDY_BLOCK[why](dirty, pr) : own ? `Updates ${into}. ${branch} stays here, because ${countCommits(own)} on it ${own === 1 ? 'is' : 'are'} not in this pull request.` : `Updates ${into}, then deletes ${branch} here. Nothing is lost.`)), button(`Switch to ${into}`, Boolean(why)))
+}
+
+/** 刚推上来的提交。没合成时列出来，让你先看清楚 */
+const NEW_COMMIT = { text: 'Trim spaces around the code', who: 'liwei', when: '3:41 PM' }
+const MERGE_PROBLEM = {
+    moved: 'Someone pushed to this branch while the window was open, so nothing was merged. This is new:',
+    rewritten: 'The commits on this branch were replaced while the window was open, so nothing was merged. These are the latest ones:',
+    blocked: 'Something changed while the window was open, so nothing was merged. Needs 1 more approval.',
+    refused: 'GitHub did not merge it. This is what it said:',
+    offline: 'GitHub could not be reached, so nothing was merged. Check your connection, then try again.',
+    unsure: 'GitHub did not answer, so it is not known whether this was merged. Check again before you do anything else.',
+    open: 'It was not merged. You can merge it now.',
+    retargeted: 'This pull request goes into main now, so nothing was merged. If that is right, merge again.',
+}
+/** method 是选的合并方式；drop 是要不要删 GitHub 上的分支；problem 是没合成的原因，output 是 GitHub 的原话。left 是不会合进去的改动 */
+function mergeDialog({ method, drop, problem, output }, pr, left = []) {
+    const { n, title, by, branch, into, repo, commits, methods, merging } = pr, risks = mergeRisks(pr), [, verb, about] = METHOD[method], unsure = problem === 'unsure'
+    const branchField = pr.drop === 'ask' ? toggle('drop', drop, `Delete ${esc(branch)} on GitHub`, drop ? `Everything in it will be in ${esc(into)}.` : 'The branch stays on GitHub.') : pr.drop === 'fork' ? '' : `<p class="tip">${pr.drop === 'auto' ? `GitHub deletes ${esc(branch)} afterwards. This repository is set up that way.` : `${esc(branch)} stays on GitHub, because ${{ shared: 'it is a shared branch', open: 'another open pull request comes from it', used: 'other pull requests are merged into it' }[pr.drop]}.`}</p>`
+    return `<div class="dialog" role="dialog" aria-label="Merge pull request"><h2>Merge pull request #${n}</h2>
+        <p class="which">${esc(title)}</p><p class="help">${countCommits(commits)} from ${esc(branch)} into ${esc(into)} in ${esc(repo)}, opened by ${esc(by ?? 'you')}.</p>
+        ${methods.length > 1 ? `${field('How to merge', select('method', methods.map((id) => [id, METHOD[id][0]]), method))}<p class="tip">${esc(about(pr))}</p>` : ''}
+        ${branchField}
+        ${left.map((text) => `<p class="help">${esc(text)}</p>`).join('')}
+        ${problem ? `<p class="problem" role="alert">${MERGE_PROBLEM[problem]}</p>` : ''}${problem === 'moved' || problem === 'rewritten' ? `<div class="saves"><button class="pull-row" ${OUT} ${act('viewPr')}><span class="cut">${NEW_COMMIT.text}</span><span class="end">${NEW_COMMIT.who}, ${NEW_COMMIT.when}</span></button></div>` : ''}${output ? `<pre class="output">${esc(output)}</pre>` : ''}
+        ${risks.length && !['unsure', 'refused', 'blocked'].includes(problem) ? `<p class="problem">${esc(`${risks.map(([text]) => text).join(' ')} GitHub still lets you merge.`)}</p>` : ''}
+        ${foot({ left: merging ? `<span class="wait" role="status">${icon('spinner', 'spin')}Merging</span>` : '', main: `<button class="btn primary" ${merging || problem === 'blocked' ? 'disabled' : ''} ${act(unsure ? 'checkMerge' : 'mergeNow')}>${unsure ? 'Check again' : verb}</button>` }).replace('Cancel', merging || unsure ? 'Close' : 'Cancel')}</div>`
+}
+
 /**
  * 一个 PR 的全部内容，项目级和会话级是同一个。
  * item 是交给它去修的那个会话，bot 是它的 Bot；没有对应的会话就没有按钮。titled 是 false 时不写标题，上面已经有了。others 是另外列出来的会话，here 表示现在就在一个会话里
  */
-function pullDetails(pr, project, { bot, item, others, here = false, titled = true, all = {} }) {
+function pullDetails(pr, project, { bot, item, others, here = false, titled = true, all = {}, old = '' }) {
     const { state, draft, conflict, by, branch, into, repo, away, closedBy, closedOn } = pr, key = prKey(pr), git = item?.git?.[project.folders.length > 1 ? repo : '']
     const busy = Boolean(item?.running), wait = Boolean(away && pr.taken), fix = (what) => (item && !by && !state ? `<button class="btn s13 cut" ${busy || wait ? 'disabled' : ''} ${act('askFix', `${key},${what}`)}>Ask ${esc(bot.name)} to fix</button>` : '')
     const trouble = conflict || checkCount(pr, 'failed') || pr.comments.length || reviewed(pr, 'changes'), left = git?.branch === branch ? git.files.filter(({ mine }) => mine).length : 0, ahead = git?.branch === branch ? git.ahead : 0
     // 改好了但还没推上去时，上面写的仍然是原来的结果，要说清楚
     const waitingFor = left ? `${countOf(left, 'file')} changed here ${left === 1 ? 'is' : 'are'} not in this pull request yet. Commit and push to run the checks again.` : ahead ? `${countCommits(ahead)} made here ${ahead === 1 ? 'is' : 'are'} not in this pull request yet. Push to run the checks again.` : ''
-    const says = [busy && trouble && !by ? `${bot.name} is working. You can ask it to fix things here when it finishes.` : waitingFor,
+    const says = state ? (pr.kept ? [`${branch} is still on GitHub, because it could not be deleted. You can delete it there.`] : []) : [busy && trouble && !by ? `${bot.name} is working. You can ask it to fix things here when it finishes.` : waitingFor,
         item && away && trouble && !by && !busy ? (pr.taken ? `Another chat is working in ${repo} on ${away}. ${bot.name} can switch it to ${branch} when that finishes.` : `${repo} is on ${away} now, so ${bot.name} switches it to ${branch} first.`) : ''].filter(Boolean)
     const chats = others.length ? `<div class="saves">${others.map(({ bot: owner, item: other, at }) => `<button class="pull-row" ${act('chat', at)}>${character(owner.icon)}<span class="cut">${esc(other.title)}</span><span class="end">${esc(owner.name)}</span></button>`).join('')}</div>` : ''
     return `<div class="pull"><div class="pull-title"><div class="grow">${titled ? `<h2>${esc(pr.title)}</h2>` : ''}
             <p class="about">${state ? `${state === 'merged' ? `Merged into ${esc(into)}` : 'Closed without merging'} by ${esc(closedBy ?? 'you')} on ${closedOn}` : `${esc(branch)} into ${esc(into)}${conflict ? '' : ', no conflicts'}`}</p><p class="about">${draft && !state ? 'Draft opened' : 'Opened'} by ${esc(by ?? 'you')} on ${pr.opened}</p></div>
             <button class="btn s13" ${OUT} ${act('viewPr')}>Open on GitHub${icon('out', 's14 t3')}</button></div>
         ${says.map((text) => `<p class="pull-say" role="status">${esc(text)}</p>`).join('')}
-        ${state ? '' : `${conflict ? pullPart('Conflicts', `with ${esc(into)}`, 'bad', '<div class="pull-row t2">GitHub cannot merge this until the conflicts are resolved.</div>', fix('conflict')) : ''}
+        ${state === 'merged' && pr.tidy ? tidyPart(pr, git?.branch === branch ? git : undefined, busy) : ''}${state ? '' : `${mergePart(pr, old, !by && left + ahead > 0)}${conflict ? pullPart('Conflicts', `with ${esc(into)}`, 'bad', '<div class="pull-row t2">GitHub cannot merge this until the conflicts are resolved.</div>', fix('conflict')) : ''}
         ${checksPart(pr, checkCount(pr, 'failed') ? fix('checks') : '', all[`${key} checks`])}${reviewsPart(pr, !pr.comments.length && reviewed(pr, 'changes') ? fix('comments') : '')}${commentsPart(pr, fix('comments'), all[`${key} comments`])}`}
         ${here ? (chats ? `<section class="pull-part"><header><h3>Other chats</h3><span class="s13 cut t3">Also worked on this pull request</span></header>${chats}</section>` : '')
         : `<section class="pull-part"><header><h3>Chats</h3>${chats ? '' : '<span class="s13 cut t3">No chat in this project worked on it</span>'}</header>${chats}</section>`}</div>`
@@ -1463,7 +1571,7 @@ function pullPane(s, prs, chat) {
     const project = s.projects[s.p], bot = project.bots[s.b], one = prs.length === 1
     const details = (pr) => {
         const all = chatsOf(project, pr), owner = chat ? { bot, item: chat } : all[0]
-        return pullDetails(pr, project, { bot: owner?.bot, item: owner?.item, others: chat ? all.filter(({ item }) => item !== chat) : all, here: Boolean(chat), titled: one, all: s.prAll })
+        return pullDetails(pr, project, { bot: owner?.bot, item: owner?.item, others: chat ? all.filter(({ item }) => item !== chat) : all, here: Boolean(chat), titled: one, all: s.prAll, old: s.prOld })
     }
     const isOpen = (pr, i) => s.prOpen[prKey(pr)] ?? (i === 0 && !pr.state)
     return `<aside class="review" aria-label="Pull requests"><header class="top">${one ? prIcon(prs[0], '', Boolean(s.prOld)) : ''}<span class="title keep">${one ? (project.folders.length > 1 ? esc(prName(prs[0], project)) : `Pull request #${prs[0].n}`) : `${prs.length} pull requests`}</span>${one && !prs[0].unread ? `<span class="s13">${prState(prStatus(prs[0]).slice(0, 2), Boolean(s.prOld))}</span>` : ''}<span class="grow"></span>${s.prSetup ? '' : prTime(s)}<button class="icon-btn" title="Close" ${act('closePrs')}>${icon('x', 's14')}</button></header>
@@ -1487,7 +1595,8 @@ function pullsPage(s) {
     const group = (title, html) => `<div class="skill-group"><p class="xs">${title}</p>${html}</div>`
     // 几个仓库里有读不到的，别的照常列，在下面写明
     const notes = [...(s.prMore ? [`<p class="s13 t3" style="padding:0 14px">${esc(s.prMore)} <a class="link">See all on GitHub</a></p>`] : []), ...(s.prNotes ?? []).map((text) => `<p class="s13 t3" style="padding:0 14px">${esc(text)}</p>`)].join('')
-    const open = prs.find((pr) => prKey(pr) === s.pull)
+    // 在这里合并以后，左边的列表里没有它了，右边留着，直到你关掉
+    const open = (project.prs ?? []).find((pr) => prKey(pr) === s.pull)
     let body
     if (PR_SETUP[s.pulls]) body = `<div class="fill">${prSetup(s.pulls)}</div>`
     else if (s.pulls === 'elsewhere') body = `<div class="fill">${empty({ title: 'No repositories on GitHub', text: 'Pull requests from other sites cannot be shown here yet. The folders in this project are not in a repository on GitHub.' })}</div>`
@@ -1687,10 +1796,18 @@ function prDialog({ into, title, body, draft, step, failure }, { branch, ahead, 
         ${foot({ left: waiting(step, agent), main: `<button class="btn primary" ${step ? 'disabled' : ''} ${act('createPr')}>${draft ? 'Create draft' : 'Create pull request'}</button>` }).replace('Cancel', step === 'create' ? 'Close' : 'Cancel')}</div>`
 }
 
+const prAt = (s, key) => s.projects[s.p].prs.find((pr) => prKey(pr) === key)
+/** 这台电脑上还有不在 PR 里的改动，合并时带不进去。在项目的列表里合并的，看最近聊过的那个会话 */
+function leftOut(s, key) {
+    const project = s.projects[s.p], pr = prAt(s, key), owner = s.pulls ? chatsOf(project, pr)[0] : { bot: project.bots[s.b], item: currentChat(s) }, git = owner?.item.git?.[project.folders.length > 1 ? pr.repo : '']
+    if (!owner || pr.by || git?.branch !== pr.branch) return []
+    const files = git.files.filter(({ mine }) => mine).length
+    return [files && `${countOf(files, 'file')} changed in this chat ${files === 1 ? 'is' : 'are'} not committed, so ${files === 1 ? 'it is' : 'they are'} not included.`, git.ahead && `${countCommits(git.ahead)} made here ${git.ahead === 1 ? 'is' : 'are'} not pushed, so ${git.ahead === 1 ? 'it is' : 'they are'} not included.`, owner.item.running && `${owner.bot.name} is still working. What it changes now is not included.`].filter(Boolean)
+}
 function dialog(s) {
     if (!s.dialog) return ''
     const { kind } = s.dialog
-    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : kind === 'discard' ? discardDialog(docOf(s.projects[s.p], s.doc)?.title) : kind === 'skills' ? skillDialog(s.dialog) : kind === 'commit' || kind === 'pr' ? (kind === 'pr' ? prDialog : commitDialog)(s.dialog, currentChat(s).git[s.dialog.key], agentOf(s.projects[s.p].bots[s.b])) : deleteDialog(deleteContent(s))}</div>`
+    return `<div class="veil">${kind === 'project' ? projectDialog(s.dialog) : kind === 'bot' ? botDialog(s.dialog, s.agent, s.menu) : kind === 'discard' ? discardDialog(docOf(s.projects[s.p], s.doc)?.title) : kind === 'skills' ? skillDialog(s.dialog) : kind === 'merge' ? mergeDialog(s.dialog, prAt(s, s.dialog.key), leftOut(s, s.dialog.key)) : kind === 'commit' || kind === 'pr' ? (kind === 'pr' ? prDialog : commitDialog)(s.dialog, currentChat(s).git[s.dialog.key], agentOf(s.projects[s.p].bots[s.b])) : deleteDialog(deleteContent(s))}</div>`
 }
 
 /** 整个窗口。同样的 s 总是画出同样的界面，所以缩略图和大图用的是同一个函数 */
@@ -1808,7 +1925,7 @@ const samples = () => [
  * skills 是 list 表示停在 Skills 页面，failed 表示查不出来。项目里的 skills 是选用的名字，repoSkills 是文件夹自带的。
  * review 是右边正在看第几项的改动，null 表示没有打开；reviewed 是点开了哪几个文件；reviewFailed 表示读不出来。
  * pulls 是停在 Pull requests 页面，见 pullsPage；pull 是在那里点开的是哪一个；prPane 表示会话里打开了右边那一栏；prOpen 是展开、收起过的，prAll 是点过 Show more 的；
- * prOld 是读不到新的时，现在这份是什么时候读的；prSetup 是会话里看不了的原因；prNotes 是读不到的仓库；prMore 是没有全列出来的；prBusy 是正在重新读。
+ * prOld 是读不到新的时，现在这份是什么时候读的；prSetup 是会话里看不了的原因；mergeFails 和 tidyFails 表示下一次合并、整理会怎样没做成；prNotes 是读不到的仓库；prMore 是没有全列出来的；prBusy 是正在重新读。
  * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
 function state(more = {}, change) {
@@ -2023,7 +2140,7 @@ const HOOK_OUTPUT = "src/pages/coupon.tsx\n  12:12  error  'error' is assigned a
 const CHECKS = [{ name: 'lint', took: '24 sec' }, { name: 'typecheck', took: '41 sec' }, { name: 'test (macos)', took: '2 min' }, { name: 'test (windows)', took: '3 min' }, { name: 'build', took: '1 min' }, { name: 'preview', took: '52 sec' }]
 /** 检查的结果，没写的都过了 */
 const checked = (results = {}) => CHECKS.map((check) => ({ ...check, result: results[check.name] ?? 'passed' }))
-const pull = (repo, n, title, branch, more) => ({ repo, n, title, branch, into: 'main', opened: 'Dec 23, 2026', when: 'Dec 24, 2026', checks: checked(), reviews: [], comments: [], ...more })
+const pull = (repo, n, title, branch, more) => ({ repo, n, title, branch, into: 'main', opened: 'Dec 23, 2026', when: 'Dec 24, 2026', checks: checked(), reviews: [], comments: [], commits: 2, methods: ['merge'], drop: 'ask', ...more })
 const COUPON_COMMENTS = [
     { who: 'anacosta', path: 'src/pages/coupon.tsx', line: 16, text: 'People paste codes with a space at the end. Trim it before sending, otherwise a valid code is rejected.' },
     { who: 'anacosta', path: 'test/coupon.test.tsx', line: 4, text: 'Please also test a code that does not exist.' },
@@ -2064,6 +2181,17 @@ const prChat = (pr = {}, view = {}, { git, items = [], running = false } = {}) =
     item.prs = ['shop-web#42']
     item.git = { 'shop-web': { site: 'GitHub', ...OWN_BRANCH, pushed: true, ahead: 0, pr: { n: 42, into: 'main', merged: now.state === 'merged' }, files: WEB_LEFT.slice(3), ...git } }
 })
+/** 刚打开的合并窗口。先选上次在这个仓库里用的合并方式，没合并过的，选 GitHub 网页上默认的那个。别人的分支不替他勾上删除 */
+const newMerge = (pr) => ({ kind: 'merge', key: prKey(pr), method: pr.methods[0], drop: pr.drop === 'ask' && !pr.by, problem: '', output: '' })
+const REFUSED = 'At least 1 approving review is required by reviewers with write access.'
+/** 停在第一个会话，右边是 42，已经都好了，这台电脑上也没有没提交的。open 打开合并的窗口 */
+const merging = (pr = {}, { open, ...view } = {}, { git, ...more } = {}) => {
+    const s = prChat({ ...GOOD, tidy: { state: 'ready' }, ...pr }, { prPane: true, ...view }, { ...more, git: { files: [], ...git } })
+    if (open) s.dialog = { ...newMerge(prAt(s, 'shop-web#42')), ...open }
+    return s
+}
+/** 已经在 App 里合并了的 */
+const mergedChat = (tidy = {}, more = {}) => merging({ state: 'merged', closedOn: 'Dec 24, 2026', fresh: true, tidy: { state: 'ready', ...tidy } }, {}, more)
 /** 都没问题的样子 */
 const GOOD = { checks: checked(), comments: [], reviews: [{ who: 'anacosta', said: 'approved', text: 'Thanks, this is much clearer now.' }, { who: 'liwei', said: 'commented' }] }
 const QUIET = { checks: [], comments: [], reviews: [] }
@@ -2079,6 +2207,7 @@ const GROUPS = [
     ['change', '看改动', '每一轮改了哪些文件，点开看具体改了什么，不对的话撤销。只有文件夹是 git 仓库时才有，几个仓库分开看、分开撤销。'],
     ['commit', '提交和开 PR', '看完改动以后，直接在 App 里提交、推送、开 PR，不用切到终端。每一步都由你点，几个仓库各做各的。'],
     ['pr', '看 PR 的检查和审查', '开完 PR 以后，不用去网页上看检查过了没有、有没有人提意见。项目里一处，列全部的 PR；会话里一处，只看这个会话的。两处点开以后是同一个样子。只有 GitHub 上的仓库有，用的是你自己装的、登录过的 gh。'],
+    ['merge', '合并 PR', '检查过了、也有人批准以后，直接在 App 里合并，不用去网页上点。在 PR 点开的那一栏最上面，项目里和会话里都有，所以“看 PR 的检查和审查”那一组的画面也都多了这一部分。合并以后，再点一下就把这台电脑也切回去。'],
     ['memory', '记忆', '项目的记忆：在哪里写，怎么改，出错时怎么办，以及聊天时怎么看出它变了。'],
     ['doc', '文档', '项目的文档：在哪里写，怎么看和改，每次改了什么，怎么找回来，以及聊天时怎么看出 Bot 用到了它。'],
     ['skill', 'Skill', '项目选用哪些 Skill：从这台电脑上已有的里面选，加上代码仓库自带的。没选的，Bot 不知道。'],
@@ -2185,7 +2314,7 @@ const SCREENS = [
     { id: 'commit-push-failed', title: '没推上去', code: ['ChangesCards'], note: '提交还在，只是没推上去，写明为什么、怎么办。远程仓库里有更新的提交时，App 不会强行盖掉。', make: () => committing({ ...OWN_BRANCH, pushed: true, ahead: 1, problem: 'behind', files: WEB_LEFT.slice(3) }) },
     { id: 'commit-pr', title: '开 PR', code: ['PullRequestDialog'], note: '上面写着和要合并到的分支差几个提交、几个文件，选错了分支一眼看得出来，可以换一个试试。第一次默认是仓库的默认分支，以后记住你上次选的。标题和说明可以空着，由 agent 照着提交来写，仓库里有 PR 模板的照模板写。还没推送的会先推送。这个窗口现在只有 GitHub 的仓库有，要装了 GitHub 的命令行工具（gh）并且登录过，别的见下一个画面。', make: () => committing({ ...OWN_BRANCH, ahead: 1, files: WEB_LEFT.slice(3) }, { dialog: { kind: 'pr' } }) },
     { id: 'commit-other-site', title: '不在 GitHub 上的仓库', code: ['ChangesCards'], note: '仓库在 GitLab、Gitee 或者公司自己搭的网站上，提交和推送都一样，写的是那个网站的名字，认不出来的写网址。推送以后点 Create MR（别的网站叫 Create PR），在浏览器里打开那个网站新建 MR 的页面，分支已经选好，标题和说明在那边写。GitLab 这类网站在推送时会给出这个页面的地址，照着打开就行，不用每家单独接，也不用装别的东西；没给地址的，打开仓库的首页。GitHub 的仓库没装或者没登录命令行工具时，也这样开。', make: () => committing({}, {}, (s, item) => Object.assign(item.git['shop-api'], { branch: 'coupon-expiry', shared: false, pushed: true, files: [] })) },
-    { id: 'commit-pr-done', title: '开好以后', code: ['ChangesCards'], note: '写着 PR 的编号和合并到哪个分支，点 Open PR 在浏览器里打开。以后再改了东西，提交并推送，PR 会自己更新。检查和审查从聊天顶栏右边的按钮看，见“会话里的入口”，这里不重复写。不在 App 里合并。', make: () => committing({ ...OWN_BRANCH, pushed: true, pr: { n: 42, into: 'main' }, files: WEB_LEFT.slice(3) }) },
+    { id: 'commit-pr-done', title: '开好以后', code: ['ChangesCards'], note: '写着 PR 的编号和合并到哪个分支，点 Open PR 在浏览器里打开。以后再改了东西，提交并推送，PR 会自己更新。检查和审查从聊天顶栏右边的按钮看，见“会话里的入口”，这里不重复写，合并也在那里。', make: () => committing({ ...OWN_BRANCH, pushed: true, pr: { n: 42, into: 'main' }, files: WEB_LEFT.slice(3) }) },
 
     /* ---------- 看 PR 的检查和审查 ---------- */
     { id: 'pr-list', title: '项目的 PR', code: ['PullRequestsPage', 'PullRequestStatus', 'Sidebar'], note: '从侧栏底部的 Pull requests 进来，列这个项目各个仓库里还开着的 PR：你开的在前，别人开的在后，各自按最近有动静的排。有几个仓库时，编号前面写着是哪个。每个都写着检查、审查、几条评论没解决、有没有冲突，颜色之外都有字。左边图标的颜色跟着最要紧的那个状态，扫一眼就知道哪个要处理。别人请你审的，写着 Your review requested。点一个，右边打开详细的；点 Open chat，直接到做它的那个会话。侧栏上的 1 to fix 是说你开的里面有几个要处理：检查没过、有冲突，或者有人要求改，草稿不算。', make: () => pulls() },
@@ -2196,7 +2325,7 @@ const SCREENS = [
     { id: 'pr-fixing', title: '交给 Bot 去修', code: ['ChatView', 'PullRequestPane'], note: '发出去的那句话下面写着一起带了什么。它干活的时候按钮是灰的，写明要等它做完。没发出去的字还在输入框里，不受影响。', make: () => prChat({}, { prPane: true }, { running: true, items: [user('Fix the failing checks on pull request #42.'), { kind: 'sent', text: 'Sent with the output of 2 failed checks' }, step('Read', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm lint', 'in_progress')] }) },
     { id: 'pr-not-pushed', title: '修好了，还没推上去', code: ['PullRequestPane'], note: '这时 GitHub 上还是旧的，所以检查仍然写着没过。右边写明改好的还不在 PR 里，要提交并推送。在左边的卡片上点 Commit，勾上推送，检查就会重新跑，过几秒都通过。', make: () => prChat({}, { prPane: true }, { git: { files: WEB_LEFT.slice(0, 1).concat(WEB_LEFT.slice(3)) } }) },
     { id: 'pr-running', title: '检查正在跑', code: ['PullRequestPane'], note: '写着跑完了几项。右边打开着的时候每半分钟自己更新一次，不用一直点。平时在一轮结束、推送以后、切回窗口时更新，也可以点右上角的箭头。', make: () => prChat({ comments: [], checks: checked({ 'test (macos)': 'running', 'test (windows)': 'running', build: 'waiting' }), reviews: [{ who: 'anacosta', said: 'asked' }, { who: 'liwei', said: 'asked' }] }, { prPane: true }) },
-    { id: 'pr-ready', title: '都过了，也批准了', code: ['PullRequestPane'], note: '都过了的超过 5 项就收成一行，点了再展开。这一版不能在 App 里合并，点 Open on GitHub 去网页上合。', make: () => prChat(GOOD, { prPane: true }) },
+    { id: 'pr-ready', title: '都过了，也批准了', code: ['PullRequestPane'], note: '都过了的超过 5 项就收成一行，点了再展开。合并见“可以合并”。', make: () => prChat(GOOD, { prPane: true }) },
     { id: 'pr-conflict', title: '有冲突', code: ['PullRequestPane'], note: '写在最上面，因为不解决就合不了，有的仓库连检查都不会跑。也可以交给 Bot 去修。文件夹现在在别的分支上时，写明 Bot 会先切换过去，免得改到别的分支上。', make: () => prChat({ ...GOOD, conflict: true, away: 'main' }, { prPane: true }, { git: { branch: 'main', shared: true, pr: null } }) },
     { id: 'pr-draft', title: '草稿，没有检查，没人审', code: ['PullRequestPane'], note: '仓库没有设检查，或者刚推上去还没开始跑，都写成 No checks have run，不能写成通过。一个人写的项目常常没有人审，也只写明没有请人，不催。', make: () => prChat({ ...QUIET, draft: true }, { prPane: true }) },
     { id: 'pr-several', title: '一个会话有几个 PR', code: ['PullRequestButton', 'PullRequestPane'], note: '改了两个仓库，各开了一个。顶栏写着几个，状态是最要紧的那个的。右边一个接一个，点名字展开和收起，和看改动时的文件一样。先展开第一个。已经合并的排在后面。', make: () => withPrs({ prPane: true }, (s, item) => { item.items.push(webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })) }) },
@@ -2211,6 +2340,28 @@ const SCREENS = [
     { id: 'pr-old', title: '连不上，留着上次的', code: ['PullRequestsPage', 'PullRequestStatus'], note: '写明这是什么时候读的，不能让人以为是现在的。点 Try again 再读一次，读到了就换成新的。App 关掉再打开，也先显示上次的。', make: () => pulls({ prOld: '3:12 PM' }) },
     { id: 'pr-chat-old', title: '会话里连不上', code: ['PullRequestButton', 'PullRequestPane'], note: '顶栏和右边的状态都变成灰色，因为已经说不准了，原因写在右边那一栏的最上面。', make: () => prChat({}, { prPane: true, prOld: '3:12 PM' }) },
     { id: 'pr-failed', title: '第一次就读不出来', code: ['PullRequestSetup'], note: '没有上次的可以显示。要写明是没读出来，不能写成没有 PR。', make: () => pulls({ pulls: 'failed' }, (s) => { s.projects[0].prs = [] }) },
+
+    /* ---------- 合并 PR ---------- */
+    { id: 'merge-ready', title: '可以合并', code: ['PullRequestPane'], note: '从这里开始可以一路点到底：Merge，确认，合并中，合并好，整理这台电脑。Merge 放在右边那一栏最上面，不用翻过检查和评论才找得到。按钮左边写着现在能不能合、为什么；都好了，按钮才是黑色的。', make: () => merging() },
+    { id: 'merge-confirm', title: '合并前确认', code: ['MergeDialog', 'Dialog'], note: '写明是哪一个 PR、几个提交、从哪个分支合到哪个分支、是谁开的，再点一次才真的合。仓库只允许一种合并方式时不用选。GitHub 上的旧分支默认删掉，可以不勾；仓库设了自动删的没有这个勾，只写一句。', make: () => merging({}, { open: {} }) },
+    { id: 'merge-methods', title: '几种合并方式可选', code: ['MergeDialog'], note: '只列仓库和 main 这个分支的规则都允许的。换一种，下面的说明和按钮上的字跟着变，免得选错了才发现。第一次默认是 GitHub 网页上给你选的那个，以后记住你在这个仓库里上次用的。', make: () => merging({ methods: ['squash', 'merge', 'rebase'] }, { open: {} }) },
+    { id: 'merge-risky', title: '检查没过，但是 GitHub 允许', code: ['PullRequestPane'], note: '仓库没有规定这些检查一定要过，所以能点，但按钮不是黑色的，旁边用红字写着。点开以后再用红字列一遍，不拦你。', make: () => merging({ checks: checked({ 'test (windows)': 'failed' }) }) },
+    { id: 'merge-risky-confirm', title: '确认时的提醒', code: ['MergeDialog'], note: '没过的检查、还在跑的、有人要求改的、没解决的评论，有哪样写哪样。', make: () => merging({ checks: checked({ 'test (windows)': 'failed', preview: 'running' }), comments: COUPON_COMMENTS, reviews: COUPON_PR.reviews }, { open: {} }) },
+    { id: 'merge-left-out', title: '有改动还不在 PR 里', code: ['MergeDialog'], note: '这个会话改了还没提交的，或者提交了没推送的，合并时带不进去。在项目的列表里合并的，看的是停在这个分支上的那个文件夹。这里提醒一句，免得合完才发现少了东西；外面的按钮也不是黑色的。', make: () => merging({}, { open: {} }, { git: { ahead: 1, files: WEB_LEFT.slice(0, 1) } }) },
+    { id: 'merge-blocked', title: '现在不能合并', code: ['PullRequestPane'], note: '仓库规定要批准、要过检查的，没到就是灰的，左边写还差什么。GitHub 不让合的一律不能点，你是管理员也不在这里绕过去，要绕过去就去网页上。全部原因见组件页。', make: () => merging({ gate: 'review', reviews: [{ who: 'liwei', said: 'asked' }, { who: 'anacosta', said: 'commented' }] }) },
+    { id: 'merge-conflict', title: '有冲突，不能合并', code: ['PullRequestPane'], note: '先解决冲突。下面那一部分可以交给 Bot 去修，和以前一样。', make: () => merging({ conflict: true }) },
+    { id: 'merge-no-permission', title: '没有权限', code: ['PullRequestPane'], note: '你在这个仓库里只能看，不能写。按钮还在，写明原因，这样不会以为是出错了。', make: () => pulls({ pull: 'shop-web#41' }, (s) => { s.projects[0].prs = SHOP_PRS.map((pr) => (pr.n === 41 ? { ...pr, gate: 'permission' } : pr)) }) },
+    { id: 'merge-others', title: '别人开的', code: ['PullRequestsPage', 'MergeDialog'], note: '有权限就能合，窗口里写明是谁开的。他的分支不替他勾上删除，要删自己勾。请你审、你还没审的也能合，GitHub 允许就不拦。', make: () => { const s = pulls({ pull: 'shop-web#41' }); s.dialog = newMerge(prAt(s, 'shop-web#41')); return s } },
+    { id: 'merge-long-lived', title: '从 dev 合到 main', code: ['MergeDialog'], note: 'dev、test 这样一直用着的分支，合并以后不能删，所以没有那个勾，写明为什么。认的办法是看有没有别的 PR 合并到过它，加上 main、dev 这些常用的名字和仓库规定不能删的。合并以后也不提切走和删掉这台电脑上的 dev。', make: () => merging({ title: 'Release 2.4', branch: 'dev', commits: 38, drop: 'used', tidy: undefined }, { open: {} }, { git: { branch: 'dev', shared: true } }) },
+    { id: 'merge-working', title: '正在合并', code: ['MergeDialog'], note: '一般一两秒。已经发给 GitHub，停不下来，所以 Cancel 变成 Close；关掉窗口也会合完。', make: () => merging({ merging: true }, { open: {} }) },
+    { id: 'merge-new-commits', title: '期间有人推了新的提交', code: ['MergeDialog'], note: '先点 Merge 看看会怎样。合进去的一定是你打开窗口时看到的那一版：有人又推了新的，就不合，列出新的是什么，点了去 GitHub 上看。检查也重新跑了。看过以后再点 Merge，合的就是新的这一版。', make: () => merging({}, { open: {}, mergeFails: 'moved' }) },
+    { id: 'merge-refused', title: 'GitHub 没有合', code: ['MergeDialog'], note: '比如窗口开着的时候，仓库的规则刚改过。写 GitHub 的原话，什么都没有变，可以再点一次。', make: () => merging({}, { open: { problem: 'refused', output: REFUSED } }) },
+    { id: 'merge-unsure', title: '没有回答，不知道合了没有', code: ['MergeDialog'], note: '发出去以后网断了，或者 GitHub 自己出了错，说不准合没合。不能写成没合成，免得你再合一次；点 Check again 问清楚，合了的话接着删分支、告诉 Bot。关掉窗口也会一直写着，直到问清楚。', make: () => merging({}, { open: { problem: 'unsure' } }) },
+    { id: 'merge-done', title: '合并好了', code: ['PullRequestPane', 'PullRequestFolder'], note: '这一栏原地变成 Merged。App 不自动动你的文件夹，这里写着它还停在旧分支上，点 Switch to main 一次做完三件事：切回 main、更新到最新、删掉这台电脑上的旧分支。在网页上合并的，也有这一部分。会话留着不动，下一条消息会告诉 Bot 已经合并了。', make: () => mergedChat() },
+    { id: 'merge-tidied', title: '这台电脑也整理好了', code: ['PullRequestPane', 'PullRequestFolder'], note: '写明现在在哪个分支、旧分支删了。旧分支上还有不在 PR 里的提交的话，不删它，也写明。关掉这一栏再打开，就不再写了。', make: () => { const s = mergedChat({ state: 'done' }); Object.assign(currentChat(s).git['shop-web'], { branch: 'main', shared: true, pr: null, said: 'Switched to main' }); return s } },
+    { id: 'merge-tidy-blocked', title: '现在不能整理', code: ['PullRequestPane', 'PullRequestFolder'], note: '有没提交的改动，或者有 Bot 正在这个文件夹里干活，就不能点，写明原因，免得弄丢东西。main 已经在另一个文件夹里打开着的，也切不过去。', make: () => mergedChat({}, { git: { files: WEB_LEFT.slice(3) } }) },
+    { id: 'merge-tidy-failed', title: '整理到一半', code: ['PullRequestPane', 'PullRequestFolder'], note: '切过去了，但是没连上 GitHub，没更新成。写明做到了哪一步，旧分支先不删，可以再试。', make: () => mergedChat({ state: 'done', problem: 'offline' }) },
+    { id: 'merge-several', title: '一个会话有几个 PR', code: ['PullRequestPane'], note: '各合各的，没有一起合并。刚合并的那个留在原来的位置，关掉这一栏再打开才排到后面。', make: () => withPrs({ prPane: true }, (s, item) => { s.projects[0].prs = [{ ...COUPON_PR, ...GOOD, tidy: { state: 'ready' } }, ...SHOP_PRS.slice(1)]; item.items.push(webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })); item.git = { 'shop-web': { site: 'GitHub', ...OWN_BRANCH, pushed: true, ahead: 0, pr: { n: 42, into: 'main' }, files: [] }, 'shop-api': { site: 'GitHub', branch: 'coupon-expiry', shared: false, pushed: true, ahead: 0, pr: { n: 18, into: 'main' }, files: [] } } }) },
 
     /* ---------- 记忆 ---------- */
     { id: 'memory-list', title: '记忆页面', code: ['MemoryPage', 'Sidebar'], note: '从侧栏底部的 Memory 进来，整个项目共用。一条占一行，太长就换行显示。右边是最后一次修改的日期，几条互相冲突时，以时间最新的为准。点一条就能改，鼠标移上去，日期换成删除按钮。可以真的试：改完以后打开一个以前的会话，发一条消息，就会看到 Memory updated。', make: () => memory({ hover: 'memory,1' }) },
@@ -2420,7 +2571,7 @@ const keepOutside = (doc) => (s.docOutside ? keep(doc, doc.title, s.docOutside, 
 
 /** 刚开好的 PR，记在项目和这个会话上，检查跟着开始跑 */
 function opened({ key, into, title, draft }, git) {
-    const pr = { repo: key, n: 42, title: title.trim() || 'Show an error when a coupon has expired', branch: git.branch, into, draft, opened: 'Dec 24, 2026', when: 'Dec 24, 2026', checks: [], reviews: [], comments: [] }
+    const pr = { repo: key, n: 42, title: title.trim() || 'Show an error when a coupon has expired', branch: git.branch, into, draft, opened: 'Dec 24, 2026', when: 'Dec 24, 2026', checks: [], reviews: [], comments: [], commits: INTO[into][0], methods: ['merge'], drop: 'ask' }
     project().prs = [pr, ...(project().prs ?? []).filter((item) => prKey(item) !== prKey(pr))]
     currentChat(s).prs = [prKey(pr)]
     recheck(key, git)
@@ -2431,6 +2582,19 @@ function recheck(key, git) {
     if (!pr) return
     pr.checks = (pr.checks.length ? pr.checks : CHECKS).map(({ name, took }) => ({ name, took, result: 'running' }))
     later(4000, () => { for (const check of pr.checks) check.result = 'passed' })
+}
+
+/** 合好了。窗口关掉，右边那一栏原地变成 Merged */
+function merged(d) {
+    const pr = prAt(s, d.key)
+    Object.assign(pr, { state: 'merged', closedOn: 'Dec 24, 2026', fresh: true })
+    for (const { item } of chatsOf(project(), pr)) for (const git of Object.values(item.git ?? {})) if (git.pr?.n === pr.n) git.pr.merged = true
+    s.prOpen[d.key] = true
+    if (s.dialog === d) s.dialog = null
+}
+/** 右边那一栏关掉再打开，刚合并的就和别的合并了的一样排在后面，已经整理好的不再提 */
+function settleMerged() {
+    for (const pr of project().prs ?? []) { delete pr.fresh; if (pr.tidy?.state === 'done' && !pr.tidy.problem) delete pr.tidy }
 }
 
 const DO = {
@@ -2558,8 +2722,38 @@ const DO = {
     openPull: (key) => { s.pull = s.pull === key ? '' : key; s.fromTop = true },
     allPulls: () => { s.pullsAll = true },
     reloadPulls: () => { s.prSetup = ''; if (s.pulls) s.pulls = 'list' },
-    showPrs: () => { Object.assign(s, { prPane: !s.prPane, review: null }) },
-    closePrs: () => { Object.assign(s, { prPane: false, pull: '' }) },
+    showPrs: () => { Object.assign(s, { prPane: !s.prPane, review: null }); settleMerged() },
+    closePrs: () => { Object.assign(s, { prPane: false, pull: '' }); settleMerged() },
+
+    askMerge: (key) => { s.dialog = newMerge(prAt(s, key)) },
+    /** 假装在合并，停不下来，可以先关掉窗口。s.mergeFails 是这一次会怎样没合成，见 MERGE_PROBLEM */
+    mergeNow: () => {
+        const d = s.dialog, pr = prAt(s, d.key)
+        Object.assign(d, { problem: '', output: '' })
+        pr.merging = true
+        later(1300, () => {
+            const problem = s.mergeFails
+            Object.assign(pr, { merging: false })
+            s.mergeFails = ''
+            if (!problem) return merged(d)
+            Object.assign(d, { problem, output: problem === 'refused' ? REFUSED : '' })
+            // 新的提交推上来以后，检查从头跑
+            if (problem === 'moved') { pr.commits += 1; for (const check of pr.checks) check.result = 'running'; later(5000, () => { for (const check of pr.checks) check.result = 'passed' }) }
+        })
+    },
+    checkMerge: () => { const d = s.dialog, pr = prAt(s, d.key); d.problem = ''; pr.merging = true; later(900, () => { pr.merging = false; merged(d) }) },
+    /** 切回目标分支、更新、删掉旧分支，一步做完。s.tidyFails 是没做完的原因，见 TIDY_PROBLEM */
+    tidy: (key) => {
+        const pr = prAt(s, key), again = Boolean(pr.tidy.problem)
+        Object.assign(pr.tidy, { state: 'working', problem: '' })
+        later(1100, () => {
+            Object.assign(pr.tidy, { state: 'done', problem: again ? '' : s.tidyFails ?? '' })
+            for (const { item } of chatsOf(project(), pr)) {
+                const git = item.git?.[pr.repo] ?? item.git?.['']
+                if (git) Object.assign(git, { branch: pr.into, shared: true, pushed: true, ahead: 0, pr: null, said: `Switched to ${pr.into}` })
+            }
+        })
+    },
     foldPr: (key) => { const prs = prsOf(project(), currentChat(s)), i = prs.findIndex((pr) => prKey(pr) === key); s.prOpen[key] = !(s.prOpen[key] ?? (i === 0 && !prs[i].state)) },
     allChecks: (key) => { s.prAll[`${key} checks`] = true },
     allComments: (key) => { s.prAll[`${key} comments`] = true },
@@ -2853,6 +3047,17 @@ const PAGES = [
             specs('交给 Bot 以后', '发出去的那句话下面的一行小字。读不到输出或者评论时照样发，写明没有带上，Bot 会自己去看。', ['Sent with the output of 2 failed checks', 'Sent with 2 comments', 'Sent without the output of the failed checks, which could not be read', 'Sent without the comments, which could not be read'].map((text) => spec('', `<div class="notice t3">${text}</div>`))),
             specs('右边那一栏上面的话', '', [['Bot 正在干活，按钮不能点', {}, { running: true }], ['改好了，还没提交', {}, { git: { 'shop-web': { branch: 'coupon-page', ahead: 0, files: WEB_LEFT } } }], ['提交了，还没推送', {}, { git: { 'shop-web': { branch: 'coupon-page', ahead: 1, files: [] } } }], ['文件夹在别的分支上', { away: 'main' }, {}], ['要换分支，但是别的会话正在那里干活', { away: 'main', taken: true }, {}], ['草稿，还没请人审', { draft: true, ...QUIET }, {}], ['没合并就关掉了', { state: 'closed', closedOn: 'Dec 24, 2026' }, {}]].map(([label, pr, more]) => wide(label, `<div style="margin:-20px -20px -28px">${pullDetails({ ...COUPON_PR, comments: [], reviews: [], checks: checked({ lint: 'failed' }).slice(0, 1), ...pr }, demo, { bot: demoBot(), item: demoChat(more), others: [], here: true }).replace('class="pull"', 'class="pull" style="padding:20px 20px 28px"')}</div>`))),
             specs('看不了的时候', '在会话里点开时，右边那一栏也是这些。', Object.keys(PR_SETUP).map((why) => wide({ 'no-gh': '没装 gh', 'signed-out': '没登录 gh', failed: '第一次就读不出来' }[why], prSetup(why)))),
+        ].join('')
+    } },
+    { id: 'merge-parts', group: '组件', title: '合并 PR', code: ['PullRequestPane', 'MergeDialog', 'PullRequestFolder'], note: '能合的时候写会怎样，不能合的时候写还差什么。都写在按钮旁边。', body: () => {
+        const pr = (more) => ({ ...COUPON_PR, ...GOOD, tidy: { state: 'ready' }, ...more }), wide = (label, html) => spec(label, html, 'wide'), part = (label, more, old) => wide(label, mergePart(pr(more), old))
+        const dialog = (label, more, d = {}, left) => { const now = pr(more); return wide(label, mergeDialog({ ...newMerge(now), ...d }, now, left)) }
+        const local = (label, tidy, git = { files: [] }, busy = false) => wide(label, tidyPart(pr({ state: 'merged', tidy: { state: 'ready', ...tidy } }), git, busy))
+        return [
+            specs('能合并', '都好了按钮才是黑色的。GitHub 允许、但是有要留意的，写最要紧的一样，按钮是普通的。', [part('都好了', {}), part('检查没过', { checks: checked({ lint: 'failed', build: 'failed' }) }), part('检查被取消了', { checks: checked({ lint: 'cancelled' }) }), part('检查还在跑', { checks: checked({ build: 'running' }) }), part('有人要求改', { reviews: COUPON_PR.reviews }), part('有评论没解决', { comments: COUPON_COMMENTS }), wide('这个会话还有改动不在里面', mergePart(pr(), '', true)), part('正在合并，窗口已经关掉了', { merging: true }), ...Object.keys(MERGE_FAILED).map((failed) => part({ moved: '窗口关掉以后才知道没合成：有新的提交', blocked: '规则刚变了', refused: 'GitHub 没有合', offline: '连不上', unsure: '说不准合了没有', open: '问清楚了，没有合', retargeted: '改成合到别的分支了' }[failed], { failed }))]),
+            specs('不能合并', '原因是 GitHub 说的，能说清楚的都说清楚。', [['有冲突', { conflict: true }], ['草稿', { draft: true }], ['必须过的检查没过', { gate: 'checks', checks: checked({ lint: 'failed' }) }], ['必须过的检查还在跑', { gate: 'running', checks: checked({ build: 'running' }) }], ['批准的人不够', { gate: 'review', approvals: 2 }], ['有人要求改，仓库规定要他批准', { gate: 'changes' }], ['仓库规定评论都要解决', { gate: 'comments' }], ['落后于 main，仓库规定要先更新', { gate: 'behind' }], ['仓库用合并队列', { gate: 'queue' }], ['已经在队列里了，不能写成合并了', { gate: 'queued' }], ['没有权限', { gate: 'permission' }], ['刚推上去，GitHub 还没算好', { gate: 'computing' }], ['刚点开，还没问到', { gate: 'asking' }], ['在项目的列表里刚点开，还不知道这台电脑上有没有没推送的', { gate: 'looking' }], ['连不上，看到的是上次的', {}, '3:12 PM'], ['别的规定，GitHub 没说是哪一条', { gate: 'other' }]].map((args) => part(...args))),
+            specs('合并的窗口', '', [dialog('只有一种方式，一个提交', { commits: 1 }), dialog('squash', { methods: ['squash', 'merge', 'rebase'] }), dialog('rebase', { methods: ['squash', 'merge', 'rebase'] }, { method: 'rebase' }), dialog('仓库设了合并后自动删分支', { drop: 'auto' }), dialog('分支在别人 fork 出去的仓库里，删不了', { drop: 'fork', by: 'samkim' }), dialog('大家共用的分支', { drop: 'shared', branch: 'dev' }), dialog('同一个分支还开着别的 PR，删了那个会被关掉', { drop: 'open' }), dialog('不删 GitHub 上的分支', {}, { drop: false }), dialog('有新的提交', { commits: 3, checks: checked({ lint: 'running', typecheck: 'running', build: 'waiting' }) }, { problem: 'moved' }), dialog('原来的提交被换掉了', { commits: 1 }, { problem: 'rewritten' }), dialog('窗口开着的时候，规则变了', {}, { problem: 'blocked' }), dialog('改成合到别的分支了', {}, { problem: 'retargeted' }), dialog('连不上，没有合', {}, { problem: 'offline' }), dialog('问清楚了，没有合', {}, { problem: 'open' })]),
+            specs('合并以后，这台电脑上', '只有文件夹还停在这个分支上时才有。', [wide('GitHub 上的分支没有删成，写在标题下面', `<p class="pull-say">coupon-page is still on GitHub, because it could not be deleted. You can delete it there.</p>`), local('可以整理', {}), local('正在做', { state: 'working' }), local('做好了', { state: 'done' }), local('旧分支上有不在 PR 里的提交，不删它', { own: 1 }), local('做好了，旧分支留着', { state: 'done', own: 1 }), local('有没提交的改动', {}, { files: WEB_LEFT.slice(3) }), local('有 Bot 正在这里干活', {}, { files: [] }, true), local('main 在别的文件夹里打开着', { why: 'elsewhere' }), local('没切过去，比如会盖掉你自己的文件', { problem: 'failed' }), local('GitHub 上已经没有要切去的分支了', { problem: 'gone' }), local('没更新成：连不上', { state: 'done', problem: 'offline' }), local('没更新成：这里的 main 有没推送的提交', { state: 'done', problem: 'diverged' })]),
         ].join('')
     } },
     { id: 'memory-parts', group: '组件', title: '记忆', code: ['MemoryPage', 'Sidebar', 'ChatView'], note: '一条记忆就是一行字，所以不用对话框，在列表里直接改。', body: () => [

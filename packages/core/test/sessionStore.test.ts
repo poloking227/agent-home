@@ -275,6 +275,8 @@ test('what each turn changed comes back with the chat, and broken entries are sk
         { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'committed', commit: 'abc', subject: 'Say it', newBranch: true },
         { type: 'git_done', id: '2', folder: app, branch: 'x', did: 'pushed', site: 'GitHub' },
         { type: 'git_done', id: '3', folder: app, branch: 'x', did: 'pull_request', url: 'https://github.com/a/b/pull/1', into: 'main' },
+        { type: 'git_done', id: '4', folder: app, branch: 'x', did: 'merged', url: 'https://github.com/a/b/pull/1', into: 'main' },
+        { type: 'git_done', id: '5', folder: app, branch: 'x', did: 'switched', into: 'main', updated: true, deleted: true },
         { type: 'git_told', ids: ['1', '2'] },
     ]
     for (const entry of entries) recorder.add(entry)
@@ -296,6 +298,7 @@ test('what each turn changed comes back with the chat, and broken entries are sk
         { type: 'undo_told', changeIds: [1] },
         { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'committed', commit: 'abc' },
         { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'merged' },
+        { type: 'git_done', id: '1', folder: app, branch: 'x', did: 'switched', into: 'main', deleted: 'yes' },
         { type: 'git_done', id: '1', branch: 'x', did: 'pushed', site: 'GitHub' },
         { type: 'git_told', ids: 'x' },
         { type: 'changes_not_recorded', repo: 1 },

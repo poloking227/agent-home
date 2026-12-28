@@ -43,11 +43,21 @@ export async function findPullRequest(repository: Repository, searchPath: string
     // fork 出来的仓库，PR 一般要开到原来的仓库里，网页上选得清楚
     if (!found || found.isFork) return browser
     const own = found.pullRequests.nodes.filter((item) => !item.isCrossRepository)
-    // 合并以后又提交了新的，要再开一个
-    const node = own.find((item) => item.state === 'OPEN') ?? own.find((item) => item.state === 'MERGED' && item.headRefOid === info.head)
+    const merged = own.filter((item) => item.state === 'MERGED')
+    // 合并以后又提交了新的，要再开一个。别人也往这个分支推过的话，这里的会比合进去的少几个提交，那不算新的，要看最近合并的那个里有没有
+    const node = own.find((item) => item.state === 'OPEN') ?? merged.find((item) => item.headRefOid === info.head) ?? (merged[0] && info.head !== undefined && (await hasCommit(repo, merged[0].number, info.head, searchPath)) ? merged[0] : undefined)
     if (!node) return { state: { how: 'app' } }
     const pr: PullRequest = { number: node.number, into: node.baseRefName, ...(node.state === 'MERGED' && { merged: true }) }
     return { state: { how: 'app', pr }, pr: { ...pr, url: node.url } }
+}
+
+/** 这个提交在不在 PR 里。只看最后 100 个，问不到时当作不在 */
+async function hasCommit(repo: string, number: number, commit: string, searchPath: string): Promise<boolean> {
+    const [owner = '', name = ''] = repo.split('/')
+    const query = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { commits(last: 100) { nodes { commit { oid } } } } } }'
+    const answer = await gh(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`], searchPath, ASK_LIMIT_MS).catch(() => undefined)
+    // 只在回答里找，不用一层层解开
+    return answer?.code === 0 && answer.stdout.includes(`"${commit}"`)
 }
 
 /** 只看是不是 GitHub 的仓库，不看有没有装 gh */

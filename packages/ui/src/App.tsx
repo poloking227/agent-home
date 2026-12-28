@@ -12,7 +12,7 @@ import { EmptyState } from './components/EmptyState'
 import { MemoryPage } from './components/MemoryPage'
 import { ProjectDialog } from './components/ProjectDialog'
 import { ProjectMenu } from './components/ProjectMenu'
-import type { PaneItem, PullChat } from './components/PullRequestPane'
+import type { Merging, PaneItem, PullChat } from './components/PullRequestPane'
 import { PullRequestsPage } from './components/PullRequestsPage'
 import { Sidebar, type Asset } from './components/Sidebar'
 import { SkillsPage } from './components/SkillsPage'
@@ -81,6 +81,13 @@ export function App() {
         page: asset === 'pulls',
         opened: asset === 'pulls' ? (openPull ?? undefined) : undefined,
     })
+
+    const merging: Merging = {
+        projectId: project?.id ?? '',
+        progressOf: pulls.progressOf,
+        onMerge: pulls.merge,
+        onForget: pulls.forgetFailure,
+    }
 
     // 打开 App 时读一次项目。开发模式下 React 会故意执行两遍，isCurrent 让第一遍的结果作废，否则会启动两个 agent
     useEffect(() => {
@@ -214,6 +221,7 @@ export function App() {
             pr,
             fixer: pr.by === undefined && latest && owner && latest.status !== 'failed' ? { name: owner.name, busy: latest.running, wait: mustWait(pr, where), onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
             notes: place && !latest?.running ? describePlace(pr, { folder: folderName(place.folder), ...where, bot: owner?.name, uncommitted: 0, ahead: 0 }) : [],
+            worker: latest?.running ? owner?.name : where.taken ? 'Another chat' : undefined,
             chats: toPullChats(sessions),
         }
     }
@@ -370,6 +378,7 @@ export function App() {
                     opened={openPull}
                     onOpen={setOpenPull}
                     itemOf={pullItemOf}
+                    merging={merging}
                 />
             ) : asset === 'docs' && project ? (
                 <DocsPage
@@ -429,6 +438,7 @@ export function App() {
                         onRefresh: () => session.sessionId !== undefined && void pulls.refresh({ chat: session.sessionId }, true),
                         onPushed: () => session.sessionId !== undefined && pulls.refreshAfterPush(session.sessionId),
                         isTaken: (folder) => isTaken(folder, session.sessionId),
+                        merging,
                         otherChats: (key) => toPullChats(sessionsOfPull(key).filter(({ id }) => id !== session.id)),
                     }}
                 />

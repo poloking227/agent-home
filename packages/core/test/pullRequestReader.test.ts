@@ -7,7 +7,7 @@ import { SessionStore } from '../src/sessionStore.ts'
 import type { HistoryEntry } from '../src/savedSession.ts'
 import { openRepository } from './gitHelpers.ts'
 import { createProject, muteConsole } from './helpers.ts'
-import { checkRun, fakeGithub, node } from './pullRequestHelpers.ts'
+import { checkRun, fakeGithub, node, rules } from './pullRequestHelpers.ts'
 
 const CHAT = '11111111-1111-1111-1111-111111111111'
 const OTHER = '22222222-2222-2222-2222-222222222222'
@@ -227,4 +227,71 @@ test('says which repositories have nothing to show', async (t) => {
     git('remote', 'set-url', 'origin', 'git@git.example.com:acme/web.git')
     const elsewhere = await reader.refresh(projectId, { list: true })
     assert.deepEqual([elsewhere.hidden, elsewhere.onGithub], [[{ repo: 'app', why: 'elsewhere', where: 'git.example.com' }], false])
+})
+
+test('knows whether an opened one can be merged, also after the list is read again', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { reader, projectId, github, chat, worked } = opened
+    const pr = node(7, { headRefName: 'louder' })
+    github.repositories['acme/web'] = { nodes: [pr] }
+    await chat(CHAT, 1, worked('louder'))
+    // 列表里不问，会话里刚按分支找到的，接着问一次
+    assert.equal((await reader.refresh(projectId, { list: true })).items[0]?.merge, undefined)
+    const merge = { commits: 1, methods: ['merge'] }
+    assert.deepEqual((await reader.refresh(projectId, { chat: CHAT })).items[0]?.merge, merge)
+    assert.deepEqual((await reader.refresh(projectId, { list: true })).items[0]?.merge, merge)
+    // 又推了新的，原来问到的不算了
+    pr.headRefOid = 'newer'
+    const [item] = (await reader.refresh(projectId, { list: true })).items
+    assert.deepEqual([item?.head, item?.merge], ['newer', undefined])
+})
+
+test('knows which branches other pull requests still use, without asking every time', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    muteConsole(t, 'warn')
+    const { reader, projectId, github, reopen } = opened
+    github.repositories['acme/web'] = { nodes: [node(7, { headRefName: 'staging' }), node(8, { baseRefName: 'staging', state: 'MERGED' }), node(9), node(10, { headRefName: 'twice' }), node(11, { headRefName: 'twice', baseRefName: 'release' })] }
+    await reader.refresh(projectId, { list: true })
+    const keys = ['acme/web#7', 'acme/web#9', 'acme/web#10']
+    const read = async () => (await reader.refresh(projectId, { keys })).items.map(({ lasting }) => lasting).slice(0, 3)
+    const asked = () => github.asked.filter((args) => args.some((arg) => arg.includes('u0:'))).length
+    assert.deepEqual([await read(), asked()], [['used', undefined, 'open'], 1])
+    assert.deepEqual([await read(), asked()], [['used', undefined, 'open'], 1])
+    assert.deepEqual((await reopen().read(projectId)).items.map(({ lasting }) => lasting), ['used', undefined, 'open', undefined])
+    // 问不到的时候留着以前知道的，也不会等两次
+    github.usesDenied = true
+    const again = reopen()
+    assert.deepEqual((await again.refresh(projectId, { keys })).items.map(({ lasting }) => lasting).slice(0, 3), ['used', undefined, 'open'])
+    assert.equal(asked(), 2)
+})
+
+test('finds the folders and chats of a pull request, and never shows a merged one as open again', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { reader, projectId, github, chat, worked, app, reopen } = opened
+    github.repositories['acme/web'] = { nodes: [node(7, { headRefName: 'louder' })] }
+    await chat(CHAT, 1, worked('louder'))
+    const { items } = await reader.refresh(projectId, { list: true })
+    const found = await reader.find(projectId, 'acme/web#7')
+    assert.deepEqual([found?.folders.map(({ root, branch }) => [root, branch]), found?.chats.map(({ sessionId }) => sessionId)], [[[app, 'main']], [CHAT]])
+    assert.equal(await reader.find(projectId, 'acme/web#8'), undefined)
+    const [pr] = items
+    assert.ok(pr)
+    const after = await reader.put(projectId, { ...pr, state: 'merged', closedBy: '', readAt: Date.now() })
+    assert.equal(after.items[0]?.state, 'merged')
+    // GitHub 有时要过一会儿才改过来
+    assert.equal((await reader.refresh(projectId, { keys: ['acme/web#7'] })).items[0]?.state, 'merged')
+    assert.equal((await reopen().read(projectId)).items[0]?.state, 'merged')
+})
+
+test('reads all of a merged one that a chat finds by its branch, so that shared branches are known', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { reader, projectId, github, chat, worked } = opened
+    github.repositories['acme/web'] = { nodes: [node(7, { headRefName: 'staging', state: 'MERGED', closedAt: '2026-12-25T10:00:00Z', ...rules({ head: { rules: { nodes: [{ type: 'DELETION' }] } } }) })] }
+    await chat(CHAT, 1, worked('staging'))
+    const [item] = (await reader.refresh(projectId, { chat: CHAT })).items
+    assert.deepEqual([item?.state, item?.head, item?.lasting], ['merged', 'head-7', 'shared'])
 })

@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CommitDraft, CommitResult, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectPullRequests, ProjectSkills, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PullRequestTarget, PushResult, RepositoryRef, RepositoryState, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
+import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CommitDraft, CommitResult, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, LeaveResult, Memory, MemorySavedEvent, MergeDraft, MergeResult, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectPullRequests, ProjectSkills, PullRequestBase, PullRequestDraft, PullRequestFolder, PullRequestResult, PullRequestState, PullRequestTarget, PushResult, RepositoryRef, RepositoryState, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
 import { isSameDoc, refOf } from './docs/docRef.ts'
 import { moveAt } from './memory/memoryEdit.ts'
 
@@ -281,6 +281,11 @@ export async function readPullRequests(projectId: string): Promise<ProjectPullRe
 export async function refreshPullRequests(projectId: string, target: PullRequestTarget): Promise<ProjectPullRequests> {
     return window.agentHome?.refreshPullRequests(projectId, target) ?? readPullRequests(projectId)
 }
+
+/** 合并一个 PR，见 AgentHomeApi.mergePullRequest。在浏览器里预览时没有 PR，用不到下面三个 */
+export const mergePullRequest = async (projectId: string, draft: MergeDraft): Promise<{ result: MergeResult; pulls: ProjectPullRequests }> => desktop().mergePullRequest(projectId, draft)
+export const readPullRequestFolder = async (projectId: string, key: string): Promise<PullRequestFolder | null> => desktop().readPullRequestFolder(projectId, key)
+export const leavePullRequestBranch = async (projectId: string, key: string, folder: string): Promise<LeaveResult> => desktop().leavePullRequestBranch(projectId, key, folder)
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */
 export function folderName(path: string): string {

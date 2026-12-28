@@ -4,21 +4,21 @@ import { describeFix, gh, loginShellPath, PullRequestReader, type FixNote } from
 import { projectStore } from './projects'
 import { sessionStore } from './sessionStore'
 
-/** 看 PR 的检查和审查：把 core 的 PullRequestReader 接到 IPC 上。只读，不会改 GitHub 上的东西 */
+/** 看 PR 的检查和审查：把 core 的 PullRequestReader 接到 IPC 上。只读，不会改 GitHub 上的东西，合并在 merging.ts */
 
-const runGh = async (args: string[], timeout: number): ReturnType<typeof gh> => gh(args, await loginShellPath(), timeout)
+export const runGh = async (args: string[], timeout: number): ReturnType<typeof gh> => gh(args, await loginShellPath(), timeout)
 
-const reader = new PullRequestReader({ projects: projectStore, sessions: sessionStore, gh: runGh })
+export const pullRequestReader = new PullRequestReader({ projects: projectStore, sessions: sessionStore, gh: runGh })
 
 export function registerPullRequestHandlers(): void {
     ipcMain.handle('agent-home:read-pull-requests', (_event, projectId: unknown): Promise<ProjectPullRequests> => {
         if (typeof projectId !== 'string') throw new Error('Invalid project')
-        return reader.read(projectId)
+        return pullRequestReader.read(projectId)
     })
 
     ipcMain.handle('agent-home:refresh-pull-requests', (_event, projectId: unknown, target: unknown): Promise<ProjectPullRequests> => {
         if (typeof projectId !== 'string' || !isTarget(target)) throw new Error('Invalid pull requests')
-        return reader.refresh(projectId, target)
+        return pullRequestReader.refresh(projectId, target)
     })
 }
 
@@ -31,9 +31,9 @@ const FRESH_MS = 60_000
 export async function readFix(projectId: string, sessionId: string, { key, what }: PullRequestFix): Promise<FixNote | undefined> {
     const deadline = Date.now() + FIX_LIMIT_MS
     try {
-        const known = await reader.read(projectId)
+        const known = await pullRequestReader.read(projectId)
         const isFresh = Date.now() - (known.items.find((item) => item.key === key)?.readAt ?? 0) < FRESH_MS
-        const { items, chats } = isFresh ? known : await Promise.race([reader.refresh(projectId, { keys: [key] }), new Promise<ProjectPullRequests>((resolve) => setTimeout(() => resolve(known), FIX_LIMIT_MS / 2))])
+        const { items, chats } = isFresh ? known : await Promise.race([pullRequestReader.refresh(projectId, { keys: [key] }), new Promise<ProjectPullRequests>((resolve) => setTimeout(() => resolve(known), FIX_LIMIT_MS / 2))])
         const pr = items.find((item) => item.key === key)
         const place = chats.find((item) => item.key === key && item.sessionId === sessionId)
         if (!pr || !place) return undefined

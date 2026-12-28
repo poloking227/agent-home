@@ -7,7 +7,7 @@ import type { Memory, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMem
 import type { AgentModel, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
-import type { ProjectPullRequests, PullRequestFix, PullRequestTarget } from './pullRequests.ts'
+import type { LeaveResult, MergeDraft, MergeResult, ProjectPullRequests, PullRequestFix, PullRequestFolder, PullRequestTarget } from './pullRequests.ts'
 import type { CommitDraft, CommitResult, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, WrittenCommit, WrittenPullRequest } from './repository.ts'
 import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.ts'
 import type { ProjectSkills, SaveSkillsResult } from './skill.ts'
@@ -251,6 +251,18 @@ export type AgentHomeApi = {
      * 没读到时不抛出错误，返回的还是以前的，原因在 ProjectPullRequests.problem 里
      */
     refreshPullRequests: (projectId: string, target: PullRequestTarget) => Promise<ProjectPullRequests>
+    /**
+     * 合并一个 PR，一般一两秒。只合 draft.head 那一版。pulls 是合并以后重新读到的全部，没合成的也是最新的。
+     * 做成了会写进做过它的那些会话的聊天记录，下一条消息告诉 agent。同一个 PR 正在合并时，等前一次做完再看
+     */
+    mergePullRequest: (projectId: string, draft: MergeDraft) => Promise<{ result: MergeResult; pulls: ProjectPullRequests }>
+    /** 这台电脑上停在这个 PR 的分支上的文件夹，或者只是有这个分支的（away），都没有时是 null。不联网，不改仓库。读不出来时抛出错误 */
+    readPullRequestFolder: (projectId: string, key: string) => Promise<PullRequestFolder | null>
+    /**
+     * PR 合并以后，把 folder 切到目标分支、更新、删掉旧分支。folder 是 PullRequestFolder 里的。要联网。
+     * 切过去了但是没更新成的，可以再叫一次接着做
+     */
+    leavePullRequestBranch: (projectId: string, key: string, folder: string) => Promise<LeaveResult>
 
     /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */
     cancelTurn: (sessionId: string) => Promise<void>

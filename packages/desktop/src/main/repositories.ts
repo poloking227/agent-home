@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { app, ipcMain, shell } from 'electron'
 import type { CommitDraft, CommitResult, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
 import {
@@ -96,7 +95,7 @@ export function registerRepositoryHandlers(): void {
             const { result, done } = committed
             if (done?.branch !== undefined) {
                 const subject = draft.message.trim().split('\n')[0] ?? ''
-                record(checked, { folder: repository.root, branch: done.branch, did: 'committed', commit: done.commit, subject, ...(draft.newBranch !== undefined && { newBranch: true }) })
+                recordGitDone(checked.projectId, checked.sessionId, { folder: repository.root, branch: done.branch, did: 'committed', commit: done.commit, subject, ...(draft.newBranch !== undefined && { newBranch: true }) })
             }
             return result
         })
@@ -141,7 +140,7 @@ export function registerRepositoryHandlers(): void {
             }
             const { url, ...pr } = await createPullRequest(repository, draft, searchPath)
             pullRequests.set(branchKey(info), url)
-            record(checked, { folder: repository.root, branch: draft.branch, did: 'pull_request', url, into: pr.into })
+            recordGitDone(checked.projectId, checked.sessionId, { folder: repository.root, branch: draft.branch, did: 'pull_request', url, into: pr.into })
             return { ok: true, pr }
         } catch (error) {
             console.error('[repositories] creating a pull request failed:', error)
@@ -164,21 +163,9 @@ async function push(ref: RepositoryRef, repository: Repository, branch: string, 
     const { result, done } = await pushBranch(repository, branch, searchPath)
     if (done) {
         if (done.link !== undefined) links.set(branchKey(done.info), done.link)
-        record(ref, { folder: repository.root, branch, did: 'pushed', site: done.info.remote ? siteName(done.info.remote) : '' })
+        recordGitDone(ref.projectId, ref.sessionId, { folder: repository.root, branch, did: 'pushed', site: done.info.remote ? siteName(done.info.remote) : '' })
     }
     return result
-}
-
-/** Omit 会把几种合成一种，要分开算 */
-type Unnamed<T> = T extends unknown ? Omit<T, 'type' | 'id' | 'at'> : never
-
-/** 记不下来也不影响：已经提交了，只是 agent 不知道 */
-function record({ projectId, sessionId }: RepositoryRef, event: Unnamed<Parameters<typeof recordGitDone>[2]>): void {
-    try {
-        recordGitDone(projectId, sessionId, { type: 'git_done', id: randomUUID(), at: Date.now(), ...event })
-    } catch (error) {
-        console.error('[repositories] could not record what was done:', error)
-    }
 }
 
 /** 同一个仓库一次只做一件，新的开始时停下旧的。一开始就要登记，不能先等别的：用户可能马上就点了取消 */

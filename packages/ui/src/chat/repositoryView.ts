@@ -12,7 +12,7 @@ export type RepositoryView = {
     /** 刚才没推上去的原因 */
     problem?: Extract<PushResult, { ok: false }>
     /** 刚做成了什么。推送到了大家共用的分支，或者没有远程仓库时，做完就没有下一步了，但是要让用户知道做成了 */
-    done?: { did: 'Committed' | 'Pushed'; branch: string }
+    done?: { did: 'Committed' | 'Pushed' | 'Switched'; branch: string }
 }
 
 /** 这个会话改过这个仓库里的哪些文件，改名的两个名字都算。撤销了的不算 */

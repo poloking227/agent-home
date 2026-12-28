@@ -165,13 +165,17 @@ export type ChangesUndoneEvent = { type: 'changes_undone' | 'changes_redone'; ch
 export type UndoToldEvent = { type: 'undo_told'; changeIds: string[] }
 
 /**
- * 用户在 App 里提交、推送或者开了 PR。只写进聊天记录，下一条消息告诉 agent，免得它又提交一次，或者以为还在原来的分支上。
+ * 用户在 App 里提交、推送、开了 PR、合并了 PR，或者合并以后离开了旧分支。只写进聊天记录，下一条消息告诉 agent，免得它又提交一次，或者以为还在原来的分支上。
  * 界面用不到：卡片上写的是仓库现在的样子，见 RepositoryState
  */
 export type GitDoneEvent = { type: 'git_done'; id: string; folder: string; branch: string; /** 什么时候，毫秒。以前的没有 */ at?: number } & (
     | { did: 'committed'; commit: string; subject: string; /** 新开了一个分支来提交 */ newBranch?: true }
     | { did: 'pushed'; site: string }
     | { did: 'pull_request'; url: string; into: string }
+    /** 合并了。GitHub 上的事，文件夹没有动 */
+    | { did: 'merged'; url: string; into: string }
+    /** 文件夹从 branch 切到了 into。updated 是更新到了最新，deleted 是这台电脑上的 branch 删掉了 */
+    | { did: 'switched'; into: string; updated?: true; deleted?: true }
 )
 
 /**

@@ -93,4 +93,7 @@ test('matches work with the pull request that contains it', () => {
     assert.equal(findPullRequestOf({ folder: '/app', branch: 'other' }, all), undefined)
     assert.deepEqual(toBranchWork({ type: 'git_done', id: '1', folder: '/app', branch: 'louder', did: 'pull_request', url: 'https://github.com/acme/web/pull/42', into: 'main' }), [{ folder: '/app', branch: 'louder', opened: { repository: 'acme/web', number: 42 } }])
     assert.deepEqual(toBranchWork({ type: 'user', text: 'hi' }), [])
+    // 合并以后在同一个分支上又开了一个的话，不能算成是这个会话的
+    assert.deepEqual(toBranchWork({ type: 'git_done', id: '2', folder: '/app', branch: 'louder', at: 5, did: 'merged', url: 'https://github.com/acme/web/pull/42', into: 'main' }), [])
+    assert.deepEqual(toBranchWork({ type: 'git_done', id: '3', folder: '/app', branch: 'louder', at: 6, did: 'switched', into: 'main' }), [])
 })

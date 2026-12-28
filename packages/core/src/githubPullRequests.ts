@@ -1,3 +1,4 @@
+import { isSharedHead, MERGE_FIELDS, toMerge, type MergeNode } from './mergeRules.ts'
 import { pullRequestKey, type PullRequestCheck, type PullRequestComment, type PullRequestInfo, type PullRequestReview } from './pullRequests.ts'
 import type { Finished } from './runCommand.ts'
 import { isNotFound } from './storage.ts'
@@ -21,7 +22,7 @@ const MAX_PAGES = 4
 const MINE_SIZE = 50
 
 /** 审查写了什么话只有点开的才问，和评论一样：列表里一次有上百个，太长的话 gh 的输出会被截断 */
-const common = (words: string): string => `number title url isDraft state mergeable reviewDecision createdAt updatedAt closedAt headRefName baseRefName isCrossRepository
+const common = (words: string): string => `number title url isDraft state mergeable reviewDecision createdAt updatedAt closedAt headRefName headRefOid baseRefName isCrossRepository
     author { login }
     commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes {
         __typename
@@ -34,6 +35,7 @@ const common = (words: string): string => `number title url isDraft state mergea
 /** 评论很多时，最近的更可能还没解决 */
 const BRIEF = `fragment Brief on PullRequest { ${common('')} reviewThreads(last: 100) { nodes { isResolved } } }`
 const FULL = `fragment Full on PullRequest { ${common('bodyText')}
+    ${MERGE_FIELDS}
     reviewThreads(last: 100) { nodes { isResolved path line comments(first: 1) { nodes { author { login } bodyText url } } } }
     timelineItems(itemTypes: [CLOSED_EVENT, MERGED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } ... on MergedEvent { actor { login } } } }
 }`
@@ -66,6 +68,7 @@ type Node = {
     updatedAt: string
     closedAt: string | null
     headRefName: string
+    headRefOid: string
     baseRefName: string
     isCrossRepository: boolean
     author: Login
@@ -75,7 +78,7 @@ type Node = {
     reviewRequests: List<{ requestedReviewer: Login }> | null
     reviewThreads: List<{ isResolved: boolean; path?: string; line?: number | null; comments?: List<{ author: Login; bodyText: string; url: string }> }>
     timelineItems?: List<{ actor?: Login }>
-}
+} & Partial<MergeNode>
 type ReviewNode = { author: Login; state: string; bodyText?: string }
 type CheckNode =
     | { __typename: 'CheckRun'; name: string; status: string; conclusion: string | null; startedAt: string | null; completedAt: string | null; detailsUrl: string | null; checkSuite: { app: { slug: string } | null; workflowRun: { event: string; workflow: { name: string; databaseId: number | null } } | null } | null }
@@ -167,10 +170,41 @@ export async function readPullRequests(gh: RunGh, wanted: Wanted[]): Promise<Pul
     })
 }
 
+/** 别的 PR 怎么用着一个分支 */
+export type BranchUses = {
+    /** 有 PR 合并到过它，或者正要合并到它，比如 dev */
+    used: boolean
+    /** 从它来的、还开着的 PR 的编号。一个分支可以同时开到几个分支 */
+    open: number[]
+    /** GitHub 上还有这个分支 */
+    exists: boolean
+}
+
+/** 这些分支还有谁用着：删了的话，那些 PR 会被 GitHub 关掉。说不准的（比如没有权限）是 undefined，不能当成没有人用 */
+export async function findBranchUses(gh: RunGh, wanted: { repository: string; branch: string }[]): Promise<(BranchUses | undefined)[]> {
+    if (wanted.length === 0) return []
+    const variables = wanted.flatMap(({ repository, branch }, index) => {
+        const [owner = '', name = ''] = repository.split('/')
+        return ['-f', `owner${index}=${owner}`, '-f', `name${index}=${name}`, '-f', `branch${index}=${branch}`, '-f', `ref${index}=refs/heads/${branch}`]
+    })
+    const names = wanted.map((_, index) => ['owner', 'name', 'branch', 'ref'].map((name) => `$${name}${index}: String!`).join(', ')).join(', ')
+    const parts = wanted.map((_, index) => `u${index}: repository(owner: $owner${index}, name: $name${index}) {
+        into: pullRequests(baseRefName: $branch${index}, states: [OPEN, MERGED], first: 1) { totalCount }
+        from: pullRequests(headRefName: $branch${index}, states: OPEN, first: 20) { nodes { number isCrossRepository } }
+        ref(qualifiedName: $ref${index}) { name }
+    }`)
+    type Answer = { into: { totalCount: number }; from: List<{ number: number; isCrossRepository: boolean }>; ref: object | null } | null
+    const answer = await ask<Record<string, Answer | undefined>>(gh, `query(${names}) { viewer { login } ${parts.join(' ')} }`, variables, ASK_LIMIT_MS)
+    return wanted.map((_, index) => {
+        const found = answer[`u${index}`]
+        return found ? { used: found.into.totalCount > 0, open: nodesOf(found.from).flatMap(({ number, isCrossRepository }) => (isCrossRepository ? [] : [number])), exists: found.ref !== null } : undefined
+    })
+}
+
 const KNOWN_ERRORS = new Set(['NOT_FOUND', 'FORBIDDEN', 'INSUFFICIENT_SCOPES'])
 
 /** 一部分问不到时，gh 的退出码是 1，但是问到的都在结果里，比如没有权限的仓库是 null */
-async function ask<T>(gh: RunGh, query: string, variables: string[], timeout: number): Promise<T> {
+export async function ask<T>(gh: RunGh, query: string, variables: string[], timeout: number): Promise<T> {
     let answer: Finished | undefined
     try {
         answer = await gh(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`, ...variables], timeout)
@@ -209,6 +243,13 @@ function toItem(repository: string, viewer: string, node: Node, readAt: number):
     const threads = nodesOf(node.reviewThreads).filter((thread) => !thread.isResolved)
     const closer = nodesOf(timelineItems)[0]?.actor
     const rollup = nodesOf(node.commits)[0]?.commit.statusCheckRollup
+    const latest = latestChecks(nodesOf(rollup?.contexts))
+    const conflict = mergeable === 'UNKNOWN' ? undefined : mergeable === 'CONFLICTING'
+    const reviews = toReviews(node, viewer)
+    // 列表里的没有问能不能合并
+    const rules = node.baseRepository === undefined ? undefined : (node as MergeNode)
+    const checks = latest.map(({ name, check }) => ({ name, result: check.result }))
+    const merge = rules && state === 'OPEN' ? toMerge(rules, { fork: node.isCrossRepository || undefined, draft: node.isDraft || undefined, conflict, unresolved: threads.length, decision: node.reviewDecision, checks, cut: (rollup?.contexts.totalCount ?? 0) > (rollup?.contexts.nodes?.length ?? 0) }) : undefined
     return {
         key: pullRequestKey(repository, number),
         repository,
@@ -225,9 +266,12 @@ function toItem(repository: string, viewer: string, node: Node, readAt: number):
         ...(node.closedAt !== null && { closedAt: time(node.closedAt) }),
         ...(closer && { closedBy: isYou(closer) ? '' : nameOf(closer) }),
         ...(node.isDraft && { draft: true }),
-        ...(mergeable !== 'UNKNOWN' && { conflict: mergeable === 'CONFLICTING' }),
-        checks: rollup ? [...toChecks(nodesOf(rollup.contexts)), ...describeRest(rollup, `${url}/checks`)] : [],
-        reviews: toReviews(node, viewer),
+        head: node.headRefOid,
+        ...(rules && !node.isCrossRepository && isSharedHead(rules, headRefName) && { lasting: 'shared' }),
+        ...(merge && { merge }),
+        ...(conflict !== undefined && { conflict }),
+        checks: rollup ? [...nameChecks(latest), ...describeRest(rollup, `${url}/checks`)] : [],
+        reviews,
         ...(node.reviewDecision === 'REVIEW_REQUIRED' && { needsReview: true }),
         unresolved: threads.length,
         // 只有点开的才问了评论的内容
@@ -248,9 +292,11 @@ function describeRest({ state, contexts }: { state: string; contexts: { totalCou
     return [{ name: `${rest} more`, result: state === 'SUCCESS' ? 'passed' : state === 'FAILURE' || state === 'ERROR' ? 'failed' : 'running', url }]
 }
 
-/** 同一项重新跑过的话，以前那次也在里面，只留最新的。不同的工作流里可能有同名的，写明是哪个 */
-function toChecks(nodes: CheckNode[]): PullRequestCheck[] {
-    const latest = new Map<string, { name: string; workflow: string; event: string; startedAt: number; check: PullRequestCheck }>()
+type LatestCheck = { name: string; workflow: string; event: string; startedAt: number; check: PullRequestCheck }
+
+/** 同一项重新跑过的话，以前那次也在里面，只留最新的 */
+function latestChecks(nodes: CheckNode[]): LatestCheck[] {
+    const latest = new Map<string, LatestCheck>()
     for (const node of nodes) {
         const run = node.__typename === 'CheckRun' ? node.checkSuite?.workflowRun : undefined
         const name = node.__typename === 'CheckRun' ? node.name : node.context
@@ -263,7 +309,11 @@ function toChecks(nodes: CheckNode[]): PullRequestCheck[] {
         const known = latest.get(id)
         if (!known || startedAt >= known.startedAt) latest.set(id, { name, workflow, event, startedAt, check: toCheck(node, name) })
     }
-    const all = [...latest.values()]
+    return [...latest.values()]
+}
+
+/** 不同的工作流里可能有同名的，写明是哪个 */
+function nameChecks(all: LatestCheck[]): PullRequestCheck[] {
     return all.map((item) => {
         const same = all.filter(({ name }) => name === item.name)
         const inWorkflow = same.length > 1 && item.workflow ? `${item.workflow} / ${item.name}` : item.name
