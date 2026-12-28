@@ -85,11 +85,6 @@ export class PullRequestReader {
         return describe(state, local)
     }
 
-    /** 一个 PR 上次读到的样子。没读到过的是 undefined */
-    async find(projectId: string, key: string): Promise<PullRequestInfo | undefined> {
-        return (await this.load(projectId)).items.get(key)
-    }
-
     /** 返回有没有要问的 */
     private async refreshSome(state: State, local: Local, chat: string | undefined, keys: string[]): Promise<boolean> {
         const { gh } = this.options
