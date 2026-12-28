@@ -1,7 +1,7 @@
 import type { PullRequestCheck, PullRequestInfo, PullRequestReview } from '@agent-home/core'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { describePlace } from '../src/pulls/pullRequestPlace.ts'
+import { describePlace, mustWait, overlaps } from '../src/pulls/pullRequestPlace.ts'
 import { countToFix, describeCheck, describeHidden, describeSent, describeStatus, formatReadAt, groupChecks, hasTrouble, listOpen, mostUrgent, nameOf, pullsOfChat } from '../src/pulls/pullRequestView.ts'
 
 const pull = (number: number, more: Partial<PullRequestInfo> = {}): PullRequestInfo => ({ key: `acme/web#${number}`, repository: 'acme/web', number, title: 'Louder', url: '', branch: 'louder', into: 'main', createdAt: number, updatedAt: number, checks: [], reviews: [], unresolved: 0, readAt: 1, ...more })
@@ -105,6 +105,15 @@ test('says when a fix is not in the pull request yet, or the folder is on anothe
     assert.deepEqual(describePlace(pr, { ...place, branch: 'main' }), ['web is on main now, so Frontend switches it to louder first.'])
     // 没有要修的，没有 bot 能修，或者已经合并了
     assert.deepEqual([describePlace(pull(1), { ...place, branch: 'main' }), describePlace(pr, { ...place, branch: 'main', bot: undefined }), describePlace({ ...pr, state: 'merged' }, { ...place, ahead: 1 })], [[], [], []])
+})
+
+test('does not switch the branch under another bot', () => {
+    const pr = pull(1, { conflict: true })
+    const place = { folder: 'web', branch: 'main', bot: 'Frontend', uncommitted: 0, ahead: 0, taken: true }
+    assert.deepEqual(describePlace(pr, place), ['Another chat is working in web on main. Frontend can switch it to louder when that finishes.'])
+    // 已经在那个分支上了就不用换
+    assert.deepEqual([mustWait(pr, place), mustWait(pr, { ...place, branch: 'louder' }), mustWait(pr, { ...place, taken: false }), mustWait(pr, { taken: true })], [true, false, false, false])
+    assert.deepEqual([overlaps('/a/web', '/a/web/'), overlaps('/a/web/src', '/a/web'), overlaps('/a/web', '/a/web-2'), overlaps('C:\\a\\web', 'C:\\a\\web\\src')], [true, true, false, true])
 })
 
 test('says since when, and which repositories are missing', () => {

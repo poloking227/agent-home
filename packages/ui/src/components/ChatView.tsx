@@ -6,7 +6,7 @@ import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatS
 import { BLOCKED, canCommit, changedInChat, isChangedInChat } from '../chat/repositoryView'
 import { useRepositories } from '../chat/useRepositories'
 import { describeSent, fixMessage, pullsOfChat, type ChatPull } from '../pulls/pullRequestView'
-import { describePlace, NARROW_WIDTH } from '../pulls/pullRequestPlace'
+import { describePlace, mustWait, NARROW_WIDTH } from '../pulls/pullRequestPlace'
 import { BotAvatar } from './BotAvatar'
 import { ChangesCards, type ChangesItem } from './ChangesCards'
 import { ChangesPane } from './ChangesPane'
@@ -72,6 +72,8 @@ export type ChatPulls = {
     onPushed: () => void
     /** 别的会话也做过它 */
     otherChats: (key: string) => PullChat[]
+    /** 别的会话正在这个文件夹里干活 */
+    isTaken: (folder: string) => boolean
 }
 
 /** 离底部不超过这么多像素，就算用户"在底部"，新内容来了自动跟着滚 */
@@ -319,14 +321,15 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         const state = repositories.views.get(place.folder)?.state
                         const canFix = pr.by === undefined && session.status !== 'failed' && session.history === undefined
                         const isHere = state?.branch === pr.branch
+                        const where = { branch: state?.branch ?? place.branch, taken: pulls.isTaken(place.folder) }
                         return {
                             pr,
-                            fixer: canFix ? { name: bot.name, busy: session.running, onFix: (what) => askFix(item, what) } : undefined,
+                            fixer: canFix ? { name: bot.name, busy: session.running, wait: mustWait(pr, where), onFix: (what) => askFix(item, what) } : undefined,
                             notes: session.running
                                 ? []
                                 : describePlace(pr, {
                                       folder: folderName(place.folder),
-                                      branch: state?.branch ?? place.branch,
+                                      ...where,
                                       bot: canFix ? bot.name : undefined,
                                       uncommitted: isHere ? state.files.filter((file) => isChangedInChat(file, changedInChat(session.items, place.folder))).length : 0,
                                       ahead: isHere ? state.ahead : 0,

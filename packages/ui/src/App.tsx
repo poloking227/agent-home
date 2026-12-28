@@ -20,7 +20,7 @@ import { DocDrafts } from './docs/docDraft'
 import { refOf } from './docs/docRef'
 import { readLastPlace, saveLastPlace } from './lastPlace'
 import type { MemoryEdit } from './memory/memoryEdit'
-import { describePlace, NARROW_WIDTH } from './pulls/pullRequestPlace'
+import { describePlace, mustWait, NARROW_WIDTH, overlaps } from './pulls/pullRequestPlace'
 import { countToFix, fixMessage } from './pulls/pullRequestView'
 import { usePullRequests } from './pulls/usePullRequests'
 
@@ -190,6 +190,11 @@ export function App() {
         })
     }
 
+    /** 除了这个会话，还有别的会话正在这个文件夹里干活。别的项目也可能用着同一个文件夹 */
+    function isTaken(folder: string, sessionId: string | undefined): boolean {
+        return chat.sessions.some((item) => item.running && item.sessionId !== sessionId && item.folders.some((own) => overlaps(own, folder)))
+    }
+
     /** 在项目的列表里点了让 bot 去修：先到那个会话，再发出去 */
     async function askFixIn(item: SessionView, pr: PullRequestInfo, what: PullRequestFix['what']) {
         // 窗口窄时右边那一栏会盖住聊天，看不到 bot 在做什么
@@ -204,10 +209,11 @@ export function App() {
         const [latest] = sessions
         const owner = bots.find(({ id }) => id === latest?.botId)
         const place = pulls.data?.chats.find((item) => item.key === pr.key && item.sessionId === latest?.sessionId)
+        const where = { branch: place?.branch, taken: place !== undefined && isTaken(place.folder, latest?.sessionId) }
         return {
             pr,
-            fixer: pr.by === undefined && latest && owner && !latest.gone ? { name: owner.name, busy: latest.running, onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
-            notes: place && !latest?.running ? describePlace(pr, { folder: folderName(place.folder), branch: place.branch, bot: owner?.name, uncommitted: 0, ahead: 0 }) : [],
+            fixer: pr.by === undefined && latest && owner && !latest.gone ? { name: owner.name, busy: latest.running, wait: mustWait(pr, where), onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
+            notes: place && !latest?.running ? describePlace(pr, { folder: folderName(place.folder), ...where, bot: owner?.name, uncommitted: 0, ahead: 0 }) : [],
             chats: toPullChats(sessions),
         }
     }
@@ -421,6 +427,7 @@ export function App() {
                         onToggle: (open) => setChatPulls(open ? { id: session.id } : null),
                         onRefresh: () => session.sessionId !== undefined && void pulls.refresh({ chat: session.sessionId }, true),
                         onPushed: () => session.sessionId !== undefined && pulls.refreshAfterPush(session.sessionId),
+                        isTaken: (folder) => isTaken(folder, session.sessionId),
                         otherChats: (key) => toPullChats(sessionsOfPull(key).filter(({ id }) => id !== session.id)),
                     }}
                 />

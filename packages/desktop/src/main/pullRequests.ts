@@ -22,14 +22,21 @@ export function registerPullRequestHandlers(): void {
     })
 }
 
+/** 用户点了发送，在等 bot 开始。一共最多读这么久，没读完的就不带，让它自己去看 */
+const FIX_LIMIT_MS = 20_000
+/** 刚读过的不用再读一次。点按钮时那一栏开着，一般就是半分钟之内的 */
+const FRESH_MS = 60_000
+
 /** 用户点了按钮让 bot 去修，要跟着消息告诉它什么。这个会话不认识的 PR 没有，消息照样发出去 */
 export async function readFix(projectId: string, sessionId: string, { key, what }: PullRequestFix): Promise<FixNote | undefined> {
+    const deadline = Date.now() + FIX_LIMIT_MS
     try {
-        // 用户看到的可能是几分钟前的，先读一次新的
-        const { items, chats } = await reader.refresh(projectId, { keys: [key] })
+        const known = await reader.read(projectId)
+        const isFresh = Date.now() - (known.items.find((item) => item.key === key)?.readAt ?? 0) < FRESH_MS
+        const { items, chats } = isFresh ? known : await Promise.race([reader.refresh(projectId, { keys: [key] }), new Promise<ProjectPullRequests>((resolve) => setTimeout(() => resolve(known), FIX_LIMIT_MS / 2))])
         const pr = items.find((item) => item.key === key)
         const place = chats.find((item) => item.key === key && item.sessionId === sessionId)
-        return pr && (await describeFix(runGh, pr, what, { ...(place && { folder: place.folder }), ...(place?.branch !== undefined && { branch: place.branch }) }))
+        return pr && (await describeFix((args, timeout) => runGh(args, Math.max(1_000, Math.min(timeout, deadline - Date.now()))), pr, what, { ...(place && { folder: place.folder }), ...(place?.branch !== undefined && { branch: place.branch }) }))
     } catch (error) {
         console.error('[pull-requests] could not describe what to fix:', error)
         return undefined

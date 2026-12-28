@@ -13,8 +13,8 @@ export type PullChat = { id: string; title: string; bot: Pick<Bot, 'name' | 'ico
 /** 右边那一栏里的一个 PR */
 export type PaneItem = {
     pr: PullRequestInfo
-    /** 交给哪个 bot 去修，busy 是它正在干活，这时不能点。没有对应的会话，或者不是用户自己开的，就没有 */
-    fixer?: { name: string; busy: boolean; onFix: (what: PullRequestFix['what']) => void }
+    /** 交给哪个 bot 去修，busy 是它正在干活，wait 是要等别的会话做完，这两种都不能点。没有对应的会话，或者不是用户自己开的，就没有 */
+    fixer?: { name: string; busy: boolean; wait: boolean; onFix: (what: PullRequestFix['what']) => void }
     /** 标题下面的话，比如改好了还没推上去 */
     notes: string[]
     chats: PullChat[]
@@ -131,7 +131,7 @@ function Details({ pr, fixer, notes, chats, inChat, titled = false }: PaneItem &
     const fix = (what: PullRequestFix['what']) =>
         fixer &&
         !state && (
-            <button type="button" disabled={fixer.busy} onClick={() => fixer.onFix(what)} className={`ml-auto max-w-3/5 shrink-0 truncate ${BUTTON}`}>
+            <button type="button" disabled={fixer.busy || fixer.wait} onClick={() => fixer.onFix(what)} className={`ml-auto max-w-3/5 shrink-0 truncate ${BUTTON}`}>
                 Ask {fixer.name} to fix
             </button>
         )
