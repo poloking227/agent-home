@@ -4,7 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { codexConfig, globalAgentsMdNote, matchesCommand } from '../src/codex.ts'
+import { codexConfig, globalAgentsMdNote } from '../src/codex.ts'
+import { matchesCommand } from '../src/commands.ts'
 import { createWorkspace } from './helpers.ts'
 
 test('without a global AGENTS.md there is no note, or Codex would ignore the one in the project', async (t) => {
@@ -61,8 +62,8 @@ test('Codex is told not to list the skills itself, whatever else the user has se
 })
 
 test('only the commands the agent reported count, whatever their case', () => {
-    const names = ['compact', 'review', 'review-branch']
-    for (const text of ['/compact', ' /review the last commit', '/review-branch\ndev', '/Compact', '/ compact']) assert.equal(matchesCommand(text, names), true, text)
+    const names = ['compact', 'review', 'review-branch', 'Release-Notes']
+    for (const text of ['/compact', ' /review the last commit', '/review-branch\ndev', '/Compact', '/ compact', '/Release-Notes for 1.2', '/release-notes']) assert.equal(matchesCommand(text, names), true, text)
     for (const text of ['/login 页面打不开', '/tmp is full', '/Users/me/app/index.ts is broken', 'Run /compact', '/', 'hi']) assert.equal(matchesCommand(text, names), false, text)
 })
 

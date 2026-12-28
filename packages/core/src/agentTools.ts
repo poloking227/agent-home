@@ -1,8 +1,9 @@
-import type { McpRequestHandler } from '@agentclientprotocol/sdk/unstable'
+import type { McpOperationContext, McpOutcome } from '@agentclientprotocol/sdk/unstable'
 
 /**
  * 把 App 自己的功能做成工具给 agent 用。
- * 走的是 MCP（agent 调用外部工具的协议），消息就在已有的 ACP 连接上传（mcp/message），不用另开端口，也不用另外启动进程。
+ * 走的是 MCP（agent 调用外部工具的协议）。能走 ACP 的 agent，消息就在已有的连接上传（mcp/message），不用另开端口；
+ * 不能的走 HTTP，见 toolServer.ts。都不用另外启动进程。
  * 这里只有协议，具体有哪些工具见 projectTools.ts，由 session.ts 接到会话上。
  */
 
@@ -23,21 +24,24 @@ export type AgentTool = {
 /** 在 agent 那边叫什么，说明里也用这个名字，见 briefing.ts */
 export const TOOL_SERVER_NAME = 'agent_home'
 
-const SERVER_INFO = { name: 'agent-home', version: '0.1.0' }
+export const SERVER_INFO = { name: 'agent-home', version: '0.1.0' }
 
 /** 结果里固定要有的几项。ttlMs 是 0：不让对方存着以后再用 */
 const COMPLETE = { resultType: 'complete' }
 const NOT_CACHED = { ttlMs: 0, cacheScope: 'private' }
 
 /** MCP 规定的错误码：没有这个方法、参数不对 */
-const METHOD_NOT_FOUND = -32601
+export const METHOD_NOT_FOUND = -32601
 const INVALID_PARAMS = -32602
+
+/** 回答一个 MCP 请求。两种走法共用 */
+export type ToolRequestHandler = (request: Pick<McpOperationContext, 'method' | 'params' | 'protocolVersion'>) => Promise<McpOutcome>
 
 /**
  * 回答 agent 关于工具的请求：有什么功能、有哪些工具、运行其中一个。
  * @param canRun 现在能不能运行工具。一轮已经结束或者会话关了以后才到的，不能再改东西，用户会不知道是谁改的
  */
-export function serveTools(tools: AgentTool[], canRun: () => boolean): McpRequestHandler {
+export function serveTools(tools: AgentTool[], canRun: () => boolean): ToolRequestHandler {
     return async ({ method, params, protocolVersion }) => {
         switch (method) {
             case 'server/discover':

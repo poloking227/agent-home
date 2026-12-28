@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentInfo, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
 import { isSameDoc, refOf } from './docs/docRef.ts'
 import { moveAt } from './memory/memoryEdit.ts'
 
@@ -79,12 +79,20 @@ export async function hasSharedContent(folder: string): Promise<boolean> {
 
 /** 本机的 agent。在浏览器里预览时返回假的，方便调界面 */
 export async function listAgents(): Promise<AgentInfo[]> {
-    return window.agentHome?.listAgents() ?? [{ id: 'codex', name: 'Codex', path: '/usr/local/bin/codex', version: '0.0.0' }]
+    return window.agentHome?.listAgents() ?? [
+        { id: 'codex', name: 'Codex', path: '/usr/local/bin/codex', version: '0.0.0' },
+        { id: 'antigravity', name: 'Antigravity' },
+    ]
+}
+
+/** 不启动会话，问一个 agent 有哪些模型，只有会话里才知道的是 null。在浏览器里预览时都不知道 */
+export async function listModels(agentId: AgentId): Promise<AgentModel[] | null> {
+    return window.agentHome?.listModels(agentId) ?? null
 }
 
 /** 项目的全部 bot。在浏览器里预览时只有 General */
 export async function listBots(projectId: string): Promise<Bot[]> {
-    return window.agentHome?.listBots(projectId) ?? [{ id: 'general', name: 'General', icon: 'classic', instructions: '', permissionMode: 'ask', builtIn: true }]
+    return window.agentHome?.listBots(projectId) ?? [{ id: 'general', name: 'General', icon: 'classic', instructions: '', agentId: 'codex', permissionMode: 'ask', builtIn: true }]
 }
 
 /** 保存 bot。在浏览器里预览时不真的保存，直接当作成功 */

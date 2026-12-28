@@ -1,6 +1,7 @@
-import type { AgentModel, Bot, BotIcon, PermissionMode, SaveBotResult } from '@agent-home/core'
+import type { AgentId, AgentInfo, Bot, BotIcon, PermissionMode, SaveBotResult } from '@agent-home/core'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { saveBot } from '../bridge'
+import type { AgentModels } from '../agents'
+import { listAgents, saveBot } from '../bridge'
 import { AgentPicker } from './AgentPicker'
 import { nextBotIcon } from './botIcons'
 import { BotIconPicker } from './BotIconPicker'
@@ -13,8 +14,10 @@ type BotDialogProps = {
     bot?: Bot
     /** 项目的全部 bot，新建时用来挑一个还没用过的图标 */
     bots: readonly Bot[]
-    /** 可选的模型。agent 一次都还没启动好时没有，这时只能用默认的 */
-    models?: AgentModel[]
+    /** 每个 agent 可选的模型。还不知道的没有，这时只能用默认的 */
+    models: AgentModels
+    /** 选了某个 agent，还不知道它有哪些模型的话，去问一下 */
+    onAskModels: (agentId: AgentId) => void
     onSaved: (bot: Bot) => void
     /** 点了左下角的删除，还没有确认。新建时没有 */
     onDelete?: () => void
@@ -26,13 +29,21 @@ const INPUT = 'block w-full rounded-lg border border-line bg-page px-3 py-1.5 te
 const FIELD = `mt-1.5 ${INPUT}`
 
 /** 新建和编辑 bot 共用的窗口 */
-export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onClose }: BotDialogProps) {
+export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels, onSaved, onDelete, onClose }: BotDialogProps) {
     const [name, setName] = useState(bot?.name ?? '')
     // classic 是 General 的，它不能编辑，走不到这里；写上只是为了让类型对得上
     const [icon, setIcon] = useState<BotIcon>(() => (bot && bot.icon !== 'classic' ? bot.icon : nextBotIcon(bots)))
     const nameId = useId()
     const nameRef = useRef<HTMLInputElement>(null)
     const [instructions, setInstructions] = useState(bot?.instructions ?? '')
+    /** 本机的 agent，null 表示还在查，要几百毫秒 */
+    const [agents, setAgents] = useState<AgentInfo[] | null>(null)
+    /** 用户选的，新建时一开始没有 */
+    const [pickedAgentId, setPickedAgentId] = useState(bot?.agentId)
+    // 没选时是装了的第一个，也就是有 Codex 就用 Codex。都没装，或者还在查时，也先显示 Codex
+    const agentId: AgentId = pickedAgentId ?? agents?.find((agent) => agent.path !== undefined)?.id ?? 'codex'
+    /** 还不知道该用哪个 agent，这时不能新建：会存成没装的那个 */
+    const undecided = pickedAgentId === undefined && agents === null
     // 模型和强度为 '' 表示用默认的：<select> 的值只能是字符串，不能是 undefined
     const [modelId, setModelId] = useState(bot?.modelId ?? '')
     const [effortId, setEffortId] = useState(bot?.effortId ?? '')
@@ -42,13 +53,41 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
     /** 和 saving 一样，但立刻生效，防止连点建出好几个。原因见 ProjectDialog */
     const savingRef = useRef(false)
 
+    const models = allModels[agentId]
     const model = models?.find((item) => item.id === modelId)
     const efforts = model?.efforts ?? []
 
     // 对话框打开时，浏览器会把焦点放在第一个能操作的东西上，也就是图标按钮。用户要先填的是名字
     useEffect(() => nameRef.current?.focus(), [])
 
+    // 每次打开窗口都重新查，用户可能刚装好或者升级了
+    useEffect(() => {
+        let ignore = false
+        listAgents()
+            .catch((error: unknown): AgentInfo[] => {
+                console.error('[agents] listing agents failed:', error)
+                return []
+            })
+            .then((result) => {
+                if (!ignore) setAgents(result)
+            })
+        return () => {
+            ignore = true
+        }
+    }, [])
+
+    useEffect(() => onAskModels(agentId), [agentId])
+
+    function handleAgentChange(next: AgentId) {
+        setPickedAgentId(next)
+        // 各家的模型不一样，回到默认
+        setModelId('')
+        setEffortId('')
+    }
+
     function handleModelChange(next: string) {
+        // 选了它的模型，就是选了它：不然查完以后换成别的 agent，模型就对不上了
+        setPickedAgentId(agentId)
         setModelId(next)
         // 原来的强度新模型不一定支持，不支持就回到默认
         if (!models?.find((item) => item.id === next)?.efforts?.some((effort) => effort.id === effortId)) setEffortId('')
@@ -59,7 +98,7 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
         savingRef.current = true
         setFailure(null)
         setSaving(true)
-        const draft = { id: bot?.id, name, icon, instructions, modelId: modelId || undefined, effortId: effortId || undefined, permissionMode }
+        const draft = { id: bot?.id, name, icon, instructions, agentId, modelId: modelId || undefined, effortId: effortId || undefined, permissionMode }
         const result = await saveBot(projectId, draft).catch((error: unknown): SaveBotResult => {
             console.error('[bots] saving failed:', error)
             return { ok: false, error: 'The bot could not be saved. Try again.' }
@@ -94,7 +133,7 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
                     />
                 </Field>
 
-                <AgentPicker />
+                <AgentPicker agents={agents} value={agentId} onChange={handleAgentChange} />
 
                 <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-x-3">
                     <Field label="Model">
@@ -148,7 +187,7 @@ export function BotDialog({ projectId, bot, bots, models, onSaved, onDelete, onC
                 <DialogButton disabled={saving} onClick={onClose}>
                     Cancel
                 </DialogButton>
-                <DialogButton kind="primary" disabled={saving || name.trim() === ''} onClick={() => void handleSave()}>
+                <DialogButton kind="primary" disabled={saving || undecided || name.trim() === ''} onClick={() => void handleSave()}>
                     {bot ? 'Save' : 'Create bot'}
                 </DialogButton>
             </div>

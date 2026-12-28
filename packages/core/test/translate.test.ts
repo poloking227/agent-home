@@ -136,6 +136,13 @@ test('only a step with a terminal is shown as a command', () => {
     assert.deepEqual(toAgentEvent(step, FOLDERS), { type: 'tool_call', toolCallId: 't', title: 'pnpm test', status: 'pending' })
 })
 
+test('a command written in the input is shown in full, whatever the title says', () => {
+    const command = { toolCallId: 't', title: 'Run a script', kind: 'execute', rawInput: { CommandLine: 'pnpm test && rm -rf dist' } } as const
+    assert.deepEqual(toAgentEvent({ sessionUpdate: 'tool_call', ...command }, FOLDERS), { type: 'tool_call', toolCallId: 't', kind: 'run', title: 'pnpm test && rm -rf dist', status: 'pending' })
+    // 批准之前必须看得到全部
+    assert.equal(toPermissionTitle(command), 'pnpm test && rm -rf dist')
+})
+
 test('deleting a file is not shown as an edit', () => {
     const event = toAgentEvent({ sessionUpdate: 'tool_call', toolCallId: 't', title: 'Delete a.ts', kind: 'delete', locations: [{ path: path.join(APP, 'a.ts') }] }, FOLDERS)
     assert.deepEqual(event, { type: 'tool_call', toolCallId: 't', title: 'Delete a.ts', status: 'pending' })

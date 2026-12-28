@@ -1,5 +1,6 @@
 import type { Bot, PermissionMode, PermissionOption } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { AGENTS } from '../agents'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
@@ -81,6 +82,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     }, [])
 
     const waitingForUser = isWaitingForUser(session)
+    const agentName = AGENTS[session.agentId].name
 
     return (
         <main className="flex min-w-0 flex-1 flex-col">
@@ -134,12 +136,12 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         {session.running && session.status === 'starting' && (
                             <div className="flex items-center gap-2 text-control text-ink-3">
                                 <SpinnerIcon />
-                                Starting {session.agentName}
+                                Starting {agentName}
                             </div>
                         )}
                         {session.status === 'failed' && (
                             <div role="alert" className="rounded-xl border border-line p-4">
-                                <div className="text-bad">{session.gone ? 'This chat cannot be continued' : `${session.agentName} could not start`}</div>
+                                <div className="text-bad">{session.gone ? 'This chat cannot be continued' : `${agentName} could not start`}</div>
                                 <div className="mt-1 text-ink-2">
                                     <ErrorText text={session.error ?? ''} />
                                 </div>
@@ -158,6 +160,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
 
             <Composer
                 botName={bot.name}
+                agentId={session.agentId}
                 initialText={initialText}
                 onTextChange={onTextChange}
                 running={session.running}
@@ -207,16 +210,17 @@ function groupItems(session: SessionView): ItemGroup[] {
 
 /** bot 的页面：还没发消息时，聊天区中间显示它的介绍；启动失败时显示原因 */
 function BotPage({ session, bot, onRetry }: { session: SessionView; bot: Bot; onRetry: () => void }) {
+    const agentName = AGENTS[session.agentId].name
     // min-h-full：内容少时撑满，好让它居中；内容多时跟着变高，可以滚动
     return (
         <div className="flex min-h-full flex-col">
             {session.status === 'failed' ? (
-                <EmptyState title={`${session.agentName} could not start`} action="Try again" onAction={onRetry}>
+                <EmptyState title={`${agentName} could not start`} action="Try again" onAction={onRetry}>
                     <ErrorText text={session.error ?? ''} />
                 </EmptyState>
             ) : (
                 // 启动中不特别说明：用户可以直接打字，发出去以后再显示 Starting
-                <EmptyState icon={<BotAvatar icon={bot.icon} size="large" />} title={bot.name}>
+                <EmptyState icon={<BotAvatar icon={bot.icon} size="large" />} title={bot.name} note={`Runs on ${agentName}`}>
                     {/* 职责是用户写的，可能有好几段，保留换行 */}
                     <span className="wrap-anywhere whitespace-pre-line select-text">{bot.builtIn ? 'Helps with anything in this project.' : bot.instructions || 'No instructions yet.'}</span>
                 </EmptyState>

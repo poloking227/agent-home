@@ -24,6 +24,7 @@ const api: AgentHomeApi = {
 
     /** 本机的 agent，主进程那边在 main/agents.ts 里登记 */
     listAgents: () => ipcRenderer.invoke('agent-home:list-agents'),
+    listModels: (agentId) => ipcRenderer.invoke('agent-home:list-models', agentId),
 
     /** bot 相关的方法，主进程那边在 main/bots.ts 里登记 */
     listBots: (projectId) => ipcRenderer.invoke('agent-home:list-bots', projectId),

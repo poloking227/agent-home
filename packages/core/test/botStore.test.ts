@@ -6,7 +6,7 @@ import { BOT_ICONS, type BotDraft } from '../src/bot.ts'
 import { BotStore, isBotDraft } from '../src/botStore.ts'
 import { createProject, createWorkspace, muteConsole } from './helpers.ts'
 
-const DRAFT: BotDraft = { name: 'Reviewer', icon: 'glasses', instructions: 'Review the code.', permissionMode: 'auto' }
+const DRAFT: BotDraft = { name: 'Reviewer', icon: 'glasses', instructions: 'Review the code.', agentId: 'antigravity', permissionMode: 'auto' }
 
 test('every project starts with General', async (t) => {
     const workspace = await createWorkspace(t)
@@ -15,6 +15,31 @@ test('every project starts with General', async (t) => {
         bots.map(({ id, icon, builtIn, permissionMode }) => ({ id, icon, builtIn, permissionMode })),
         [{ id: 'general', icon: 'classic', builtIn: true, permissionMode: 'ask' }],
     )
+})
+
+test('General runs on the agent that is installed, asked again each time', async (t) => {
+    const workspace = await createWorkspace(t)
+    const projectId = await createProject(workspace)
+    const store = new BotStore(workspace.projects, async () => 'antigravity')
+    assert.equal((await store.list(projectId))[0]?.agentId, 'antigravity')
+    assert.equal((await store.get(projectId, 'general'))?.agentId, 'antigravity')
+})
+
+test('a bot saved before there was a choice of agents runs on Codex', async (t) => {
+    const workspace = await createWorkspace(t)
+    const projectId = await createProject(workspace)
+    const store = new BotStore(workspace.projects)
+    const saved = await store.save(projectId, DRAFT)
+    assert.ok(saved.ok)
+    const file = path.join(workspace.dataDir, 'projects', projectId, 'bots', `${saved.bot.id}.json`)
+    const { agentId, ...old } = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+    assert.equal(agentId, 'antigravity')
+    await writeFile(file, JSON.stringify(old))
+    assert.equal((await store.get(projectId, saved.bot.id))?.agentId, 'codex')
+    // 网页传来的一定要写明，也只能是支持的
+    assert.ok(isBotDraft(DRAFT))
+    assert.ok(!isBotDraft({ ...DRAFT, agentId: undefined }))
+    assert.ok(!isBotDraft({ ...DRAFT, agentId: 'other' }))
 })
 
 test('General cannot be changed or deleted', async (t) => {

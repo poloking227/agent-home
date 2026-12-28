@@ -12,7 +12,7 @@ export type { PermissionMode } from './permission'
 
 export type { Project, ProjectDraft, SaveProjectResult } from './project'
 
-export type { AgentInfo } from './agent'
+export type { AgentId, AgentInfo } from './agent'
 
 export type { HistoryEntry, SavedSession, SessionChoice } from './savedSession'
 

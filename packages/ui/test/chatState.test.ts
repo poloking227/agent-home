@@ -7,6 +7,7 @@ import {
     changeModelSettings,
     changePermissionMode,
     choosePermission,
+    draftSession,
     dropUnsentMessage,
     endTurnLocally,
     failSwitch,
@@ -19,13 +20,13 @@ import {
     retryStarting,
     savedSessionView,
     setStatus,
-    startingSession,
     unsentMessage,
     type ChatItem,
     type SessionView,
 } from '../src/chat/chatState.ts'
 
 const PROJECT = { id: 'p', name: 'Shop', folders: ['/work/app'], shared: false }
+const GENERAL = { id: 'general', agentId: 'codex' } as const
 const SESSION_ID = 'from-main'
 const MODEL: ModelSettings = { models: [], modelId: 'm1', efforts: [], effortId: 'low' }
 
@@ -40,8 +41,8 @@ function freeze<T>(value: T): T {
 
 /** 一个已经启动好、还没发过消息的会话 */
 function ready(): SessionView {
-    const draft = startingSession(PROJECT, 'general')
-    return only(finishStarting([draft], draft.id, { ok: true, sessionId: SESSION_ID, permissionMode: 'ask', modelSettings: MODEL, notice: 'Using the default model.' }))
+    const draft = draftSession(PROJECT, GENERAL)
+    return only(finishStarting([draft], draft.id, { ok: true, sessionId: SESSION_ID, agentId: 'codex', permissionMode: 'ask', modelSettings: MODEL, notice: 'Using the default model.' }))
 }
 
 function only(sessions: SessionView[]): SessionView {
@@ -88,7 +89,7 @@ test('a message that brought new memory says so right below it', () => {
     const session = only(applyEvent([say(ready(), 'hi')], { sessionId: SESSION_ID, event: { type: 'memory_updated' } }))
     assert.deepEqual(withoutIds(session), [{ kind: 'user', text: 'hi' }, { kind: 'memory' }])
 
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
     assert.deepEqual(withoutIds(only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, { type: 'memory_updated' }]))), withoutIds(session))
 })
 
@@ -97,7 +98,7 @@ test('a message that brought new lists of docs and skills says so below it, afte
     const session = events.reduce((current, event) => only(applyEvent([current], { sessionId: SESSION_ID, event })), say(ready(), 'hi'))
     assert.deepEqual(withoutIds(session), [{ kind: 'user', text: 'hi' }, { kind: 'memory' }, { kind: 'docs' }, { kind: 'skills' }])
 
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
     assert.deepEqual(withoutIds(only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, ...events]))), withoutIds(session))
 })
 
@@ -157,7 +158,7 @@ test('a restored chat looks the same as when it happened', () => {
     const asked = receive(say(ready(), 'hi'), ...events)
     const live = receive(only(choosePermission([asked], asked.id, 'r', 'yes')), end)
 
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
     const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, ...events, { type: 'permission_answer', requestId: 'r', optionId: 'yes' }, end]
     const restored = only(restoreHistory([freeze(saved)], saved.id, entries))
     assert.deepEqual(withoutIds(restored), withoutIds(live))
@@ -166,7 +167,7 @@ test('a restored chat looks the same as when it happened', () => {
 })
 
 test('a turn cut off by closing the app is shown as interrupted', () => {
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
     const restored = only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, TOOL, { type: 'interrupted' }]))
     assert.equal(restored.running, false)
     assert.deepEqual(withoutIds(restored).slice(1), [
@@ -192,8 +193,16 @@ test('the start notice goes away with a new model, not with a new effort', () =>
     assert.equal(only(changeModelSettings([session], session.id, { ...MODEL, modelId: 'm2' })).notice, undefined)
 })
 
+test('a chat shows the agent that was really started, also when that is another one after a retry', () => {
+    const draft = draftSession(PROJECT, GENERAL)
+    const failed = only(finishStarting([say(draft, 'hi')], draft.id, { ok: false, error: 'Codex CLI not found' }))
+    assert.equal(failed.agentId, 'codex')
+    const retried = only(retryStarting([failed], draft.id, undefined))
+    assert.equal(only(finishStarting([retried], draft.id, { ok: true, sessionId: SESSION_ID, agentId: 'antigravity', permissionMode: 'ask' })).agentId, 'antigravity')
+})
+
 test('a message sent while the agent fails to start is sent again on retry', () => {
-    const draft = startingSession(PROJECT, 'general')
+    const draft = draftSession(PROJECT, GENERAL)
     const failed = only(finishStarting([say(draft, 'hi')], draft.id, { ok: false, error: 'Codex CLI not found' }))
     assert.equal(failed.status, 'failed')
     assert.equal(failed.running, false)
@@ -211,7 +220,7 @@ const WARNING: AgentEvent = { type: 'message_delta', text: 'Warning: Under-devel
 
 /** 聊过一轮的旧会话，又发了一条消息，正在恢复 */
 function resuming(): SessionView {
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
     const restored = only(restoreHistory([saved], saved.id, [{ type: 'user', text: 'hi' }, { type: 'message_delta', messageId: 'a', text: 'OK.' }, { type: 'turn_end', reason: 'end_turn' }]))
     assert.equal(unsentMessage(restored), undefined)
     return only(setStatus([say(restored, 'again')], saved.id, 'starting'))
@@ -222,7 +231,7 @@ test('a message still waits to be sent when something arrives while the chat is 
     assert.equal(waiting.items.at(-1)?.kind, 'agent')
     assert.equal(unsentMessage(waiting)?.text, 'again')
 
-    const resumed = only(finishStarting([waiting], waiting.id, { ok: true, sessionId: SESSION_ID, permissionMode: 'ask' }))
+    const resumed = only(finishStarting([waiting], waiting.id, { ok: true, sessionId: SESSION_ID, agentId: 'codex', permissionMode: 'ask' }))
     assert.equal(unsentMessage(resumed)?.text, 'again')
     assert.equal(resumed.running, true)
     // 交出去以后就不再等了，否则会发两次
@@ -303,7 +312,7 @@ test('a saved doc says which side it is on, as of the last change', () => {
 })
 
 test('what a bot saved comes back with the history, also what was undone later', () => {
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
     const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, REMEMBERED, docSaved(), docSaved({ note: 'Last' }), { type: 'turn_end', reason: 'end_turn' }, { type: 'memory_undone', changeId: 'm' }]
     const restored = only(restoreHistory([saved], saved.id, entries))
     const { type: _, ...doc } = docSaved({ note: 'Last' })
@@ -346,7 +355,7 @@ test('a saved memory can be moved to the other side, and undone or moved again f
 })
 
 test('a memory moved earlier comes back where it was moved to', () => {
-    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
     const back: MemoryChange = { after: { text: 'Use pnpm.', by: 'Frontend', shared: true, file: '2.md' }, at: 0 }
     const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, SHARED, REMEMBERED, { type: 'turn_end', reason: 'end_turn' }, { type: 'memory_moved', changeId: 's', change: MOVED }]
     const restore = (...more: HistoryEntry[]) => memoryItems(only(restoreHistory([saved], saved.id, [...entries, ...more])))
@@ -354,4 +363,19 @@ test('a memory moved earlier comes back where it was moved to', () => {
     // 挪了几次，以最后一次为准；之后撤销了也看得出
     const [item] = restore({ type: 'memory_moved', changeId: 's', change: back }, { type: 'memory_undone', changeId: 's' })
     assert.deepEqual([item?.change, item?.undone, item?.sharing], [back, true, true])
+})
+
+test('an agent that leaves a record behind is not started before the first message', () => {
+    assert.equal(draftSession(PROJECT, GENERAL).status, 'starting')
+    const draft = draftSession(PROJECT, { id: 'b', agentId: 'antigravity' })
+    assert.equal(draft.status, 'idle')
+    // 没启动过，所以没有权限和模型，输入框不显示那两个按钮；消息留着，等启动好了再交给它
+    assert.deepEqual([draft.permissionMode, draft.modelSettings], [undefined, undefined])
+    const sent = say(draft, 'Hello')
+    assert.deepEqual([sent.draft, sent.running, sent.sent, unsentMessage(sent)?.text], [false, true, false, 'Hello'])
+})
+
+test('a saved chat stays with the agent it started with', () => {
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'b', agentId: 'antigravity', title: 'hi', folders: PROJECT.folders, permissionMode: 'ask', updatedAt: 1 })
+    assert.equal(saved.agentId, 'antigravity')
 })
