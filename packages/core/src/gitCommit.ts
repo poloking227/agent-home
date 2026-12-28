@@ -1,12 +1,11 @@
-import { copyFile, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { git, type Repository } from './gitSnapshot.ts'
+import { copyIndex, git, type Repository } from './gitSnapshot.ts'
 import { toPathspecs, writeGit } from './gitWrite.ts'
 import { isMerging, listUncommitted, readBranch } from './repositoryState.ts'
 import type { CommitDraft, CommitResult } from './repository.ts'
 import type { Finished } from './runCommand.ts'
-import { isNotFound } from './storage.ts'
 
 /** 提交用户选的文件。没做成的话，分支和暂存区都变回原来的样子 */
 
@@ -49,14 +48,14 @@ export async function commitFiles(repository: Repository, draft: CommitDraft, se
         if (await exists(lock)) return fail('failed', 'Another program is using this Git repository. Try again in a moment.')
         const folder = await mkdtemp(path.join(tmpdir(), 'agent-home-commit-'))
         const backup = path.join(folder, 'index')
-        const hasIndex = await copyFile(repository.indexFile, backup).then(() => true, (error: unknown) => (isNotFound(error) ? false : Promise.reject(error)))
+        await copyIndex(repository.indexFile, backup)
         /** 变回原来的样子 */
         const restore = async (): Promise<void> => {
             if (killed) await rm(lock, { force: true })
             if (draft.newBranch !== undefined) await leaveBranch(repository, draft.newBranch, before)
-            if (hasIndex) {
-                // 先放到旁边再改名，不会留下半截的
-                await copyFile(backup, `${repository.indexFile}.agent-home`)
+            if (await exists(backup)) {
+                // 先放到旁边再改名，不会留下半截的。要用 copyIndex：修改时间变新的话，git 会以为同一秒里改过的别的文件没有变
+                await copyIndex(backup, `${repository.indexFile}.agent-home`)
                 await rename(`${repository.indexFile}.agent-home`, repository.indexFile)
             } else await rm(repository.indexFile, { force: true })
         }

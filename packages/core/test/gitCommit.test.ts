@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile, rm } from 'node:fs/promises'
+import { readFile, rm, stat, utimes } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { toFreeBranchName } from '../src/gitCommit.ts'
@@ -93,6 +93,23 @@ test('when a check fails, nothing is committed and the branch and the index are 
     assert.deepEqual(await readFile(path.join(app, '.git', 'index')), index)
     assert.equal(ask('symbolic-ref', '--short', 'HEAD'), 'main')
     assert.equal(ask('branch', '--format=%(refname:short)'), 'main')
+})
+
+test('after a failed commit, Git still sees what changed in the other files', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, write, hook, commitChosen, ask, app } = opened
+    // git 只比较时间的秒和大小。同一秒里改的、大小又没变的，它靠 index 的修改时间知道要重新读一遍内容
+    git('config', 'core.trustctime', 'false')
+    const file = path.join(app, 'b.txt')
+    const { mtime } = await stat(file)
+    await write('b.txt', 'c\n')
+    await utimes(file, mtime, mtime)
+    await utimes(path.join(app, '.git', 'index'), mtime, mtime)
+    await write('a.txt', 'changed\n')
+    await hook('pre-commit', 'exit 1')
+    assert.equal((await commitChosen({ files: ['a.txt'] })).result.ok, false)
+    assert.deepEqual(ask('diff', '--name-only').split('\n'), ['a.txt', 'b.txt'])
 })
 
 test('a check sees the chosen files staged and can add its own fixes', async (t) => {

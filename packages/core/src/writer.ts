@@ -42,10 +42,10 @@ export function commitPrompt({ files, patch, recent, branches }: CommitContext):
         'Write the message for one git commit. You have everything you need below: do not run commands and do not read files.',
         'Answer with one JSON object and nothing else: {"subject": "...", "body": "...", "branch": "..."}',
         [
+            '- Language: write the subject and the body in the language that most of the recent commit messages below are written in. If they are in Chinese, write Chinese. If there are none, write English. Follow their style too, like prefixes.',
             '- subject: what the commit does, one line, at most 72 characters, no period at the end.',
             '- body: why, or what a reviewer needs to know, in a few short lines. Leave it empty when the subject says it all.',
             '- branch: a short name for a branch with this change, in English, lower case, words joined with hyphens. Follow the style of the recent branches.',
-            '- Use the language and the style of the recent commit messages. If there are none, write plain English.',
             '- Say only what the changes show. Do not mention tests or results you cannot see. Do not add a signature, and do not say that an AI wrote it.',
         ].join('\n'),
         DATA_NOTE,
@@ -64,9 +64,9 @@ export function pullRequestPrompt({ branch, into, commits, patch, template, rece
         'Write the title and the description of a pull request. You have everything you need below: do not run commands and do not read files.',
         'Answer with one JSON object and nothing else: {"title": "...", "body": "..."}',
         [
+            '- Language: write the title and the body in the language that the commits below are written in. If they are in Chinese, write Chinese.',
             '- title: what the pull request does, one line, at most 72 characters, no period at the end. Follow the style of the recent commit messages.',
             template ? '- body: Markdown. Fill in the template of the repository, keep its headings and drop its comments. Leave out a part when nothing below tells you what to write there.' : '- body: Markdown. First what changes for the people who use it and why, then what a reviewer should look at. Short lists, no filler.',
-            '- Use the language of the commits.',
             '- Say only what the commits and the changes show. If they do not say that something was tested, do not claim it was. Do not add a signature, and do not say that an AI wrote it.',
         ].join('\n'),
         DATA_NOTE,

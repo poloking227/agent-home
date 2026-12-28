@@ -205,8 +205,8 @@ export function gitEnv(repository: Repository, index: string, objects: string): 
     return { GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted }
 }
 
-/** 复制一份 index。修改时间也要一样：git 靠它判断一个文件是不是刚写完 index 就又改了，要不要重新读一遍内容 */
-async function copyIndex(from: string, to: string): Promise<void> {
+/** 复制一份 index，没有的话什么也不做。修改时间也要一样：git 靠它判断一个文件是不是刚写完 index 就又改了，要不要重新读一遍内容 */
+export async function copyIndex(from: string, to: string): Promise<void> {
     try {
         const { atimeMs, mtimeMs } = await stat(from)
         await copyFile(from, to)
