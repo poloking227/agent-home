@@ -1,0 +1,228 @@
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { applyChanges, describeFile, diffFile, keepContent, openChangesFolder, readChanges, readState, saveChanges, type FileState, type StoredFile } from './changeFiles.ts'
+import type { ChangedFile, UndoChangesResult } from './changes.ts'
+import type { DiffLine } from './doc.ts'
+import type { ChangesNotRecordedEvent, FilesChangedEvent } from './event.ts'
+import { compareSnapshots, findRepositories, inBatches, MAX_FILE_BYTES, takeSnapshot, writeOldFiles, type Snapshot, type SnapshotChange } from './gitSnapshot.ts'
+import type { HistoryEntry } from './savedSession.ts'
+
+/**
+ * 每一轮改了哪些文件：一轮开始和结束时，各记一次项目的文件夹里那些 git 仓库的样子，比较出来。
+ * 不看 agent 报告的，那样会漏掉命令改的。反过来，这期间别人改的也会算进来，分不开，所以界面上不说是谁改的。
+ */
+
+/** 记一次最多等这么久，超过了就不记这一轮。开始时用户在等消息发出去，结束时在等这一轮结束，都不能卡住 */
+const BEGIN_LIMIT_MS = 5_000
+const FINISH_LIMIT_MS = 10_000
+/** 一轮改了比这还多的文件，就不记了 */
+const MAX_FILES = 2_000
+
+const TEMPORARY = 'agent-home-turn-'
+
+/** 正在进行的一轮。界面以外的地方只管拿着它，交给 finish 或者 cancel */
+export type RunningTurn = {
+    /** 涉及哪些仓库。还没找完时没有，这时当作哪个都可能 */
+    roots?: Set<string>
+    /** 这些仓库里，这期间别的会话也有一轮在进行 */
+    shared: Set<string>
+    /** 每个仓库开始时的样子，没记下来的是 undefined。键是仓库的文件夹 */
+    snapshots: Map<string, Snapshot | undefined>
+    /** 连有哪些仓库都没找出来 */
+    failed?: true
+    /** 放临时文件的地方 */
+    folder?: string
+}
+
+export class TurnChanges {
+    private readonly running = new Set<RunningTurn>()
+    /** 正在撤销的。撤销到一半时不能开始记 */
+    private applying: Promise<unknown> = Promise.resolve()
+    private readonly limits: { begin: number; finish: number }
+
+    constructor(limits = { begin: BEGIN_LIMIT_MS, finish: FINISH_LIMIT_MS }) {
+        this.limits = limits
+    }
+
+    /** 一轮开始之前调用，记下现在的样子。不会失败，没记下来的话 finish 时会说明。之后一定要交给 finish 或者 cancel */
+    async begin(folders: string[]): Promise<RunningTurn> {
+        const turn: RunningTurn = { shared: new Set(), snapshots: new Map() }
+        this.running.add(turn)
+        const signal = AbortSignal.timeout(this.limits.begin)
+        try {
+            await this.applying
+            const repositories = await findRepositories(folders, signal)
+            turn.roots = new Set(repositories.map(({ root }) => root))
+            this.markShared(turn)
+            if (repositories.length === 0) return turn
+            const folder = (turn.folder = await realpath(await mkdtemp(path.join(tmpdir(), TEMPORARY))))
+            await Promise.all(
+                repositories.map(async (repository, index) => {
+                    // 先占一个位置：没记下来的也要留着，结束时才知道要说明；几个仓库的顺序也和项目里的一样
+                    turn.snapshots.set(repository.root, undefined)
+                    try {
+                        turn.snapshots.set(repository.root, await takeSnapshot(repository, path.join(folder, String(index)), signal))
+                    } catch (error) {
+                        console.warn(`[changes] could not record ${repository.root} before the turn:`, error)
+                    }
+                }),
+            )
+        } catch (error) {
+            console.warn('[changes] could not record the folders before the turn:', error)
+            turn.failed = true
+        }
+        return turn
+    }
+
+    /**
+     * 一轮结束以后调用，返回要告诉界面的事件，一个仓库一个，没有变化的仓库没有。不会失败。
+     * @param folder 会话放改动的文件夹，见 SessionStore.changesFolder。会话没有保存下来的没有，这时也没有地方放改动
+     */
+    async finish(turn: RunningTurn, folder: string | undefined): Promise<(FilesChangedEvent | ChangesNotRecordedEvent)[]> {
+        try {
+            if (turn.failed) return [{ type: 'changes_not_recorded' }]
+            const signal = AbortSignal.timeout(this.limits.finish)
+            const events = await Promise.all(
+                [...turn.snapshots].map(async ([root, before]): Promise<(FilesChangedEvent | ChangesNotRecordedEvent)[]> => {
+                    // 只有一个仓库时不用写是哪个
+                    const repo = turn.snapshots.size > 1 ? { repo: path.basename(root) } : {}
+                    try {
+                        if (!before || folder === undefined) return [{ type: 'changes_not_recorded', ...repo }]
+                        const { id, files } = await record(before, [...turn.snapshots.keys()], folder, signal)
+                        if (files.length === 0) return []
+                        return [{ type: 'files_changed', changeId: id, folder: root, ...repo, files, ...(turn.shared.has(root) && { others: true }) }]
+                    } catch (error) {
+                        console.warn(`[changes] could not record what changed in ${root}:`, error)
+                        return [{ type: 'changes_not_recorded', ...repo }]
+                    }
+                }),
+            )
+            return events.flat()
+        } finally {
+            await this.cancel(turn)
+        }
+    }
+
+    /** 这一轮不用记了，比如消息没有发出去，或者会话关掉了 */
+    async cancel(turn: RunningTurn): Promise<void> {
+        this.running.delete(turn)
+        if (turn.folder !== undefined) await rm(turn.folder, { recursive: true, force: true }).catch((error: unknown) => console.warn('[changes] could not remove the temporary files:', error))
+    }
+
+    /** 改动里第 file 个文件具体改了什么，读不出来时抛出错误 */
+    async diff(folder: string, changeId: string, file: number): Promise<DiffLine[]> {
+        const stored = (await readChanges(folder, changeId)).files[file]
+        if (!stored) throw new Error('There is no such file in these changes')
+        return diffFile(folder, stored)
+    }
+
+    /** 撤销一轮里一个仓库的改动，redo 是再改回来。过多久都可以。成功的话还返回动了哪些文件，完整路径 */
+    async apply(folder: string, changeId: string, redo: boolean): Promise<{ result: UndoChangesResult; files: string[] }> {
+        const work = this.applying.then(async (): Promise<{ result: UndoChangesResult; files: string[] }> => {
+            try {
+                const changes = await readChanges(folder, changeId)
+                if ([...this.running].some(({ roots }) => !roots || roots.has(changes.root))) return { result: { ok: false, problem: 'busy' }, files: [] }
+                return { result: await applyChanges(folder, changes, redo), files: changes.files.flatMap(({ path: file, from }) => [from, file].filter((item) => item !== undefined).map((item) => path.join(changes.root, item))) }
+            } catch (error) {
+                console.error('[changes] could not read the changes:', error)
+                return { result: { ok: false, problem: 'failed' }, files: [] }
+            }
+        })
+        this.applying = work
+        return work
+    }
+
+    /** 同一个仓库里有别的一轮在进行，两边都记下来 */
+    private markShared(turn: RunningTurn): void {
+        for (const other of this.running) {
+            if (other === turn) continue
+            for (const root of turn.roots ?? []) {
+                if (!other.roots?.has(root)) continue
+                turn.shared.add(root)
+                other.shared.add(root)
+            }
+        }
+    }
+}
+
+/** 上次突然退出时留下来的临时文件，里面有用户的代码，启动 App 时清理掉。一天以内的不动：可能有另一个 App 正在用 */
+export async function removeOldSnapshots(folder = tmpdir()): Promise<void> {
+    const names = await readdir(folder).catch(() => [])
+    for (const name of names.filter((item) => item.startsWith(TEMPORARY))) {
+        const full = path.join(folder, name)
+        const info = await stat(full).catch(() => undefined)
+        if (info && Date.now() - info.mtimeMs > 24 * 60 * 60 * 1000) await rm(full, { recursive: true, force: true }).catch(() => {})
+    }
+}
+
+/** 比较出改了什么，把前后的内容存下来 */
+async function record(before: Snapshot, roots: string[], folder: string, signal: AbortSignal): Promise<{ id: string; files: ChangedFile[] }> {
+    const { repository } = before
+    const work = path.dirname(before.index)
+    const after = await takeSnapshot(repository, work, signal, before)
+    const id = randomUUID()
+    if (after.tree === before.tree && before.skipped.size === 0 && after.skipped.size === 0) return { id, files: [] }
+    const changes = await compareSnapshots(before, after, signal)
+    if (changes.length === 0) return { id, files: [] }
+    if (changes.length > MAX_FILES) throw new Error(`Too many files changed: ${changes.length}`)
+
+    const oldFolder = path.join(work, 'old')
+    const written = await writeOldFiles(before, changes, oldFolder, signal)
+    await openChangesFolder(folder)
+    const recorded = new Map<SnapshotChange, { shown: ChangedFile; stored: StoredFile }>()
+    await inBatches(changes, async (change) => {
+        signal.throwIfAborted()
+        const { path: file, from, skipped } = change
+        const oldPath = from ?? file
+        const old = change.before && written.has(oldPath) ? (await readState(path.join(oldFolder, oldPath)))?.data : undefined
+        const now = change.after && !skipped ? await readNew(path.join(repository.root, file)) : undefined
+        // 有一边的内容没有的话，既看不了也撤销不了，另一边也不用存
+        const isKept = (!change.before || old !== undefined) && (!change.after || now !== undefined)
+        const keep = async (mode: SnapshotChange['before'], data: Buffer | undefined): Promise<FileState | undefined> => mode && { mode, ...(isKept && data && { hash: await keepContent(folder, data) }) }
+        const shown: ChangedFile = {
+            path: file,
+            ...(from !== undefined && { from }),
+            ...(!change.before && { kind: 'new' as const }),
+            ...(!change.after && { kind: 'deleted' as const }),
+            ...(isKept ? describeFile(old, now) : { look: 'large' as const }),
+        }
+        recorded.set(change, { shown, stored: { path: file, from, before: await keep(change.before, old), after: await keep(change.after, now) } })
+    })
+    const all = changes.flatMap((change) => recorded.get(change) ?? [])
+    const only = repository.only.map((item) => path.join(repository.root, item))
+    await saveChanges(folder, id, { root: repository.root, keep: [...roots, ...only], files: all.map(({ stored }) => stored) })
+    return { id, files: all.map(({ shown }) => shown) }
+}
+
+async function readNew(file: string): Promise<Buffer | undefined> {
+    const info = await stat(file).catch(() => undefined)
+    // 刚记完又变大了，很少见
+    if (info && info.size > MAX_FILE_BYTES) return undefined
+    return (await readState(file))?.data
+}
+
+/** 一次还没告诉 agent 的撤销，或者再改回来。files 是完整路径 */
+export type Reverted = { files: string[]; undone: boolean }
+
+/**
+ * 最后一条用户消息之后撤销了哪些改动，恢复会话时用：那时 agent 没有启动，还不知道。
+ * 键是改动的 id。撤销了又改回来的不算
+ */
+export function findReverted(entries: HistoryEntry[]): Map<string, Reverted> {
+    const known = new Map<string, string[]>()
+    const reverted = new Map<string, Reverted>()
+    for (const entry of entries) {
+        if (entry.type === 'user') reverted.clear()
+        if (entry.type === 'files_changed') known.set(entry.changeId, entry.files.flatMap(({ path: file, from }) => [from, file].filter((item) => item !== undefined).map((item) => path.join(entry.folder, item))))
+        if (entry.type === 'changes_undone' || entry.type === 'changes_redone') addReverted(reverted, entry.changeId, { files: known.get(entry.changeId) ?? [], undone: entry.type === 'changes_undone' })
+    }
+    return reverted
+}
+
+/** 记下一次撤销或者再改回来。和还没告诉 agent 的那次正好抵消的话，就不用说了 */
+export function addReverted(reverted: Map<string, Reverted>, changeId: string, next: Reverted): void {
+    if (reverted.has(changeId) && reverted.get(changeId)?.undone !== next.undone) reverted.delete(changeId)
+    else reverted.set(changeId, next)
+}

@@ -2,8 +2,10 @@ import type {
     AgentEvent,
     AgentId,
     Bot,
+    ChangesUndoneEvent,
     CreateSessionResult,
     DocSavedEvent,
+    FilesChangedEvent,
     HistoryEntry,
     MemoryChange,
     MemoryMovedEvent,
@@ -16,6 +18,7 @@ import type {
     SavedSession,
     SessionEvent,
     ToolCallKind,
+    UndoChangesResult,
     UndoMemoryResult,
 } from '@agent-home/core'
 import { AGENTS } from '../agents.ts'
@@ -57,6 +60,13 @@ export type ChatItem =
     | { kind: 'saved-memory'; id: string; change: MemoryChange; sharing?: true; undone?: true; problem?: 'changed' | 'failed' | 'moveChanged' | 'moveFailed' | 'notSharing' }
     /** bot 新建或修改了一篇文档，一轮里同一篇只有一项 */
     | { kind: 'saved-doc'; id: string; doc: Omit<DocSavedEvent, 'type'> }
+    /**
+     * 一轮里一个仓库改了的文件，id 就是 changeId。undone 表示用户已经撤销了；
+     * problem 是刚才没撤销成的原因，已经撤销了的话是没改回来的原因
+     */
+    | { kind: 'changes'; id: string; change: Omit<FilesChangedEvent, 'type' | 'changeId'>; undone?: true; problem?: Extract<UndoChangesResult, { ok: false }> }
+    /** 上面这一轮改了哪些文件没有记下来。repo 的含义见 FilesChangedEvent */
+    | { kind: 'not-recorded'; id: string; repo?: string }
 
 /** 和某个 bot 的一次会话，以及它的全部聊天记录 */
 export type SessionView = {
@@ -133,7 +143,7 @@ export function applyEvent(sessions: SessionView[], { sessionId, event }: Sessio
     return sessions.map((session) => (session.sessionId === sessionId ? applyToSession(session, event) : session))
 }
 
-function applyToSession(session: SessionView, event: SessionEvent['event'] | MemoryUndoneEvent | MemoryMovedEvent): SessionView {
+function applyToSession(session: SessionView, event: SessionEvent['event'] | MemoryUndoneEvent | MemoryMovedEvent | ChangesUndoneEvent): SessionView {
     switch (event.type) {
         case 'message_delta':
             return appendText(session, 'agent', event.messageId, event.text)
@@ -185,6 +195,15 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
             return changeSavedMemory(session, event.changeId, { change: event.change, problem: undefined })
         case 'doc_saved':
             return saveDocItem(session, event)
+        case 'files_changed': {
+            const { type: _, changeId, ...change } = event
+            return { ...session, items: [...session.items, { kind: 'changes', id: changeId, change }] }
+        }
+        case 'changes_not_recorded':
+            return { ...session, items: [...session.items, { kind: 'not-recorded', id: makeId('not-recorded'), ...(event.repo !== undefined && { repo: event.repo }) }] }
+        case 'changes_undone':
+        case 'changes_redone':
+            return changeFiles(session, event.changeId, { undone: event.type === 'changes_undone' ? true : undefined, problem: undefined })
         default: {
             const unreachable: never = event
             return unreachable
@@ -194,6 +213,10 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
 
 function changeSavedMemory(session: SessionView, changeId: string, change: Partial<Pick<Extract<ChatItem, { kind: 'saved-memory' }>, 'change' | 'undone' | 'problem'>>): SessionView {
     return { ...session, items: session.items.map((item) => (item.kind === 'saved-memory' && item.id === changeId ? { ...item, ...change } : item)) }
+}
+
+function changeFiles(session: SessionView, changeId: string, change: Partial<Pick<Extract<ChatItem, { kind: 'changes' }>, 'undone' | 'problem'>>): SessionView {
+    return { ...session, items: session.items.map((item) => (item.kind === 'changes' && item.id === changeId ? { ...item, ...change } : item)) }
 }
 
 /** 一轮里对同一篇改几次，历史里是同一版，所以换掉前面那一项，不多加一行 */
@@ -351,6 +374,14 @@ export function addUserMessage(sessions: SessionView[], id: string, text: string
 export function finishUndo(sessions: SessionView[], id: string, changeId: string, result: UndoMemoryResult): SessionView[] {
     const change = result.ok ? { undone: true as const, problem: undefined } : { problem: result.changed ? ('changed' as const) : ('failed' as const) }
     return sessions.map((session) => (session.id === id ? changeSavedMemory(session, changeId, change) : session))
+}
+
+/** 撤销一轮的改动，或者再改回来（redo）有结果了。id 是界面自己的 id */
+export function finishUndoChanges(sessions: SessionView[], id: string, changeId: string, redo: boolean, result: UndoChangesResult): SessionView[] {
+    return sessions.map((session) => {
+        if (session.id !== id) return session
+        return result.ok ? applyToSession(session, { type: redo ? 'changes_redone' : 'changes_undone', changeId }) : changeFiles(session, changeId, { problem: result })
+    })
 }
 
 /** 把一条记忆挪到另一边有结果了。挪成了就换成挪过以后的 change，之后撤销和再挪都用它。id 是界面自己的 id */

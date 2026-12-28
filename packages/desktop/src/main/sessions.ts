@@ -1,18 +1,25 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentId, Bot, CreateSessionResult, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, Bot, CreateSessionResult, DiffLine, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
 import {
+    addReverted,
     AgentSession,
     Briefing,
     chatInstructions,
     describeMissing,
+    findReverted,
     isMemoryChange,
     isPermissionMode,
     ProjectTools,
+    removeOldSnapshots,
+    revertedNote,
     SessionGoneError,
+    TurnChanges,
     type KnownNotes,
     type NamedFolder,
     type ProjectNotes,
+    type Reverted,
+    type RunningTurn,
     type SessionOptions,
     type SessionRecorder,
     type StoredSession,
@@ -60,6 +67,12 @@ type OpenSession = SessionInfo & {
     recorder?: SessionRecorder
     /** 正在为发消息做准备（保存会话），消息还没交给 agent。这期间用户点了停止就变成 stopped */
     preparing?: 'waiting' | 'stopped'
+    /** 正在进行的这一轮，结束时用它比较出改了哪些文件 */
+    turn?: RunningTurn
+    /** agent 说这一轮结束了，但是还在比较改了哪些文件，等比较完再告诉网页 */
+    ending?: Extract<SessionEvent['event'], { type: 'turn_end' }>
+    /** 用户撤销了、还没告诉 agent 的改动，键是改动的 id */
+    reverted: Map<string, Reverted>
     /** 会话、bot 或项目被删掉了，不只是关闭 */
     deleted?: boolean
 }
@@ -72,7 +85,12 @@ type SessionPlan = {
     role?: string
     /** 恢复会话时，agent 上次知道的记忆、文档列表和 skill 列表，null 是说不准。新会话没有 */
     known?: KnownNotes
+    /** 见 OpenSession.reverted。新会话没有 */
+    reverted?: Map<string, Reverted>
 }
+
+/** 比较每一轮改了哪些文件，撤销也在这里。所有会话共用一个，才知道有没有别的会话在同一个仓库里干活 */
+const turnChanges = new TurnChanges()
 
 /** 所有开着的会话，键是 sessionId */
 const sessions = new Map<string, OpenSession>()
@@ -100,6 +118,8 @@ const watchedOwners = new WeakSet<WebContents>()
  * 要在创建窗口之前调用（和 ping、pick-folder 一样），网页一加载就可能发请求。
  */
 export function registerSessionHandlers(): void {
+    void removeOldSnapshots()
+
     ipcMain.handle('agent-home:create-session', async (event, projectId: unknown, botId: unknown): Promise<CreateSessionResult> => {
         if (typeof projectId !== 'string' || typeof botId !== 'string') {
             return { ok: false, error: 'Invalid project or bot' }
@@ -135,7 +155,9 @@ export function registerSessionHandlers(): void {
             const options = { ...choice, agentId: saved.agentId, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
             const { memory = '', docs = '', skills = '', saving = '' } = saved
-            return { options, role: saved.instructions, known: { memory, docs, skills, saving } }
+            // 没有启动期间，用户可能撤销过改动。读不出来就不说，不能因为这个就接不上
+            const history = await sessionStore.readHistory(projectId, sessionId).catch(() => [])
+            return { options, role: saved.instructions, known: { memory, docs, skills, saving }, reverted: findReverted(history) }
         })
     })
 
@@ -162,9 +184,10 @@ export function registerSessionHandlers(): void {
         if (typeof text !== 'string') {
             throw new Error('Invalid message text')
         }
-        if (open.preparing || open.session.busy) throw new Error('The previous turn is still running')
+        if (open.preparing || open.turn || open.session.busy) throw new Error('The previous turn is still running')
         open.preparing = 'waiting'
-        const [memory, docs, skills, docsFolder, isCommand] = await Promise.all([
+        const [turn, memory, docs, skills, docsFolder, isCommand] = await Promise.all([
+            turnChanges.begin(open.session.folders),
             memoryForAgent(open.projectId),
             docsForAgent(open.projectId),
             skillsForAgent(open.projectId, open.session.folders),
@@ -175,6 +198,7 @@ export function registerSessionHandlers(): void {
         // 重新读一遍再清掉：等待期间用户可能点了停止
         const stopped = isStopped(open)
         open.preparing = undefined
+        if (stopped || sessions.get(open.id) !== open) await turnChanges.cancel(turn)
         if (sessions.get(open.id) !== open) {
             // 保存期间会话被删掉了，刚存的也要删。只是窗口关了的话留着，下次打开会写明没跑完
             if (open.deleted) await sessionStore.delete(open.projectId, open.id)
@@ -190,10 +214,15 @@ export function registerSessionHandlers(): void {
         const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update(latest))
         for (const event of update?.events ?? []) open.send(event)
         if (skills) open.session.namedFolders = namedFoldersOf([docsFolder, docs.teamFolder], skills.folders)
+        // 命令同样不能带，留到下一条
+        const reverted = isCommand ? undefined : revertedNote([...open.reverted.values()])
+        if (!isCommand) open.reverted.clear()
+        const note = [update?.note, reverted].filter((part) => part !== undefined).join('\n\n') || undefined
         open.tools.startTurn()
+        open.turn = turn
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
-        open.session.prompt(text, update?.note).catch((error: unknown) => {
+        open.session.prompt(text, note).catch((error: unknown) => {
             console.error('[sessions] sendPrompt failed:', error)
         })
     })
@@ -226,6 +255,25 @@ export function registerSessionHandlers(): void {
             console.error('[sessions] moving a memory failed:', error)
             return { ok: false, error: 'The memory could not be moved.' }
         }
+    })
+
+    ipcMain.handle('agent-home:diff-change', async (_event, projectId: unknown, sessionId: unknown, changeId: unknown, file: unknown): Promise<DiffLine[]> => {
+        const folder = changesFolderOf(projectId, sessionId)
+        if (folder === undefined || typeof changeId !== 'string' || typeof file !== 'number') throw new Error('Invalid changes')
+        return turnChanges.diff(folder, changeId, file)
+    })
+
+    ipcMain.handle('agent-home:undo-changes', async (_event, projectId: unknown, sessionId: unknown, changeId: unknown, redo: unknown): Promise<UndoChangesResult> => {
+        const folder = changesFolderOf(projectId, sessionId)
+        if (folder === undefined || typeof projectId !== 'string' || typeof sessionId !== 'string' || typeof changeId !== 'string' || typeof redo !== 'boolean') return { ok: false, problem: 'failed' }
+        const { result, files } = await turnChanges.apply(folder, changeId, redo)
+        if (!result.ok) return result
+        // 会话没有开着也要记下来，和撤销记忆时一样。开着的还要告诉 agent，没开着的恢复时会从聊天记录里找出来
+        const open = sessions.get(sessionId)
+        const recorder = open?.recorder ?? sessionStore.recorder(projectId, sessionId)
+        recorder.add({ type: redo ? 'changes_redone' : 'changes_undone', changeId })
+        if (open) addReverted(open.reverted, changeId, { files, undone: !redo })
+        return result
     })
 
     ipcMain.handle('agent-home:respond-permission', (event, sessionId: unknown, requestId: unknown, optionId: unknown) => {
@@ -299,6 +347,8 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     const send: OpenSession['send'] = (agentEvent) => {
         // 关闭以后就不再记录了：App 退出时中断的那一轮，不能记成用户自己点了停止
         const open = sessions.get(id)
+        // 先比较出改了哪些文件，再告诉网页这一轮结束了：晚了的话，用户可能已经发了下一条，这些改动就不知道算哪一轮的
+        if (open?.turn && !open.ending && agentEvent.type === 'turn_end') return void track(endTurn(open, open.turn, agentEvent))
         open?.recorder?.add(agentEvent)
         if (open && agentEvent.type === 'turn_end') changeBriefing(open, () => open.briefing.turnEnded(agentEvent.reason))
         // 窗口关掉后 webContents 就销毁了，再 send 会报错
@@ -312,7 +362,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     const starting = new AbortController()
     startingSessions.set(starting, info)
     try {
-        const { options, role, known } = await prepare()
+        const { options, role, known, reverted = new Map<string, Reverted>() } = await prepare()
         const [memory, docs, skills, docsFolder] = await Promise.all([
             memoryForAgent(info.projectId),
             docsForAgent(info.projectId),
@@ -344,7 +394,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
         const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
-        const open: OpenSession = { ...info, session, agentId: options.agentId, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder }
+        const open: OpenSession = { ...info, session, agentId: options.agentId, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder, reverted }
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
@@ -357,6 +407,23 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     } finally {
         startingSessions.delete(starting)
     }
+}
+
+/** 一轮结束了：告诉网页改了哪些文件，再告诉它这一轮结束 */
+async function endTurn(open: OpenSession, turn: RunningTurn, end: NonNullable<OpenSession['ending']>): Promise<void> {
+    open.ending = end
+    const events = await turnChanges.finish(turn, open.recorder && sessionStore.changesFolder(open.projectId, open.id))
+    // 等的时候关掉了，closeSession 已经记下来了
+    const isOpen = sessions.get(open.id) === open
+    if (isOpen) for (const event of events) open.send(event)
+    open.send(end)
+    open.turn = undefined
+    open.ending = undefined
+}
+
+/** 会话放改动的文件夹。参数来自网页，格式不对时是 undefined */
+function changesFolderOf(projectId: unknown, sessionId: unknown): string | undefined {
+    return typeof projectId === 'string' && typeof sessionId === 'string' ? sessionStore.changesFolder(projectId, sessionId) : undefined
 }
 
 /** 步骤里要换成名字的文件夹：项目的文档，自己的和团队的写法一样，和选用的 skill */
@@ -465,6 +532,11 @@ function requireSession(event: IpcMainInvokeEvent, sessionId: unknown): OpenSess
 function closeSession(sessionId: string): void {
     const open = sessions.get(sessionId)
     if (!open) return
+    if (open.ending) {
+        // 这一轮已经做完了，只是还没比较完改了哪些文件。不记的话，下次打开会以为没有做完
+        if (open.turn?.snapshots.size) open.recorder?.add({ type: 'changes_not_recorded' })
+        open.recorder?.add(open.ending)
+    } else if (open.turn) void track(turnChanges.cancel(open.turn))
     open.recorder?.flush()
     // 先去掉再关闭：关闭时还会发出一个 turn_end，那时已经找不到会话，就不会记下来
     sessions.delete(sessionId)

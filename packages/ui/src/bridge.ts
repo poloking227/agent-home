@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoMemoryResult } from '@agent-home/core'
+import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
 import { isSameDoc, refOf } from './docs/docRef.ts'
 import { moveAt } from './memory/memoryEdit.ts'
 
@@ -132,6 +132,16 @@ export async function undoMemory(projectId: string, sessionId: string, saved: Me
 export async function moveMemory(projectId: string, sessionId: string, saved: MemorySavedEvent): Promise<MoveMemoryResult> {
     const { change } = saved
     return window.agentHome?.moveMemory(projectId, sessionId, saved) ?? { ok: true, change: { ...change, after: change.after && moveAt([change.after], 0)[0] } }
+}
+
+/** 某一轮里第 file 个文件具体改了什么。在浏览器里预览时没有会话，用不到 */
+export async function diffChange(projectId: string, sessionId: string, changeId: string, file: number): Promise<DiffLine[]> {
+    return window.agentHome?.diffChange(projectId, sessionId, changeId, file) ?? []
+}
+
+/** 撤销某一轮里一个仓库的改动，redo 是再改回来。在浏览器里预览时没有会话，用不到 */
+export async function undoChanges(projectId: string, sessionId: string, changeId: string, redo: boolean): Promise<UndoChangesResult> {
+    return window.agentHome?.undoChanges(projectId, sessionId, changeId, redo) ?? { ok: true }
 }
 
 /**

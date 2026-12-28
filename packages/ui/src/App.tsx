@@ -1,7 +1,7 @@
 import type { Bot, FoundDoc, Project } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { AGENTS } from './agents'
-import { findDoc, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
+import { diffChange, findDoc, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
@@ -340,6 +340,8 @@ export function App() {
                     onUndoMemory={(changeId) => chat.undo(session.id, changeId)}
                     onMoveMemory={(changeId) => chat.moveSaved(session.id, changeId)}
                     onOpenDoc={(doc) => openSavedDoc(project, doc)}
+                    onLoadChange={(changeId, file) => diffChange(session.projectId, session.sessionId ?? '', changeId, file)}
+                    onUndoChanges={(changeId, redo) => chat.undoFiles(session.id, changeId, redo)}
                     onChangePermissionMode={(mode) => void chat.changeMode(session, mode)}
                     onChangeModel={(modelId) => void chat.changeModel(session, modelId)}
                     onChangeEffort={(effortId) => void chat.changeEffort(session, effortId)}

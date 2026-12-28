@@ -195,6 +195,27 @@ function updateNote(
     return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
 }
 
+/** 说到的文件最多列这么多个 */
+const MAX_NOTED_FILES = 100
+
+/**
+ * 用户在界面上撤销了以前某几轮改的文件，或者又改了回来，和下一条消息一起告诉 agent：不说的话，它会以为文件还是它记得的样子。
+ * 不说是谁改的，见 FilesChangedEvent。没有要说的时候返回 undefined
+ */
+export function revertedNote(reverted: { files: string[]; undone: boolean }[]): string | undefined {
+    const parts = [true, false].flatMap((undone) => {
+        const files = [...new Set(reverted.filter((item) => item.undone === undone).flatMap((item) => item.files))]
+        if (files.length === 0) return []
+        const more = files.length > MAX_NOTED_FILES ? `\n- and ${files.length - MAX_NOTED_FILES} more` : ''
+        const list = `${files.slice(0, MAX_NOTED_FILES).map((file) => `- ${file}`).join('\n')}${more}`
+        return undone
+            ? [`The user undid the file changes from an earlier turn. These files are back to what they were before that turn, and files that were new are gone:\n${list}`]
+            : [`The user brought back file changes from an earlier turn that they had undone. These files are again what they were after that turn:\n${list}`]
+    })
+    if (parts.length === 0) return undefined
+    return `[Sent by the Agent Home app, not typed by the user] ${parts.join('\n\n')}\n\nThe user did this on purpose. Do not make these changes again unless the user asks for it, and read a file again before you rely on what is in it. Do not reply to this note. The message from the user follows.`
+}
+
 /** 记着 agent 知道的是哪一份，决定要不要再告诉它。记忆、文档的列表、skill 的列表和存东西的规则各用一个 */
 class Known {
     /** 这次启动 agent 时，写在启动说明里的那份 */

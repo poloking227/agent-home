@@ -1,3 +1,4 @@
+import type { ChangedFile } from './changes'
 import type { DocVersion } from './doc'
 import type { MemoryChange } from './memory'
 
@@ -137,10 +138,34 @@ export type DocSavedEvent = {
 }
 
 /**
+ * 这一轮里一个 git 仓库的文件变了，界面显示成一张卡片。一轮结束时由主进程发出，在 turn_end 之前，一个仓库一个，没有变化的不发。
+ * 是比较前后的文件夹得出来的，运行命令改的也算，这期间用户自己和别的程序改的也在里面，所以不能说成都是 bot 改的。
+ */
+export type FilesChangedEvent = {
+    type: 'files_changed'
+    /** 用来看具体的改动和撤销 */
+    changeId: string
+    /** 仓库的文件夹，完整路径 */
+    folder: string
+    /** 仓库的名字。项目里只有一个仓库时没有，不用写 */
+    repo?: string
+    /** 至少有一个，按路径排 */
+    files: ChangedFile[]
+    /** 这期间别的会话也在这个仓库里干活 */
+    others?: true
+}
+
+/** 这一轮改了什么没有记下来，比如等得太久。和 files_changed 一样在 turn_end 之前发出，界面要写明，不能让人以为什么都没改。repo 的含义也一样 */
+export type ChangesNotRecordedEvent = { type: 'changes_not_recorded'; repo?: string }
+
+/** 某一次 files_changed 被用户撤销了，或者撤销以后又改了回来。和 memory_undone 一样，只写进聊天记录 */
+export type ChangesUndoneEvent = { type: 'changes_undone' | 'changes_redone'; changeId: string }
+
+/**
  * 主进程发给界面的事件：在外面包一层，标明它属于哪个会话。
  * 同时开着多个会话时，界面按 sessionId 把事件分给对应的聊天窗口。
  */
 export type SessionEvent = {
     sessionId: string
-    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent | MemorySavedEvent | DocSavedEvent
+    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent | MemorySavedEvent | DocSavedEvent | FilesChangedEvent | ChangesNotRecordedEvent
 }

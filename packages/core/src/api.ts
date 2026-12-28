@@ -1,5 +1,6 @@
 import type { AgentId, AgentInfo } from './agent.ts'
 import type { Bot, BotDraft, SaveBotResult } from './bot.ts'
+import type { UndoChangesResult } from './changes.ts'
 import type { DeletedDoc, DiffLine, Doc, DocHistory, DocRef, FoundDoc, ProjectDocs, SaveDocResult } from './doc.ts'
 import type { MemorySavedEvent, SessionEvent } from './event.ts'
 import type { Memory, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMemoryResult } from './memory.ts'
@@ -201,6 +202,17 @@ export type AgentHomeApi = {
     setModel: (sessionId: string, modelId: string) => Promise<ModelSettings>
     /** 切换推理强度，规则和 setModel 相同。effortId 来自 ModelSettings.efforts */
     setEffort: (sessionId: string, effortId: string) => Promise<ModelSettings>
+    /**
+     * 某一轮里第 file 个文件（FilesChangedEvent.files 的下标）具体改了什么，没改的行也在里面。
+     * 看到的是那一轮结束时的样子，后来又改了、提交了都不影响。会话不用开着。有 look 的文件看不了，会抛出错误；读不出来时也是
+     */
+    diffChange: (projectId: string, sessionId: string, changeId: string, file: number) => Promise<DiffLine[]>
+    /**
+     * 撤销某一轮里一个仓库的改动：文件变回那一轮开始之前的样子，新建的删掉，删掉的找回来。redo 是撤销以后再改回来。
+     * 只动 FilesChangedEvent.files 里的文件，不碰 git 的提交、分支和暂存区。有一个文件做不了就一个都不动，见 UndoChangesResult。
+     * 会话不用开着，过多久都可以。做完写进聊天记录，下次打开还看得到；下一条消息会告诉 agent
+     */
+    undoChanges: (projectId: string, sessionId: string, changeId: string, redo: boolean) => Promise<UndoChangesResult>
     /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */
     cancelTurn: (sessionId: string) => Promise<void>
     /** 关闭会话，结束背后的 agent 进程。发过消息的以后可以用 resumeSession 接着聊。会话不存在时忽略 */

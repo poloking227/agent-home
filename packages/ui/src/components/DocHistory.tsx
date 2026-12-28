@@ -342,5 +342,10 @@ function Comparison({ base, lines, history, version, onRetry }: ComparisonProps)
 
     const sameTitle = history.versions.find(({ number }) => number === base)?.title === version.title
     const same = describeSame(lines, sameTitle)
-    return same ? <p className={`${NOTE} text-ink-3`}>{same}</p> : <DiffView key={base} lines={lines} />
+    if (same) return <p className={`${NOTE} text-ink-3`}>{same}</p>
+    return (
+        <div className="border-t border-line">
+            <DiffView key={base} lines={lines} />
+        </div>
+    )
 }
