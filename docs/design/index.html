@@ -460,7 +460,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* 列表里的一个 PR：上面是标题，下面是检查、审查这些。放不下就换行，不能藏起来 */
 .pr-item { position: relative; }
 .pr-item > button:first-child { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 14px; text-align: left; transition: background-color .15s; }
-.pr-item > button:first-child > svg { margin-top: 2px; color: var(--color-ink-3); }
+.pr-item > button:first-child > svg { margin-top: 2px; }
 .pr-item:is(:hover, .is-hover) > button:first-child { background: var(--color-hover); }
 .pr-item.sel > button:first-child { background: var(--color-selected); }
 .pr-item.sel .t3 { color: var(--color-ink-2); }
@@ -659,6 +659,7 @@ const ICON = {
     pullDraft: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 6v8M12 4v-.7M12 7.4v-.7"/>',
     pullMerged: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 14V6a6 6 0 0 0 6 6"/>',
     pullClosed: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 6v8M12 10V7.8M14 2l-4 4M14 6l-4-4"/>',
+    pullConflict: '<circle cx="4" cy="4" r="2"/><circle cx="4" cy="12" r="2"/><path d="M4 6v4M11.5 2.5v6.7M11.5 13.2v.1"/>',
     refresh: '<path d="M14 8a6 6 0 1 1-6-6c1.7 0 3.3.7 4.5 1.8L14 5.3M14 2v3.3h-3.3"/>',
     out: '<path d="M4.7 4.7h6.6v6.6M4.7 11.3l6.6-6.6"/>',
     updown: '<path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6"/>',
@@ -1368,20 +1369,24 @@ const reviewSay = (pr) => (reviewed(pr, 'changes') ? ['Changes requested', pr.by
 /** 只能写一句时写最要紧的：先是要处理的，再是在等的，最后是好了的 */
 function prStatus(pr) {
     const checks = checksSay(pr), review = reviewSay(pr)
-    if (pr.state) return pr.state === 'merged' ? ['Merged', 't2', 'pullMerged'] : ['Closed', 't2', 'pullClosed']
+    if (pr.state) return pr.state === 'merged' ? ['Merged', 'ok'] : ['Closed', 't2']
     if (pr.conflict) return ['Conflicts', 'bad', 'x']
     if (checks?.[1] === 'bad') return checks
     if (reviewed(pr, 'changes')) return review
     if (checks?.[2] === 'spinner') return checks
     if (pr.comments.length) return [countOf(pr.comments.length, 'comment'), 't2']
-    if (pr.draft) return ['Draft', 't3', 'pullDraft']
+    if (pr.draft) return ['Draft', 't3']
     return review ?? checks ?? ['Open', 't2']
 }
 const prState = ([text, cls, name], plain = false) => `<span class="pr-state ${plain ? 't3' : cls}">${name ? icon(name, name === 'spinner' ? 's14 spin' : 's14') : ''}${esc(text)}</span>`
 /** 要你处理的：你自己开的，检查没过、有冲突，或者有人要求改。草稿还没写完，不算 */
 const needsFix = (pr) => !pr.by && !pr.state && !pr.draft && ['bad', 'warn'].includes(prStatus(pr)[1])
 const toFix = (prs = []) => { const n = prs.filter(needsFix).length; return n ? `<span class="status warn">${n} to fix</span>` : '' }
-const prIcon = ({ state, draft }) => ({ merged: 'pullMerged', closed: 'pullClosed' }[state] ?? (draft ? 'pullDraft' : 'pull'))
+/**
+ * PR 的图标。形状说它是哪一种，颜色跟着最要紧的那个状态：红是有冲突或者检查没过，橙是等你处理，绿是合并了、批准了或者检查过了，别的都是灰的。
+ * 没合并就关掉的也是灰的：不是出错，只是不用管了。plain 表示说不准现在怎样，不用颜色
+ */
+const prIcon = (pr, cls = '', plain = false) => icon({ merged: 'pullMerged', closed: 'pullClosed' }[pr.state] ?? (pr.conflict ? 'pullConflict' : pr.draft ? 'pullDraft' : 'pull'), `${cls} ${plain || pr.unread ? 't3' : prStatus(pr)[1]}`)
 
 /** 聊天顶栏右边的入口。有几个时写几个，状态写最要紧的那个。old 表示读不到新的，这时不用颜色，免得让人以为是现在的 */
 function prButton(prs, { open = false, old = '', cls = '' } = {}) {
@@ -1389,14 +1394,14 @@ function prButton(prs, { open = false, old = '', cls = '' } = {}) {
     if (!shown.length) return ''
     const rank = ['bad', 'warn', 't2', 't3', 'ok'], worst = shown.toSorted((a, b) => rank.indexOf(prStatus(a)[1]) - rank.indexOf(prStatus(b)[1]))[0]
     const name = shown.length > 1 ? `${shown.length} PRs` : `PR ${shown[0].n}`
-    return `<button class="btn s13 keep pr-btn ${cls}" aria-expanded="${open}" title="${open ? 'Close' : 'Show checks and reviews'}" ${act('showPrs')}>${icon(prIcon(worst), 's14')}${name}${open || worst.unread ? '' : `<span class="t3">·</span>${prState(prStatus(worst).slice(0, 2), Boolean(old))}`}</button>`
+    return `<button class="btn s13 keep pr-btn ${cls}" aria-expanded="${open}" title="${open ? 'Close' : 'Show checks and reviews'}" ${act('showPrs')}>${prIcon(worst, 's14', Boolean(old))}${name}${open || worst.unread ? '' : `<span class="t3">·</span>${prState(prStatus(worst).slice(0, 2), Boolean(old))}`}</button>`
 }
 
 /** 列表里的一个。右边能直接跳到会话，有几个会话时去最近聊过的那个 */
 function prRow(pr, project, { selected = false, cls = '' } = {}) {
     const chats = chatsOf(project, pr), checks = checksSay(pr), review = reviewSay(pr)
     const facts = [`<span class="t3">${esc(prName(pr, project))}${pr.by ? ` by ${esc(pr.by)}` : ''}</span>`, pr.draft ? '<span class="t3">Draft</span>' : '', checks ? prState(checks) : '<span class="t3">No checks</span>', review ? prState(review) : '', pr.comments.length ? `<span>${countOf(pr.comments.length, 'unresolved comment')}</span>` : '', pr.conflict ? prState([`Conflicts with ${pr.into}`, 'bad', 'x']) : '']
-    return `<div class="pr-item ${selected ? 'sel' : ''} ${chats.length ? 'linked' : ''} ${cls}"><button aria-expanded="${selected}" ${act('openPull', prKey(pr))}>${icon(prIcon(pr))}<span class="grow"><span style="display:flex;align-items:baseline;gap:16px"><span class="grow cut" title="${esc(pr.title)}">${esc(pr.title)}</span><span class="keep xs t3">${pr.when}</span></span><span class="facts">${facts.join('')}</span></span></button>
+    return `<div class="pr-item ${selected ? 'sel' : ''} ${chats.length ? 'linked' : ''} ${cls}"><button aria-expanded="${selected}" ${act('openPull', prKey(pr))}>${prIcon(pr)}<span class="grow"><span style="display:flex;align-items:baseline;gap:16px"><span class="grow cut" title="${esc(pr.title)}">${esc(pr.title)}</span><span class="keep xs t3">${pr.when}</span></span><span class="facts">${facts.join('')}</span></span></button>
         ${chats.length ? `<button class="text-btn go" title="${esc(`${chats[0].bot.name}: ${chats[0].item.title}`)}" ${act('chat', chats[0].at)}>Open chat</button>` : ''}</div>`
 }
 
@@ -1460,9 +1465,9 @@ function pullPane(s, prs, chat) {
         return pullDetails(pr, project, { bot: owner?.bot, item: owner?.item, others: chat ? all.filter(({ item }) => item !== chat) : all, here: Boolean(chat), titled: one, all: s.prAll })
     }
     const isOpen = (pr, i) => s.prOpen[prKey(pr)] ?? (i === 0 && !pr.state)
-    return `<aside class="review" aria-label="Pull requests"><header class="top"><span class="title keep">${one ? (project.folders.length > 1 ? esc(prName(prs[0], project)) : `Pull request #${prs[0].n}`) : `${prs.length} pull requests`}</span>${one && !prs[0].unread ? `<span class="s13">${prState(prStatus(prs[0]).slice(0, 2), Boolean(s.prOld))}</span>` : ''}<span class="grow"></span>${s.prSetup ? '' : prTime(s)}<button class="icon-btn" title="Close" ${act('closePrs')}>${icon('x', 's14')}</button></header>
+    return `<aside class="review" aria-label="Pull requests"><header class="top">${one ? prIcon(prs[0], '', Boolean(s.prOld)) : ''}<span class="title keep">${one ? (project.folders.length > 1 ? esc(prName(prs[0], project)) : `Pull request #${prs[0].n}`) : `${prs.length} pull requests`}</span>${one && !prs[0].unread ? `<span class="s13">${prState(prStatus(prs[0]).slice(0, 2), Boolean(s.prOld))}</span>` : ''}<span class="grow"></span>${s.prSetup ? '' : prTime(s)}<button class="icon-btn" title="Close" ${act('closePrs')}>${icon('x', 's14')}</button></header>
         ${s.prOld ? `<p class="turn-note pane-note" role="status">${prOld(s.prOld)}</p>` : ''}
-        <div class="files">${s.prSetup ? `<div class="fill">${prSetup(s.prSetup)}</div>` : prs[0].unread ? `<div class="pull"><div class="wait">${icon('spinner', 'spin')}Reading from GitHub</div></div>` : one ? details(prs[0]) : prs.map((pr, i) => `<section class="${isOpen(pr, i) ? 'pull-fold' : ''}"><button class="file-head" aria-expanded="${isOpen(pr, i)}" ${act('foldPr', prKey(pr))}>${icon('right', isOpen(pr, i) ? 's14 turn' : 's14')}<span class="keep">${esc(prName(pr, project))}</span><span class="cut" style="color:var(--color-ink)" title="${esc(pr.title)}">${esc(pr.title)}</span>${prState(prStatus(pr), Boolean(s.prOld))}</button>${isOpen(pr, i) ? details(pr) : ''}</section>`).join('')}</div></aside>`
+        <div class="files">${s.prSetup ? `<div class="fill">${prSetup(s.prSetup)}</div>` : prs[0].unread ? `<div class="pull"><div class="wait">${icon('spinner', 'spin')}Reading from GitHub</div></div>` : one ? details(prs[0]) : prs.map((pr, i) => `<section class="${isOpen(pr, i) ? 'pull-fold' : ''}"><button class="file-head" aria-expanded="${isOpen(pr, i)}" ${act('foldPr', prKey(pr))}>${icon('right', isOpen(pr, i) ? 's14 turn' : 's14')}${prIcon(pr, 's14', Boolean(s.prOld))}<span class="keep">${esc(prName(pr, project))}</span><span class="cut" style="color:var(--color-ink)" title="${esc(pr.title)}">${esc(pr.title)}</span>${prState(prStatus(pr).slice(0, 2), Boolean(s.prOld))}</button>${isOpen(pr, i) ? details(pr) : ''}</section>`).join('')}</div></aside>`
 }
 
 /** 看不了的原因，整页说明。登录由 gh 自己处理，App 碰不到密码 */
@@ -2179,7 +2184,7 @@ const SCREENS = [
     { id: 'commit-pr-done', title: '开好以后', code: ['ChangesCards'], note: '写着 PR 的编号和合并到哪个分支，点 Open PR 在浏览器里打开。以后再改了东西，提交并推送，PR 会自己更新。这一版不在 App 里看检查的结果，也不合并。', make: () => committing({ ...OWN_BRANCH, pushed: true, pr: { n: 42, into: 'main' }, files: WEB_LEFT.slice(3) }) },
 
     /* ---------- 看 PR 的检查和审查 ---------- */
-    { id: 'pr-list', status: 'review', title: '项目的 PR', code: [], note: '从侧栏底部的 Pull requests 进来，列这个项目各个仓库里还开着的 PR：你开的在前，别人开的在后，各自按最近有动静的排。有几个仓库时，编号前面写着是哪个。每个都写着检查、审查、几条评论没解决、有没有冲突，颜色之外都有字。别人请你审的，写着 Your review requested。点一个，右边打开详细的；点 Open chat，直接到做它的那个会话。侧栏上的 1 to fix 是说你开的里面有几个要处理：检查没过、有冲突，或者有人要求改，草稿不算。', make: () => pulls() },
+    { id: 'pr-list', status: 'review', title: '项目的 PR', code: [], note: '从侧栏底部的 Pull requests 进来，列这个项目各个仓库里还开着的 PR：你开的在前，别人开的在后，各自按最近有动静的排。有几个仓库时，编号前面写着是哪个。每个都写着检查、审查、几条评论没解决、有没有冲突，颜色之外都有字。左边图标的颜色跟着最要紧的那个状态，扫一眼就知道哪个要处理。别人请你审的，写着 Your review requested。点一个，右边打开详细的；点 Open chat，直接到做它的那个会话。侧栏上的 1 to fix 是说你开的里面有几个要处理：检查没过、有冲突，或者有人要求改，草稿不算。', make: () => pulls() },
     { id: 'pr-open', status: 'review', title: '点开一个', code: [], note: '和看改动是同一个位置，列表还在左边，可以一个个点过去。从上到下是检查、审查、没解决的评论，没过的排在最前面，点一项在浏览器里打开它。最下面是做过这个 PR 的会话，点了就过去。Ask Frontend to fix 写着是交给哪个 Bot，有几个会话时交给最近聊过的那个，点了会先跳到那个会话。窗口不到 1100 宽时盖住列表，点右上角的叉回来。', make: () => pulls({ pull: 'shop-web#42' }) },
     { id: 'pr-no-chat', status: 'review', title: '没有对应的会话', code: [], note: '在网页上或者终端里开的，别人开的，都没有对应的会话。照样能点开看，最下面写明没有会话做过它，没有交给 Bot 修的按钮。加这个功能之前的会话，Bot 自己用命令开的 PR 认不出来，也是这个样子。', make: () => pulls({ pull: 'shop-web#36' }) },
     { id: 'pr-chat', status: 'review', title: '会话里的入口', code: [], note: '聊天顶栏右边多一个按钮，写着编号和最要紧的一个状态。没有 PR 的会话就没有这个按钮。算这个会话的有两种：在这里开的，还有它提交过的分支上的。几个会话共用一个文件夹，所以同一个 PR 可能在两个会话里都有。下面的卡片不变，只管提交、推送和开 PR。', make: () => prChat() },
@@ -2756,7 +2761,7 @@ const PAGES = [
         <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
         <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400，选 Skill 的高 640'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['Docs、Memory 和 Skills 入口', '高 34'], ['Docs、Memory 和 Skills 页面', '内容最宽 720，和聊天内容一样'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
     { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。Bot 用的小机器人见“Bot 的图标”。', body: () => `
-        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['doc', '文档'], ['memory', '记忆'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置'], ['pull', 'PR（待确认）'], ['pullDraft', '草稿 PR（待确认）'], ['pullMerged', '合并了的 PR（待确认）'], ['pullClosed', '关掉的 PR（待确认）'], ['refresh', '重新读（待确认）'], ['out', '在浏览器里打开（待确认）']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
+        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['doc', '文档'], ['memory', '记忆'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置'], ['pull', 'PR（待确认）'], ['pullDraft', '草稿 PR（待确认）'], ['pullMerged', '合并了的 PR（待确认）'], ['pullClosed', '关掉的 PR（待确认）'], ['pullConflict', '有冲突的 PR（待确认）'], ['refresh', '重新读（待确认）'], ['out', '在浏览器里打开（待确认）']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
         <section class="doc-group"><h2>动效</h2><p>只用来说明变化。系统开启“减弱动态效果”时，菜单直接出现，加载图标转得更慢。</p>${table(['什么时候', '怎么动'], [['悬停', '底色在 150ms 内变化'], ['菜单出现', '180ms，从下方 4px 处移上来并淡入'], ['正在进行', '加载图标一直转，这是唯一的循环动画']])}</section>` },
 
     { id: 'button', group: '组件', title: '按钮', code: ['Dialog', 'EmptyState', 'Composer'], note: '每个窗口里最多一个主按钮。按钮上写清楚做什么，比如 Create project、Delete bot。', body: () => [
@@ -2833,7 +2838,9 @@ const PAGES = [
         const top = (label, more, opts, extra = []) => spec(label, prButton([{ ...COUPON_PR, ...QUIET, ...more }, ...extra], opts))
         const row = (label, pr, opts, project = demo) => spec(label, `<div class="mem-list">${prRow(pr, project, opts)}</div>`, 'wide')
         const says = (results) => ({ ...COUPON_PR, checks: checked(results) }), wide = (label, html) => spec(label, html, 'wide')
+        const look = (label, more) => { const pr = { ...COUPON_PR, ...QUIET, ...more }; return spec(label, `<span class="pr-state s13">${prIcon(pr)}${prState(prStatus(pr).slice(0, 2))}</span>`) }
         return [
+            specs('PR 的图标', '形状说它是哪一种，颜色跟着最要紧的那个状态：红是有问题，橙是等你处理，绿是好了，灰是在等或者不用管。列表、会话顶上和右边那一栏都用它，旁边一定有字。', [['有冲突', { conflict: true }], ['检查没过', { checks: checked({ lint: 'failed' }) }], ['有人要求改', { reviews: [{ who: 'anacosta', said: 'changes' }] }], ['请你审', { by: 'liwei', reviews: [{ who: 'you', said: 'asked' }] }], ['批准了', GOOD], ['检查过了', { checks: checked() }], ['合并了', { state: 'merged' }], ['正在跑', { checks: checked({ lint: 'running' }) }], ['等别人审', { reviews: [{ who: 'liwei', said: 'asked' }] }], ['草稿', { draft: true }], ['没合并就关掉了', { state: 'closed' }]].map((args) => look(...args))),
             specs('会话顶上的入口', '只写最要紧的一个状态，先后顺序是：有冲突、检查没过、要求改、正在跑、有评论、草稿、等人审、批准了、检查过了。', [['有冲突', { conflict: true }], ['检查没过', { checks: checked({ lint: 'failed' }) }], ['检查被取消了', { checks: checked({ lint: 'cancelled' }) }], ['有人要求改', { reviews: [{ who: 'anacosta', said: 'changes' }] }], ['正在跑', { checks: checked({ lint: 'running' }) }], ['有评论没解决', { comments: COUPON_COMMENTS }], ['草稿', { draft: true }], ['等人审', { reviews: [{ who: 'liwei', said: 'asked' }] }], ['批准了', GOOD], ['检查过了，没请人审', { checks: checked() }], ['没有检查，没请人审', {}], ['合并了', { state: 'merged' }], ['没合并就关掉了', { state: 'closed' }], ['有两个，写最要紧的', { checks: checked() }, {}, [{ ...EXPIRY_PR, conflict: true }]], ['右边打开以后', { checks: checked({ lint: 'failed' }) }, { open: true }], ['悬停', { checks: checked({ lint: 'failed' }) }, { cls: 'is-hover' }], ['连不上，还是上次的', { checks: checked({ lint: 'failed' }) }, { old: '3:12 PM' }], ['还没读到', { unread: true }]].map((args) => top(...args))),
             specs('侧栏底部的入口', '放在 Docs 上面，原来三个的位置不变。右边只数你自己开的里面要处理的，没有就不写。侧栏的会话上不标。', [['默认', {}], ['有一个要处理', { end: toFix(SHOP_PRS) }], ['悬停', { cls: 'is-hover', end: toFix(SHOP_PRS) }], ['停在这个页面', { selected: true, end: toFix(SHOP_PRS) }]].map(([label, opts]) => spec(label, inSide(assetRow('pull', opts) + assetRow('doc')), 'side-wide'))),
             specs('列表里的一行', '放不下就换行，不藏起来。能跳到会话的，右边有 Open chat。', [row('你开的，有会话', COUPON_PR), row('悬停', COUPON_PR, { cls: 'is-hover' }), row('正点开着', COUPON_PR, { selected: true }), row('没有会话', DRAFT_PR), row('别人开的，请你审', OTHERS_PRS[0]), row('别人开的，要求改不用橙色', OTHERS_PRS[1]), row('没有检查，没人审', { ...ROUNDING_PR, ...QUIET }), row('项目里只有一个仓库', ROUNDING_PR, {}, one)]),
