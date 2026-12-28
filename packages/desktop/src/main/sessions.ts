@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { AgentId, Bot, CreateSessionResult, DiffLine, GitDoneEvent, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, SavedSession, SessionChoice, SessionEvent, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, Bot, CreateSessionResult, DiffLine, GitDoneEvent, HistoryEntry, ModelSettings, MoveMemoryResult, PermissionMode, PullRequestFix, SavedSession, SessionChoice, SessionEvent, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
 import {
     addReverted,
     AgentSession,
@@ -12,6 +12,7 @@ import {
     gitDoneNote,
     isMemoryChange,
     isPermissionMode,
+    opensPullRequest,
     ProjectTools,
     removeOldSnapshots,
     revertedNote,
@@ -31,6 +32,7 @@ import { botStore } from './bots'
 import { docsForAgent, docStore } from './docs'
 import { memoryForAgent, memoryStore } from './memory'
 import { projectStore } from './projects'
+import { readFix } from './pullRequests'
 import { sessionStore } from './sessionStore'
 import { skillsForAgent } from './skills'
 
@@ -76,6 +78,8 @@ type OpenSession = SessionInfo & {
     preparing?: 'waiting' | 'stopped'
     /** 正在进行的这一轮，结束时用它比较出改了哪些文件 */
     turn?: RunningTurn
+    /** 这一轮里 bot 用命令开过 PR */
+    openedPullRequest?: boolean
     /** 跟着这一轮的消息告诉 agent 的撤销和提交。这一轮正常结束，才算它知道了 */
     telling?: { reverted: [string, Reverted][]; gitDone: GitDoneEvent[] }
     /** agent 说这一轮结束了，但是还在比较改了哪些文件，等比较完再告诉网页 */
@@ -188,20 +192,21 @@ export function registerSessionHandlers(): void {
         closeWhere((item) => item.id === sessionId && item.projectId === projectId, 'The chat was deleted', true)
     })
 
-    ipcMain.handle('agent-home:send-prompt', async (event, sessionId: unknown, text: unknown) => {
+    ipcMain.handle('agent-home:send-prompt', async (event, sessionId: unknown, text: unknown, fix: unknown) => {
         const open = requireSession(event, sessionId)
-        if (typeof text !== 'string') {
+        if (typeof text !== 'string' || (fix !== undefined && !isPullRequestFix(fix))) {
             throw new Error('Invalid message text')
         }
         if (open.preparing || open.turn || open.session.busy) throw new Error('The previous turn is still running')
         open.preparing = 'waiting'
-        const [turn, memory, docs, skills, docsFolder, isCommand] = await Promise.all([
+        const [turn, memory, docs, skills, docsFolder, isCommand, fixNote] = await Promise.all([
             turnChanges.begin(open.session.folders),
             memoryForAgent(open.projectId),
             docsForAgent(open.projectId),
             skillsForAgent(open.projectId, open.session.folders),
             docStore.folderForAgent(open.projectId),
             open.session.isCommand(text),
+            fix && readFix(open.projectId, open.id, fix),
             saveMessage(open, text),
         ])
         // 重新读一遍再清掉：等待期间用户可能点了停止
@@ -222,12 +227,14 @@ export function registerSessionHandlers(): void {
         const latest = { memory: memory.sharedFailed ? undefined : memory.text, docs: docs.sharedFailed ? undefined : docs.text, skills: skills?.list }
         const update = isCommand ? undefined : changeBriefing(open, () => open.briefing.update(latest))
         for (const event of update?.events ?? []) open.send(event)
+        if (fix && fixNote && fix.what !== 'conflicts') open.send({ type: 'fix_sent', what: fix.what, count: fixNote.count })
         if (skills) open.session.namedFolders = namedFoldersOf([docsFolder, docs.teamFolder], skills.folders)
         // 命令同样不能带，留到下一条
         const telling = isCommand ? { reverted: [], gitDone: [] } : { reverted: [...open.reverted], gitDone: open.gitDone }
-        const note = [update?.note, revertedNote(telling.reverted.map(([, item]) => item)), gitDoneNote(telling.gitDone)].filter((part) => part !== undefined).join('\n\n') || undefined
+        const note = [update?.note, revertedNote(telling.reverted.map(([, item]) => item)), gitDoneNote(telling.gitDone), fixNote?.note].filter((part) => part !== undefined).join('\n\n') || undefined
         open.tools.startTurn()
         open.turn = turn
+        open.openedPullRequest = false
         open.telling = telling
         // 不等这一轮结束就返回，进展都通过事件推给网页。
         // prompt 只在"上一轮没结束又发消息"时才会失败，网页正常不会这样做，记一条日志即可。
@@ -360,6 +367,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         // 先比较出改了哪些文件，再告诉网页这一轮结束了：晚了的话，用户可能已经发了下一条，这些改动就不知道算哪一轮的
         if (open?.turn && !open.ending && agentEvent.type === 'turn_end') return void track(endTurn(open, open.turn, agentEvent))
         open?.recorder?.add(agentEvent)
+        if (open && agentEvent.type === 'tool_call' && agentEvent.kind === 'run' && opensPullRequest(agentEvent.title)) open.openedPullRequest = true
         if (open && agentEvent.type === 'turn_end') changeBriefing(open, () => open.briefing.turnEnded(agentEvent.reason))
         // 窗口关掉后 webContents 就销毁了，再 send 会报错
         if (owner.isDestroyed()) return
@@ -424,9 +432,10 @@ async function endTurn(open: OpenSession, turn: RunningTurn, end: NonNullable<Op
     open.ending = end
     // 要在比较改动之前：比较完就能再撤销了，那次还没告诉 agent
     markTold(open, end.reason)
-    const events = await turnChanges.finish(turn, open.recorder && sessionStore.changesFolder(open.projectId, open.id))
+    const [events, work] = await Promise.all([turnChanges.finish(turn, open.recorder && sessionStore.changesFolder(open.projectId, open.id)), turnChanges.findWork(turn, open.openedPullRequest === true)])
     // 等的时候关掉了：closeSession 已经记下来了，网页也不在等。再发的话，可能会打断刚接上的下一轮
     if (sessions.get(open.id) !== open) return
+    for (const event of work) open.recorder?.add(event)
     for (const event of events) open.send(event)
     open.send(end)
     open.turn = undefined
@@ -547,6 +556,11 @@ function track(write: Promise<void>): Promise<void> {
 /** 几个文件夹里第一个有问题的，返回可以直接显示的说明 */
 async function findFolderProblem(folders: string[]): Promise<string | undefined> {
     return (await projectStore.checkFolders(folders)).find((item) => item !== null) ?? undefined
+}
+
+function isPullRequestFix(value: unknown): value is PullRequestFix {
+    const { key, what } = (value ?? {}) as Record<string, unknown>
+    return typeof key === 'string' && (what === 'checks' || what === 'comments' || what === 'conflicts')
 }
 
 /** 参数来自网页，类型不可信，要检查 */

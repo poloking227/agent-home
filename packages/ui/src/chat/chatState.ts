@@ -6,6 +6,7 @@ import type {
     CreateSessionResult,
     DocSavedEvent,
     FilesChangedEvent,
+    FixSentEvent,
     HistoryEntry,
     MemoryChange,
     MemoryMovedEvent,
@@ -15,6 +16,7 @@ import type {
     PermissionMode,
     PermissionOption,
     Project,
+    PullRequestFix,
     SavedSession,
     SessionEvent,
     ToolCallKind,
@@ -28,8 +30,8 @@ import { AGENTS } from '../agents.ts'
  * 它是界面自己的数据结构：core 发来的是一连串零碎事件，界面把它们整理成这个列表再显示。
  */
 export type ChatItem =
-    /** 用户发出的消息 */
-    | { kind: 'user'; id: string; text: string }
+    /** 用户发出的消息。fix 是点了按钮让 bot 去修一个 PR 时发的，交给主进程时要带上；以前的聊天记录里没有 */
+    | { kind: 'user'; id: string; text: string; fix?: PullRequestFix }
     /**
      * agent 的一条回复，text 是到目前为止拼起来的全部片段。
      * id 由界面生成，用作 React 的 key；messageId 是 agent 给的，可能没有，只用来判断片段该接到哪条回复上。
@@ -52,6 +54,8 @@ export type ChatItem =
     | { kind: 'docs'; id: string }
     /** 上面那条用户消息带上了新的 skill 列表 */
     | { kind: 'skills'; id: string }
+    /** 上面那条用户消息带上了没过的检查的输出，或者 PR 的评论，含义见 FixSentEvent */
+    | { kind: 'fix-sent'; id: string; what: FixSentEvent['what']; count: number }
     /**
      * bot 改了一条记忆，id 就是 changeId。undone 表示用户已经撤销了；sharing 的含义见 MemorySavedEvent，挪过的话 change 是挪过以后的。
      * problem 是刚才没做成的原因。没撤销成：changed 是它后来又变过，failed 是写不进去；
@@ -187,6 +191,8 @@ function applyToSession(session: SessionView, event: SessionEvent['event'] | Mem
             return { ...session, items: [...session.items, { kind: 'docs', id: makeId('docs') }] }
         case 'skills_updated':
             return { ...session, items: [...session.items, { kind: 'skills', id: makeId('skills') }] }
+        case 'fix_sent':
+            return { ...session, items: [...session.items, { kind: 'fix-sent', id: makeId('fix'), what: event.what, count: event.count }] }
         case 'memory_saved':
             return { ...session, items: [...session.items, { kind: 'saved-memory', id: event.changeId, change: event.change, ...(event.sharing && { sharing: true }) }] }
         case 'memory_undone':
@@ -290,6 +296,7 @@ function replay(session: SessionView, entry: HistoryEntry): SessionView {
         case 'undo_told':
         case 'git_done':
         case 'git_told':
+        case 'branches_worked':
             return session
         case 'interrupted':
             return { ...session, items: [...settleItems(session.items, false), { kind: 'notice', id: makeId('notice'), reason: 'interrupted' }] }
@@ -364,13 +371,13 @@ export function failSwitch(sessions: SessionView[], id: string, what: 'permissio
 }
 
 /** 用户发出一条消息：加进聊天记录，并标记这一轮开始，消息在 markSent 之前都算没交出去；第一条消息同时成为会话的标题。id 是界面自己的 id */
-export function addUserMessage(sessions: SessionView[], id: string, text: string): SessionView[] {
+export function addUserMessage(sessions: SessionView[], id: string, text: string, fix?: PullRequestFix): SessionView[] {
     return sessions.map((session) => {
         if (session.id !== id) return session
         const isFirst = !session.items.some((item) => item.kind === 'user')
         const title = isFirst ? (text.trim().split('\n')[0] ?? session.title) : session.title
         const messageId = makeId('user')
-        return { ...session, title, draft: false, updatedAt: Date.now(), notice: undefined, running: true, unsentId: messageId, items: [...session.items, { kind: 'user', id: messageId, text }] }
+        return { ...session, title, draft: false, updatedAt: Date.now(), notice: undefined, running: true, unsentId: messageId, items: [...session.items, { kind: 'user', id: messageId, text, ...(fix && { fix }) }] }
     })
 }
 

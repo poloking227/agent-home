@@ -5,8 +5,9 @@ import path from 'node:path'
 import { applyChanges, describeFile, diffFile, keepContent, openChangesFolder, readChanges, readState, saveChanges, type FileState, type StoredFile } from './changeFiles.ts'
 import type { ChangedFile, UndoChangesResult } from './changes.ts'
 import type { DiffLine } from './doc.ts'
-import type { ChangesNotRecordedEvent, FilesChangedEvent } from './event.ts'
-import { compareSnapshots, findRepositories, inBatches, MAX_FILE_BYTES, takeSnapshot, writeOldFiles, type Snapshot, type SnapshotChange } from './gitSnapshot.ts'
+import { describeWork, readTips, type Tips } from './branchWork.ts'
+import type { BranchesWorkedEvent, ChangesNotRecordedEvent, FilesChangedEvent } from './event.ts'
+import { compareSnapshots, findRepositories, inBatches, MAX_FILE_BYTES, takeSnapshot, writeOldFiles, type Repository, type Snapshot, type SnapshotChange } from './gitSnapshot.ts'
 import type { HistoryEntry } from './savedSession.ts'
 
 /**
@@ -31,6 +32,8 @@ export type RunningTurn = {
     shared: Set<string>
     /** 每个仓库开始时的样子，没记下来的是 undefined。键是仓库的文件夹 */
     snapshots: Map<string, Snapshot | undefined>
+    /** 每个仓库开始时有哪些分支。没读出来的没有 */
+    tips: Map<Repository, Tips>
     /** 连有哪些仓库都没找出来 */
     failed?: true
     /** 放临时文件的地方 */
@@ -53,7 +56,7 @@ export class TurnChanges {
 
     /** 一轮开始之前调用，记下现在的样子。不会失败，没记下来的话 finish 时会说明。之后一定要交给 finish 或者 cancel */
     async begin(folders: string[]): Promise<RunningTurn> {
-        const turn: RunningTurn = { shared: new Set(), snapshots: new Map() }
+        const turn: RunningTurn = { shared: new Set(), snapshots: new Map(), tips: new Map() }
         this.running.add(turn)
         try {
             await this.applying
@@ -69,6 +72,8 @@ export class TurnChanges {
                 repositories.map(async (repository, index) => {
                     // 先占一个位置：没记下来的也要留着，结束时才知道要说明；几个仓库的顺序也和项目里的一样
                     turn.snapshots.set(repository.root, undefined)
+                    const tips = await readTips(repository, signal).catch((error: unknown) => console.warn(`[changes] could not read the branches of ${repository.root}:`, error))
+                    if (tips) turn.tips.set(repository, tips)
                     try {
                         turn.snapshots.set(repository.root, await takeSnapshot(repository, path.join(folder, String(index)), signal))
                     } catch (error) {
@@ -110,6 +115,20 @@ export class TurnChanges {
         } finally {
             await this.cancel(turn)
         }
+    }
+
+    /** 这一轮往哪些分支上提交过，一个仓库一个，和 finish 一起调用。openedPullRequest 是 bot 用命令开过 PR。不会失败，没读出来就当作没有 */
+    async findWork(turn: RunningTurn, openedPullRequest: boolean): Promise<BranchesWorkedEvent[]> {
+        const signal = AbortSignal.timeout(this.limits.finish)
+        const found = await Promise.all(
+            [...turn.tips].map(([repository, before]) =>
+                describeWork(repository, before, openedPullRequest, signal).catch((error: unknown) => {
+                    console.warn(`[changes] could not read the branches of ${repository.root}:`, error)
+                    return undefined
+                }),
+            ),
+        )
+        return found.filter((event) => event !== undefined)
     }
 
     /** 这一轮不用记了，比如消息没有发出去，或者会话关掉了 */

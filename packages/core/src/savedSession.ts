@@ -1,5 +1,5 @@
 import type { AgentId } from './agent'
-import type { ChangesUndoneEvent, GitDoneEvent, GitToldEvent, MemoryMovedEvent, MemoryUndoneEvent, SessionEvent, UndoToldEvent } from './event'
+import type { BranchesWorkedEvent, ChangesUndoneEvent, GitDoneEvent, GitToldEvent, MemoryMovedEvent, MemoryUndoneEvent, SessionEvent, UndoToldEvent } from './event'
 import type { ModelSettings } from './model'
 import type { PermissionMode } from './permission'
 
@@ -32,6 +32,7 @@ export type SessionChoice = { permissionMode: PermissionMode; modelId?: string; 
  * - memory_saved、doc_saved：bot 改了记忆、文档；memory_undone：用户撤销了前面某一条 memory_saved；memory_moved：把它挪到了另一边，之后以这里的 change 为准
  * - files_changed、changes_not_recorded：这一轮改了哪些文件；changes_undone、changes_redone：用户撤销了前面某一条 files_changed，或者又改了回来；undo_told：agent 知道了哪几次撤销
  * - git_done：用户在 App 里提交、推送或者开了 PR；git_told：agent 知道了哪几次
+ * - branches_worked：这一轮里哪些分支上多了提交；fix_sent：上面那条消息带上了没过的检查的输出或者评论
  * - interrupted：这一轮没有跑完 App 就关了。它不在文件里，读的时候发现缺了 turn_end 才补上
  */
-export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | MemoryMovedEvent | MemoryUndoneEvent | ChangesUndoneEvent | UndoToldEvent | GitDoneEvent | GitToldEvent | SessionEvent['event']
+export type HistoryEntry = { type: 'user'; text: string } | { type: 'permission_answer'; requestId: string; optionId: string } | { type: 'interrupted' } | MemoryMovedEvent | MemoryUndoneEvent | ChangesUndoneEvent | UndoToldEvent | GitDoneEvent | GitToldEvent | BranchesWorkedEvent | SessionEvent['event']

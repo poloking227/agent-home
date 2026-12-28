@@ -1,0 +1,43 @@
+import { ipcMain } from 'electron'
+import type { ProjectPullRequests, PullRequestFix, PullRequestTarget } from '@agent-home/core'
+import { describeFix, gh, loginShellPath, PullRequestReader, type FixNote } from '@agent-home/core/node'
+import { projectStore } from './projects'
+import { sessionStore } from './sessionStore'
+
+/** 看 PR 的检查和审查：把 core 的 PullRequestReader 接到 IPC 上。只读，不会改 GitHub 上的东西 */
+
+const runGh = async (args: string[], timeout: number): ReturnType<typeof gh> => gh(args, await loginShellPath(), timeout)
+
+const reader = new PullRequestReader({ projects: projectStore, sessions: sessionStore, gh: runGh })
+
+export function registerPullRequestHandlers(): void {
+    ipcMain.handle('agent-home:read-pull-requests', (_event, projectId: unknown): Promise<ProjectPullRequests> => {
+        if (typeof projectId !== 'string') throw new Error('Invalid project')
+        return reader.read(projectId)
+    })
+
+    ipcMain.handle('agent-home:refresh-pull-requests', (_event, projectId: unknown, target: unknown): Promise<ProjectPullRequests> => {
+        if (typeof projectId !== 'string' || !isTarget(target)) throw new Error('Invalid pull requests')
+        return reader.refresh(projectId, target)
+    })
+}
+
+/** 用户点了按钮让 bot 去修，要跟着消息告诉它什么。这个会话不认识的 PR 没有，消息照样发出去 */
+export async function readFix(projectId: string, sessionId: string, { key, what }: PullRequestFix): Promise<FixNote | undefined> {
+    try {
+        // 用户看到的可能是几分钟前的，先读一次新的
+        const { items, chats } = await reader.refresh(projectId, { keys: [key] })
+        const pr = items.find((item) => item.key === key)
+        const place = chats.find((item) => item.key === key && item.sessionId === sessionId)
+        return pr && (await describeFix(runGh, pr, what, { ...(place && { folder: place.folder }), ...(place?.branch !== undefined && { branch: place.branch }) }))
+    } catch (error) {
+        console.error('[pull-requests] could not describe what to fix:', error)
+        return undefined
+    }
+}
+
+/** 参数来自网页，不可信 */
+function isTarget(value: unknown): value is PullRequestTarget {
+    const { list, chat, keys } = (value ?? {}) as Record<string, unknown>
+    return (list === undefined || list === true) && (chat === undefined || typeof chat === 'string') && (keys === undefined || (Array.isArray(keys) && keys.every((key) => typeof key === 'string')))
+}

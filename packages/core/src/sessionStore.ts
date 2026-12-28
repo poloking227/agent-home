@@ -1,7 +1,8 @@
 import { appendFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { DEFAULT_AGENT, isAgentId } from './agent.ts'
+import { toBranchWork, type BranchWork } from './branchWork.ts'
 import { isChangedFile } from './changes.ts'
 import { isLineCount } from './docHistory.ts'
 import { isMemoryChange } from './memory.ts'
@@ -37,6 +38,8 @@ const FLUSH_DELAY_MS = 500
  */
 export class SessionStore {
     private readonly projects: ProjectStore
+    /** 每个会话的 listWork 读到过什么，键是聊天记录的文件。文件没有变就不用再读 */
+    private readonly work = new Map<string, { version: string; work: BranchWork[] }>()
 
     constructor(projects: ProjectStore) {
         this.projects = projects
@@ -122,6 +125,37 @@ export class SessionStore {
         }
         if (running) entries.push({ type: 'interrupted' })
         return entries
+    }
+
+    /** 每个会话往哪些分支上提交过，用来找出它的 PR。最近聊过的在前，没有的不列 */
+    async listWork(projectId: string): Promise<{ sessionId: string; work: BranchWork[] }[]> {
+        const sessions = (await this.readAll(projectId)).sort((a, b) => b.updatedAt - a.updatedAt)
+        const found = await Promise.all(sessions.map(async ({ id }) => ({ sessionId: id, work: await this.readWork(projectId, id) })))
+        return found.filter(({ work }) => work.length > 0)
+    }
+
+    private async readWork(projectId: string, id: string): Promise<BranchWork[]> {
+        const folder = this.folder(projectId, id)
+        if (!folder) return []
+        const file = path.join(folder, 'events.jsonl')
+        try {
+            const { size, mtimeMs } = await stat(file)
+            const version = `${size}:${mtimeMs}`
+            const known = this.work.get(file)
+            if (known?.version === version) return known.work
+            // 聊天记录可能很长，只有这两种才要解析
+            const lines = (await readFile(file, 'utf8')).split('\n').filter((line) => line.includes('"git_done"') || line.includes('"branches_worked"'))
+            const work = lines.flatMap((line) => {
+                const entry = parseEntry(line)
+                return entry ? toBranchWork(entry) : []
+            })
+            this.work.set(file, { version, work })
+            return work
+        } catch (error) {
+            // 不影响别的会话
+            if (!isNotFound(error)) console.warn(`[session-store] could not read the branches of ${id}:`, error)
+            return []
+        }
     }
 
     /** 往会话里写聊天记录用。会话要已经保存过 */
@@ -263,9 +297,14 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
             return isText(data.changeId)
         case 'undo_told':
             return Array.isArray(data.changeIds) && data.changeIds.every(isText)
+        case 'branches_worked':
+            return isText(data.folder) && Array.isArray(data.branches) && data.branches.every(isText) && typeof data.at === 'number'
+        case 'fix_sent':
+            return isOneOf(data.what, 'checks', 'comments') && typeof data.count === 'number'
         case 'git_done':
             return (
                 [data.id, data.folder, data.branch].every(isText) &&
+                isOneOf(typeof data.at, 'undefined', 'number') &&
                 ((data.did === 'committed' && [data.commit, data.subject].every(isText) && isOptionalTrue(data.newBranch)) || (data.did === 'pushed' && isText(data.site)) || (data.did === 'pull_request' && [data.url, data.into].every(isText)))
             )
         case 'git_told':

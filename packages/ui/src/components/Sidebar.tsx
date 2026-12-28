@@ -2,13 +2,13 @@ import type { Bot } from '@agent-home/core'
 import { useState, type ReactNode } from 'react'
 import { isWaitingForUser, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
-import { ChevronRightIcon, DocIcon, MemoryIcon, PlusIcon, SkillIcon, TrashIcon } from './icons'
+import { ChevronRightIcon, DocIcon, MemoryIcon, PlusIcon, PullIcon, SkillIcon, TrashIcon } from './icons'
 
 /** 每个 bot 默认只列出最近这么多个会话，多的点 Show all 才显示。正在运行、等用户处理和正打开着的不受这个限制，否则会错过或找不到 */
 const RECENT_COUNT = 5
 
 /** 整个项目共用的东西，侧栏底部每样一个入口，点了右边换成它的页面 */
-export type Asset = 'docs' | 'memory' | 'skills'
+export type Asset = 'pulls' | 'docs' | 'memory' | 'skills'
 
 type SidebarProps = {
     /** 顶部的项目菜单；还没有项目时没有，侧栏是空的 */
@@ -20,8 +20,10 @@ type SidebarProps = {
     botId: string
     /** 正在看哪个会话；null 表示停在 bot 自己的页面 */
     sessionId: string | null
-    /** 正在看 Docs、Memory 或 Skills 的页面，这时 bot 和会话都不算选中；null 表示都不是 */
+    /** 正在看 Pull requests、Docs、Memory 或 Skills 的页面，这时 bot 和会话都不算选中；null 表示都不是 */
     asset: Asset | null
+    /** 你自己开的 PR 里有几个要处理，0 就不写 */
+    pullsToFix: number
     onNewBot: () => void
     onOpenBot: (botId: string) => void
     onOpenSession: (session: SessionView) => void
@@ -30,7 +32,7 @@ type SidebarProps = {
 }
 
 /** 左侧栏：第一层是 bot，展开后是和它的会话。整个项目共用的东西固定在底部 */
-export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, asset, onNewBot, onOpenBot, onOpenSession, onDeleteSession, onOpenAsset }: SidebarProps) {
+export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, asset, pullsToFix, onNewBot, onOpenBot, onOpenSession, onDeleteSession, onOpenAsset }: SidebarProps) {
     return (
         <aside className="flex w-66 shrink-0 flex-col bg-sidebar">
             {/* 顶部留给 macOS 红绿灯按钮，同时是拖动窗口的区域 */}
@@ -65,6 +67,7 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, asset, 
                     {/* 和上面的加号一样，项目没读出来时没有 */}
                     {bots.length > 0 && (
                         <div className="shrink-0 border-t border-line px-3 py-2">
+                            <AssetRow icon={<PullIcon />} name="Pull requests" selected={asset === 'pulls'} end={pullsToFix > 0 ? `${pullsToFix} to fix` : undefined} onOpen={() => onOpenAsset('pulls')} />
                             <AssetRow icon={<DocIcon />} name="Docs" selected={asset === 'docs'} onOpen={() => onOpenAsset('docs')} />
                             <AssetRow icon={<MemoryIcon />} name="Memory" selected={asset === 'memory'} onOpen={() => onOpenAsset('memory')} />
                             <AssetRow icon={<SkillIcon />} name="Skills" selected={asset === 'skills'} onOpen={() => onOpenAsset('skills')} />
@@ -76,8 +79,8 @@ export function Sidebar({ projectMenu, bots, sessions, botId, sessionId, asset, 
     )
 }
 
-/** 侧栏底部的一个入口 */
-function AssetRow({ icon, name, selected, onOpen }: { icon: ReactNode; name: string; selected: boolean; onOpen: () => void }) {
+/** 侧栏底部的一个入口。end 是右边的字，表示有几个等用户处理 */
+function AssetRow({ icon, name, selected, end, onOpen }: { icon: ReactNode; name: string; selected: boolean; end?: string; onOpen: () => void }) {
     return (
         <button
             type="button"
@@ -88,6 +91,7 @@ function AssetRow({ icon, name, selected, onOpen }: { icon: ReactNode; name: str
             {/* 和 bot 的图标一样占 20，文字才能对齐 */}
             <span className="flex size-5 shrink-0 items-center justify-center text-ink-2">{icon}</span>
             {name}
+            {end !== undefined && <span className="ml-auto text-xs font-normal text-warn">{end}</span>}
         </button>
     )
 }

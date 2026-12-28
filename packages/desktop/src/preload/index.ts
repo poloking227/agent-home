@@ -60,7 +60,7 @@ const api: AgentHomeApi = {
     readSession: (projectId, sessionId) => ipcRenderer.invoke('agent-home:read-session', projectId, sessionId),
     resumeSession: (projectId, sessionId, choice) => ipcRenderer.invoke('agent-home:resume-session', projectId, sessionId, choice),
     deleteSession: (projectId, sessionId) => ipcRenderer.invoke('agent-home:delete-session', projectId, sessionId),
-    sendPrompt: (sessionId, text) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text),
+    sendPrompt: (sessionId, text, fix) => ipcRenderer.invoke('agent-home:send-prompt', sessionId, text, fix),
     diffChange: (projectId, sessionId, changeId, file) => ipcRenderer.invoke('agent-home:diff-change', projectId, sessionId, changeId, file),
     undoChanges: (projectId, sessionId, changeId, redo) => ipcRenderer.invoke('agent-home:undo-changes', projectId, sessionId, changeId, redo),
 
@@ -75,6 +75,10 @@ const api: AgentHomeApi = {
     writePullRequest: (ref, into) => ipcRenderer.invoke('agent-home:write-pull-request', ref, into),
     createPullRequest: (ref, draft) => ipcRenderer.invoke('agent-home:create-pull-request', ref, draft),
     openPullRequest: (ref) => ipcRenderer.invoke('agent-home:open-pull-request', ref),
+
+    /** 看 PR 的检查和审查，主进程那边在 main/pullRequests.ts 里登记 */
+    readPullRequests: (projectId) => ipcRenderer.invoke('agent-home:read-pull-requests', projectId),
+    refreshPullRequests: (projectId, target) => ipcRenderer.invoke('agent-home:refresh-pull-requests', projectId, target),
 
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),

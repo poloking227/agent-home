@@ -168,11 +168,20 @@ export type UndoToldEvent = { type: 'undo_told'; changeIds: string[] }
  * 用户在 App 里提交、推送或者开了 PR。只写进聊天记录，下一条消息告诉 agent，免得它又提交一次，或者以为还在原来的分支上。
  * 界面用不到：卡片上写的是仓库现在的样子，见 RepositoryState
  */
-export type GitDoneEvent = { type: 'git_done'; id: string; folder: string; branch: string } & (
+export type GitDoneEvent = { type: 'git_done'; id: string; folder: string; branch: string; /** 什么时候，毫秒。以前的没有 */ at?: number } & (
     | { did: 'committed'; commit: string; subject: string; /** 新开了一个分支来提交 */ newBranch?: true }
     | { did: 'pushed'; site: string }
     | { did: 'pull_request'; url: string; into: string }
 )
+
+/**
+ * 这一轮里 folder 这个仓库的哪些分支上多了提交，或者推送、开了 PR。只写进聊天记录，用来找出这个会话的 PR，见 branchWork.ts。
+ * 是比较前后的分支得出来的，这期间用户自己在终端里提交的也算
+ */
+export type BranchesWorkedEvent = { type: 'branches_worked'; folder: string; branches: string[]; at: number }
+
+/** 用户点了按钮，让 bot 去修一个 PR。刚发出的那条消息带上了没过的检查的输出，或者评论，界面在它下面写一行。count 是带上了几个，0 是读不出来 */
+export type FixSentEvent = { type: 'fix_sent'; what: 'checks' | 'comments'; count: number }
 
 /** 前面这几次提交、推送和开 PR，agent 已经知道了。和 undo_told 一样 */
 export type GitToldEvent = { type: 'git_told'; ids: string[] }
@@ -183,5 +192,5 @@ export type GitToldEvent = { type: 'git_told'; ids: string[] }
  */
 export type SessionEvent = {
     sessionId: string
-    event: AgentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent | MemorySavedEvent | DocSavedEvent | FilesChangedEvent | ChangesNotRecordedEvent
+    event: AgentEvent | FixSentEvent | MemoryUpdatedEvent | DocsUpdatedEvent | SkillsUpdatedEvent | MemorySavedEvent | DocSavedEvent | FilesChangedEvent | ChangesNotRecordedEvent
 }

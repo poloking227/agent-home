@@ -170,12 +170,12 @@ async function push(ref: RepositoryRef, repository: Repository, branch: string, 
 }
 
 /** Omit 会把几种合成一种，要分开算 */
-type Unnamed<T> = T extends unknown ? Omit<T, 'type' | 'id'> : never
+type Unnamed<T> = T extends unknown ? Omit<T, 'type' | 'id' | 'at'> : never
 
 /** 记不下来也不影响：已经提交了，只是 agent 不知道 */
 function record({ projectId, sessionId }: RepositoryRef, event: Unnamed<Parameters<typeof recordGitDone>[2]>): void {
     try {
-        recordGitDone(projectId, sessionId, { type: 'git_done', id: randomUUID(), ...event })
+        recordGitDone(projectId, sessionId, { type: 'git_done', id: randomUUID(), at: Date.now(), ...event })
     } catch (error) {
         console.error('[repositories] could not record what was done:', error)
     }

@@ -1,4 +1,4 @@
-import type { AgentId, AgentModel, Bot, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, SavedSession, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, AgentModel, Bot, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, PullRequestFix, SavedSession, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import type { AgentModels } from '../agents'
 import { createSession, listModels, moveMemory, readSession, resumeSession, undoChanges, undoMemory } from '../bridge'
@@ -142,7 +142,7 @@ export function useSessions(viewedId: string | null) {
         const message = unsentMessage(session)
         if (!message) return
         update((prev) => markSent(prev, session.id))
-        window.agentHome?.sendPrompt(sessionId, message.text).catch((error: unknown) => {
+        window.agentHome?.sendPrompt(sessionId, message.text, message.fix).catch((error: unknown) => {
             // 消息没发出去，主进程就不会发 turn_end，要自己补一个，否则界面会一直显示 is working
             console.error('[sessions] sendPrompt failed:', error)
             update((prev) => endTurnLocally(prev, session.id, 'error'))
@@ -166,11 +166,12 @@ export function useSessions(viewedId: string | null) {
         update((prev) => prev.filter((session) => !matches(session)))
     }
 
-    function send(id: string, text: string) {
+    /** fix 是点了按钮让 bot 去修一个 PR */
+    function send(id: string, text: string, fix?: PullRequestFix) {
         // 上一轮还没结束时不能发，agent 不会收；聊天记录还没读出来时也不能，否则顺序会乱
         const before = find(id)
         if (!before || before.running || before.history) return
-        update((prev) => addUserMessage(prev, id, text))
+        update((prev) => addUserMessage(prev, id, text, fix))
         const session = find(id)
         if (!session) return
         if (session.status === 'ready' && session.sessionId) deliver(session.sessionId, session)
