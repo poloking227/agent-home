@@ -61,11 +61,12 @@ export type CommitResult = { ok: true; /** 提交到了哪个分支 */ branch?: 
  * 推送的结果，没推上去的话提交都还在：
  * - behind：远程仓库里有更新的提交。不会强行盖掉
  * - login：没有登录，或者没有权限
- * - refused：那边不让直接推送，比如受保护的 main
+ * - refused：那边不让直接推送到这个分支，比如受保护的 main
+ * - declined：那边因为别的原因不收，比如里面有密钥、文件太大，output 是原话
  * - moved：已经不在用户看到的那个分支上了
  * - failed：没有网络，或者别的原因，output 是 git 的原话
  */
-export type PushResult = { ok: true } | { ok: false; problem: 'behind' | 'login' | 'refused' | 'moved' | 'failed'; output?: string }
+export type PushResult = { ok: true } | { ok: false; problem: 'behind' | 'login' | 'refused' | 'declined' | 'moved' | 'failed'; output?: string }
 
 /** 这个分支的 PR。merged 表示已经合并了，之后又有新的提交的不算 */
 export type PullRequest = { number: number; into: string; merged?: true }

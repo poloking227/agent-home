@@ -21,8 +21,8 @@ type CommitDialogProps = {
     agentName: string
     /** 现在的分支已经有的 PR 的编号 */
     pullRequest?: number
-    /** 重新读仓库，结果从 state 来 */
-    onRefresh: () => void
+    /** 重新读仓库，结果从 state 来。读完才兑现 */
+    onRefresh: () => Promise<unknown>
     /** 提交好了。push 是接着推送，branch 是提交到了哪个分支 */
     onCommitted: (push: boolean, branch: string | undefined) => void
     onClose: () => void
@@ -62,7 +62,11 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
         setProblem({ problem: 'changed' })
     }, [branch, step])
 
+    /** Windows 上打不断正在运行的检查，见 core 的 commitFiles */
+    const canStop = step !== 'commit' || window.agentHome?.platform !== 'win32'
+
     function handleClose() {
+        if (!canStop) return
         closedRef.current = true
         if (step) void stopCommit(repository).catch((error: unknown) => console.error('[commit] stopping failed:', error))
         onClose()
@@ -98,11 +102,12 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
             return { ok: false, problem: 'failed' }
         })
         // 停的时候可能刚好提交完了
-        if (closedRef.current) return onRefresh()
+        if (closedRef.current) return void onRefresh()
         if (result.ok) return onCommitted(isPushing, result.branch)
+        // 提交时切走又切回来的话，读到的可能是没提交成的新分支，它已经删掉了。先读完再说，不然会以为用户换了分支
+        await onRefresh()
         setStep(null)
         setProblem(result)
-        if (result.problem === 'changed') onRefresh()
     }
 
     return (
@@ -162,7 +167,9 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
                         </span>
                     )}
                 </span>
-                <DialogButton onClick={handleClose}>Cancel</DialogButton>
+                <DialogButton disabled={!canStop} onClick={handleClose}>
+                    Cancel
+                </DialogButton>
                 <DialogButton kind="primary" disabled={step !== null || chosen.length === 0} onClick={() => void handleCommit()}>
                     {isPushing ? 'Commit and push' : 'Commit'}
                 </DialogButton>

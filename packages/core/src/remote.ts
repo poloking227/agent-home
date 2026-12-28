@@ -48,8 +48,12 @@ function describe(name: string, host: string, location: string, origin = `https:
     return { name, host: host.toLowerCase(), path, home: `${origin}/${path}` }
 }
 
-/** 界面上写的名字 */
-export const siteName = ({ name, host }: Remote): string => (host === undefined ? name : (SITES.get(host) ?? host))
+/** 界面上写的名字。有几个远程仓库时（several）写明是哪一个：两个可能都在 GitHub 上 */
+export function siteName({ name, host, path }: Remote, several = false): string {
+    if (host === undefined) return name
+    const site = SITES.get(host) ?? host
+    return several ? `${site} (${path})` : site
+}
 
 /** 那个网站怎么叫 PR。link 是推送时它给的地址 */
 export function siteWord({ host = '' }: Remote, link?: string): 'PR' | 'MR' {

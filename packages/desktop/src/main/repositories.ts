@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { ipcMain, shell } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import type { CommitDraft, CommitResult, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
 import {
     commitFiles,
@@ -38,6 +38,11 @@ const pullRequests = new Map<string, string>()
 /** 正在写提交信息或者正在提交的，键见 refKey，用来停止 */
 const working = new Map<string, AbortController>()
 
+/** 上面那些做完或者停下来以后兑现 */
+const unfinished = new Set<Promise<unknown>>()
+/** 退出时最多等这么久，让提交到一半的仓库变回原来的样子 */
+const QUIT_LIMIT_MS = 12_000
+
 const refKey = ({ sessionId, folder }: RepositoryRef): string => `${sessionId}\n${folder}`
 /** 哪个远程仓库的哪个分支。只看本地的分支不够：远程仓库可能换过 */
 const branchKey = ({ remote, target }: BranchInfo): string => `${remote?.home}\n${target}`
@@ -45,6 +50,17 @@ const branchKey = ({ remote, target }: BranchInfo): string => `${remote?.home}\n
 const readSignal = (stop?: AbortSignal): AbortSignal => AbortSignal.any([AbortSignal.timeout(READ_LIMIT_MS), ...(stop ? [stop] : [])])
 
 export function registerRepositoryHandlers(): void {
+    // 提交到一半就退出的话，检查没通过时没有人把分支和暂存区变回去
+    app.on('will-quit', (event) => {
+        if (unfinished.size === 0) return
+        event.preventDefault()
+        for (const controller of working.values()) controller.abort(new Error('The app is quitting'))
+        void Promise.race([Promise.all(unfinished), new Promise((resolve) => setTimeout(resolve, QUIT_LIMIT_MS))]).then(() => {
+            unfinished.clear()
+            app.quit()
+        })
+    })
+
     ipcMain.handle('agent-home:read-repository', async (_event, ref: unknown): Promise<RepositoryState> => {
         const { repository } = await openRepository(ref)
         const state = await readRepository(repository, readSignal(), (info) => links.get(branchKey(info)))
@@ -172,9 +188,13 @@ async function stoppable<T>(ref: unknown, work: (signal: AbortSignal) => Promise
     const controller = new AbortController()
     working.get(key)?.abort(new Error('Replaced by a new one'))
     working.set(key, controller)
+    const done = work(controller.signal)
+    const settled = done.then(() => {}, () => {})
+    unfinished.add(settled)
     try {
-        return await work(controller.signal)
+        return await done
     } finally {
+        unfinished.delete(settled)
         if (working.get(key) === controller) working.delete(key)
     }
 }

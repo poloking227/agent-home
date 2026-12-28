@@ -273,8 +273,8 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     state={publishedState}
                     changed={publishedFiles}
                     agentName={agentName}
+                    onRefresh={() => repositories.refresh(publishing.folder)}
                     pullRequest={publishedView?.pr?.how === 'app' && !publishedView.pr.pr?.merged ? publishedView.pr.pr?.number : undefined}
-                    onRefresh={() => void repositories.refresh(publishing.folder)}
                     onCommitted={(push, branch) => {
                         setPublishing(null)
                         void (push && branch !== undefined ? repositories.push(publishing.folder, branch) : repositories.finishCommit(publishing.folder))

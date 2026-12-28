@@ -41,6 +41,8 @@ export class TurnChanges {
     private readonly running = new Set<RunningTurn>()
     /** 正在撤销的。撤销到一半时不能开始记 */
     private applying: Promise<unknown> = Promise.resolve()
+    /** 有几次撤销在做，或者在等着做 */
+    private undoing = 0
     /** 正在提交的仓库，值在提交完以后兑现 */
     private readonly writing = new Map<string, Promise<unknown>>()
     private readonly limits: { begin: number; finish: number }
@@ -125,15 +127,18 @@ export class TurnChanges {
 
     /** 撤销一轮里一个仓库的改动，redo 是再改回来。过多久都可以。成功的话还返回动了哪些文件，完整路径 */
     async apply(folder: string, changeId: string, redo: boolean): Promise<{ result: UndoChangesResult; files: string[] }> {
+        this.undoing++
         const work = this.applying.then(async (): Promise<{ result: UndoChangesResult; files: string[] }> => {
             try {
                 const changes = await readChanges(folder, changeId)
-                await this.writing.get(changes.root)
+                while (this.writing.has(changes.root)) await this.writing.get(changes.root)
                 if (this.isBusy(changes.root)) return { result: { ok: false, problem: 'busy' }, files: [] }
                 return { result: await applyChanges(folder, changes, redo), files: changes.files.flatMap(({ path: file, from }) => [from, file].filter((item) => item !== undefined).map((item) => path.join(changes.root, item))) }
             } catch (error) {
                 console.error('[changes] could not read the changes:', error)
                 return { result: { ok: false, problem: 'failed' }, files: [] }
+            } finally {
+                this.undoing--
             }
         })
         this.applying = work
@@ -147,9 +152,10 @@ export class TurnChanges {
 
     /** 这个仓库里没有 bot 干活时才做，比如提交。有的话不等，返回 undefined。做的时候，这个仓库里新的一轮和撤销要等它做完 */
     async whileIdle<T>(root: string, work: () => Promise<T>): Promise<T | undefined> {
-        await Promise.all([this.applying, this.writing.get(root)])
+        // 等完以后要再看一次：几件事可能都在等同一个提交，它一做完就一起往下走
+        while (this.undoing > 0 || this.writing.has(root)) await Promise.all([this.applying, this.writing.get(root)])
         // 从这里到登记之间不能再等别的，否则中间可能又开始了一轮
-        if (this.isBusy(root) || this.writing.has(root)) return undefined
+        if (this.isBusy(root)) return undefined
         const done = work()
         const settled = done.then(() => {}, () => {}).finally(() => this.writing.delete(root))
         this.writing.set(root, settled)

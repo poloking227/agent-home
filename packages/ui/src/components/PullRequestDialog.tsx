@@ -97,17 +97,17 @@ export function PullRequestDialog({ repository, state, branch, uncommitted, agen
         })
         if (result.ok) {
             saveLastBase(repository.folder, next.into)
-            return onCreated(result.pr)
+            if (!closedRef.current) return onCreated(result.pr)
         }
-        // 可能已经推送过了，只是没开成
+        // 没开成的可能已经推送过了。窗口已经关了的，这时可能又打开了别的，只更新卡片
         onRefresh()
-        if (closedRef.current) return
+        if (closedRef.current || result.ok) return
         setStep(null)
         setProblem('push' in result ? { text: describePushProblem(result.push, state), output: result.push.output } : { text: result.error })
     }
 
     return (
-        <Dialog title="Create pull request" width="max-w-130" onClose={() => step !== 'create' && handleClose()}>
+        <Dialog title="Create pull request" width="max-w-130" onClose={handleClose}>
             {/* 比完以前先占着位置，不然窗口会跳一下 */}
             <p className="mt-1.5 min-h-5 wrap-anywhere text-ink-2">
                 {base &&
@@ -160,10 +160,8 @@ export function PullRequestDialog({ repository, state, branch, uncommitted, agen
                         </span>
                     )}
                 </span>
-                {/* 开到一半停不下来：可能已经开好了 */}
-                <DialogButton disabled={step === 'create'} onClick={handleClose}>
-                    Cancel
-                </DialogButton>
+                {/* 开到一半停不下来，可能已经开好了，所以不写 Cancel。关掉以后结果写在卡片上 */}
+                <DialogButton onClick={handleClose}>{step === 'create' ? 'Close' : 'Cancel'}</DialogButton>
                 <DialogButton kind="primary" disabled={step !== null || comparing || !base || isEmpty} onClick={() => void handleCreate()}>
                     {draft ? 'Create draft' : 'Create pull request'}
                 </DialogButton>

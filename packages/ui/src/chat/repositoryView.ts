@@ -71,6 +71,8 @@ export function describePushProblem({ problem, output }: NonNullable<RepositoryV
             return `Git could not sign in to ${site}. Run \`git push\` once in a terminal and sign in there, then push again.`
         case 'refused':
             return `${site} does not accept pushes to ${branch}. Ask the bot to move the commit to a new branch.`
+        case 'declined':
+            return `${site} did not accept the commits, so nothing was pushed. This is what it said:`
         case 'moved':
             return 'This folder is on another branch now, so nothing was pushed. Check the branch, then push again.'
         case 'failed':

@@ -12,6 +12,8 @@ export type RunOptions = {
     signal?: AbortSignal
     /** 毫秒 */
     timeout: number
+    /** 见 PATIENCE_MS，测试时用短一点的 */
+    patience?: number
 }
 
 export type Finished = {
@@ -24,13 +26,13 @@ export type Finished = {
 
 /** 输出太多时只留最后这么多字符：出错的原因一般在最后 */
 const MAX_OUTPUT = 4_000_000
-/** 让它停下来以后，最多等这么久 */
-const STOP_LIMIT_MS = 3_000
+/** 让它停下来以后，等这么久还没停就催一次，再等这么久就强行结束 */
+const PATIENCE_MS = 5_000
 /** 它退出以后，最多再等这么久读输出 */
 const OUTPUT_LIMIT_MS = 500
 
 /** 运行到结束，不管成功没有。启动不了、超时或者被停下来时抛出错误，被停下来的是 signal.reason */
-export function runCommand(command: string, args: string[], { cwd = path.dirname(process.execPath), env, input, signal, timeout }: RunOptions): Promise<Finished> {
+export function runCommand(command: string, args: string[], { cwd = path.dirname(process.execPath), env, input, signal, timeout, patience = PATIENCE_MS }: RunOptions): Promise<Finished> {
     return new Promise((resolve, reject) => {
         signal?.throwIfAborted()
         // npm 装的命令在 Windows 上是 .cmd，只能通过 cmd 运行。这时参数里的空格和符号会被它当成命令的一部分，有的话就不运行
@@ -45,15 +47,21 @@ export function runCommand(command: string, args: string[], { cwd = path.dirname
         const stop = (reason: unknown): void => {
             if (failure !== undefined) return
             failure = reason
-            killTree(child.pid, 'SIGTERM')
-            // git 收到以后会先删掉自己的锁再退出。不理会的就强行结束
-            last = setTimeout(() => killTree(child.pid, 'SIGKILL'), STOP_LIMIT_MS)
+            // 和在终端里按 Ctrl+C 一样。有的检查会先把没暂存的改动收起来，收到以后才放回去，比如 pre-commit。
+            // 所以要等整组都退出，不能 git 一退出就强行结束别的：那样改动就回不来了
+            killTree(child.pid, 'SIGINT')
+            last = setTimeout(() => {
+                killTree(child.pid, 'SIGTERM')
+                last = setTimeout(() => killTree(child.pid, 'SIGKILL'), patience)
+            }, patience)
         }
         const handleAbort = (): void => stop(signal?.reason)
         const timer = setTimeout(() => stop(new Error(`${path.basename(command)} did not finish within ${timeout / 1000} seconds`)), timeout)
         signal?.addEventListener('abort', handleAbort)
         const finish = (code: number | null): void => {
             clearTimeout(timer)
+            // 还有它启动的程序没退出，过一会儿再看
+            if (failure !== undefined && isGroupAlive(child.pid)) return void setTimeout(() => finish(code), 50)
             clearTimeout(last)
             signal?.removeEventListener('abort', handleAbort)
             if (failure === undefined) resolve({ code, ...texts })
@@ -72,15 +80,24 @@ export function runCommand(command: string, args: string[], { cwd = path.dirname
         // 输出都读完了才算结束。但是它启动的程序可能留在后台、还占着输出，所以退出以后最多再等一会儿
         child.on('close', finish)
         child.on('exit', (code) => {
-            clearTimeout(last)
-            // 是我们让它停的：它启动的程序可能不理会，也要停
-            if (failure !== undefined) killTree(child.pid, 'SIGKILL')
-            last = setTimeout(() => finish(code), OUTPUT_LIMIT_MS)
+            setTimeout(() => finish(code), OUTPUT_LIMIT_MS)
         })
         // 没读完就退出时，写不进去是正常的
         child.stdin.on('error', () => {})
         child.stdin.end(input ?? '')
     })
+}
+
+/** 它和它启动的程序，还有没有在运行的 */
+function isGroupAlive(pid: number | undefined): boolean {
+    // Windows 上没有组，停的时候已经一起强行结束了
+    if (pid === undefined || process.platform === 'win32') return false
+    try {
+        process.kill(-pid, 0)
+        return true
+    } catch {
+        return false
+    }
 }
 
 /** 连它启动的程序一起停 */

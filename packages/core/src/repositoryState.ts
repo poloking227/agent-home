@@ -36,6 +36,8 @@ export type BranchInfo = {
     tracking?: string
     /** 本地记着的上游就是 target，推送时不用再记一次 */
     tracked: boolean
+    /** 有几个远程仓库，要写明是哪一个 */
+    several: boolean
     /** 远程仓库的默认分支，不知道时没有 */
     defaultBranch?: string
     shared: boolean
@@ -56,12 +58,13 @@ export async function readBranch(repository: Repository, signal: AbortSignal): P
         readConfig(repository, 'remote.pushDefault'),
     ])
     const names = remotes?.split(/\r?\n/) ?? []
+    const several = names.length > 1
     const pick = (...wanted: (string | undefined)[]): string | undefined => wanted.find((item) => item !== undefined && names.includes(item))
     // 新开的分支没有自己的设定，可能推送到另一个远程仓库
     const newBranchName = pick(pushDefault, 'origin', names.length === 1 ? names[0] : undefined)
     // 上游可能是本地的另一个分支，这时写的是一个点
     const name = pick(pushRemote, pushDefault, upstreamRemote) ?? newBranchName
-    if (name === undefined) return { branch, head, tracked: false, shared: false }
+    if (name === undefined) return { branch, head, tracked: false, several: false, shared: false }
 
     const readRemote = async (remoteName: string): Promise<Remote> => {
         const parsed = parseRemote(remoteName, (await ask('remote', 'get-url', '--push', remoteName)) ?? '')
@@ -70,13 +73,14 @@ export async function readBranch(repository: Repository, signal: AbortSignal): P
     }
     const [remote, defaultBranch, newBranchRemote] = await Promise.all([readRemote(name), readRef(`refs/remotes/${name}/HEAD`, `refs/remotes/${name}/`), newBranchName === undefined || newBranchName === name ? undefined : readRemote(newBranchName)])
     const isShared = (item: string): boolean => item === defaultBranch || SHARED_BRANCHES.has(item)
-    if (branch === undefined) return { head, remote, newBranchRemote, defaultBranch, tracked: false, shared: false }
+    if (branch === undefined) return { head, remote, newBranchRemote, defaultBranch, tracked: false, several, shared: false }
 
-    // 从 origin/main 拉出来的新分支，git 记的上游是 main。照着推的话会直接推到 main 上，所以这时推到同名的
-    const upstream = upstreamRemote === name ? upstreamRef?.replace(/^refs\/heads\//, '') : undefined
-    const target = upstream !== undefined && (upstream === branch || !isShared(upstream)) ? upstream : branch
+    // 只推到同名的分支，不管 git 记的上游是哪个：从 origin/main 拉出来的，上游是 main，照着推会直接推到 main 上。
+    // 名字不一样的话，用户在界面上看不出来推到了哪里
+    const target = branch
+    const isTracked = upstreamRemote === name && upstreamRef === `refs/heads/${branch}`
     const tracking = await ask('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${target}^{commit}`)
-    return { branch, head, remote, newBranchRemote, target, tracking, tracked: upstream === target, defaultBranch, shared: isShared(branch) }
+    return { branch, head, remote, newBranchRemote, target, tracking, tracked: isTracked, defaultBranch, several, shared: isShared(branch) }
 }
 
 /** 几个提交在 from 里，不在 not 里 */
@@ -96,8 +100,8 @@ export async function readRepository(repository: Repository, signal: AbortSignal
         word: remote ? siteWord(remote, findLink(info)) : 'PR',
         ...(branch !== undefined && { branch }),
         ...(shared && { shared }),
-        ...(remote && { site: siteName(remote) }),
-        ...(newBranchRemote && { newBranchSite: siteName(newBranchRemote) }),
+        ...(remote && { site: siteName(remote, info.several) }),
+        ...(newBranchRemote && { newBranchSite: siteName(newBranchRemote, info.several) }),
         ...(merging && { blocked: 'merging' }),
     }
     if (head === undefined || !remote) return state
@@ -112,8 +116,9 @@ async function isNewer(repository: Repository, tracking: string, remote: string,
     return countCommits(repository, tracking, [`refs/remotes/${remote}/${defaultBranch}`], signal).then((count) => count > 0, (error: unknown) => (signal.aborted ? Promise.reject(error) : true))
 }
 
-/** 合并、rebase 这些做到一半 */
-export async function isMerging({ gitFolder }: Repository): Promise<boolean> {
+/** 合并、rebase 这些做到一半，或者 stash pop 以后冲突还没解决 */
+export async function isMerging({ root, gitFolder }: Repository): Promise<boolean> {
+    if ((await git(root, ['ls-files', '--unmerged', '-z'], { signal: AbortSignal.timeout(10_000) })) !== '') return true
     const found = await Promise.all(['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'].map((name) => access(path.join(gitFolder, name)).then(() => true, () => false)))
     return found.includes(true)
 }

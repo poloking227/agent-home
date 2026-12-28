@@ -895,6 +895,14 @@ test('committing waits for no one: it is refused while a bot works here, and a n
     assert.equal(await committing, 'done')
     await changes.cancel(await next)
     assert.deepEqual(order, ['committed', 'started'])
+    // 两个提交都在等同一个时，也是一个一个来
+    let active = 0
+    const work = async (): Promise<number> => {
+        active++
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return active--
+    }
+    assert.deepEqual(await Promise.all([changes.whileIdle(app, work), changes.whileIdle(app, work), changes.whileIdle(app, work)]), [1, 1, 1])
     // 没做成的不影响后面的
     await assert.rejects(changes.whileIdle(app, async () => Promise.reject(new Error('no'))))
     assert.equal(await changes.whileIdle(app, async () => 'done'), 'done')

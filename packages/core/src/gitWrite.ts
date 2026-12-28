@@ -52,9 +52,6 @@ export async function readConfig(repository: Repository, name: string): Promise<
     return value.trim() || undefined
 }
 
-/** 路径按字面来认：文件名里可能有方括号和星号，比如 Next.js 的 [id].tsx。用 -z 的写法给 git */
-export const toPathspecs = (files: string[]): string => files.map((file) => `:(top,literal)${file}\0`).join('')
-
 /** ssh 的设置里可以给服务器起别名，比如一台电脑上有两个 GitHub 账号时。换成真的地址，认不出来时原样返回 */
 export function resolveHost(host: string): Promise<string> {
     if (host.includes('.') || host.startsWith('-')) return Promise.resolve(host)

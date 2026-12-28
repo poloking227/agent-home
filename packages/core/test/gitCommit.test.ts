@@ -7,6 +7,8 @@ import { describeUncommitted } from '../src/repositoryState.ts'
 import { muteConsole } from './helpers.ts'
 import { openWithRemote } from './repositoryHelpers.ts'
 
+const SKIP_STOP = process.platform === 'win32' && 'a running check cannot be stopped on Windows'
+
 test('commits only the chosen files, with new, changed and deleted ones', async (t) => {
     const opened = await openWithRemote(t)
     if (!opened) return
@@ -72,12 +74,13 @@ test('when a file became a folder, nothing inside is committed or shown unless i
     await write('b.txt/notes.txt', 'mine\n')
     const { files } = await state()
     assert.equal(await describeUncommitted(repository, files, ['b.txt'], AbortSignal.timeout(10_000)), '')
-    // 另外暂存了别的文件时，git 躲不开，不提交
+    // 另外还暂存了别的文件
     await write('a.txt', 'staged\n')
     git('add', 'a.txt')
-    const { result } = await commitChosen({ files: ['b.txt'] })
-    assert.deepEqual(result, { ok: false, problem: 'failed', output: 'b.txt is a folder now. Commit it together with the files in it.' })
-    git('reset', '-q')
+    assert.deepEqual((await commitChosen({ files: ['b.txt'] })).result, { ok: true, branch: 'main' })
+    assert.deepEqual(ask('show', '--name-status', '--format=', 'HEAD').split(/\s+/), ['D', 'b.txt'])
+    assert.equal(ask('diff', '--cached', '--name-only'), 'a.txt')
+    git('reset', '-q', '--soft', 'HEAD~1')
     assert.deepEqual((await commitChosen({ files: ['b.txt', 'b.txt/notes.txt'] })).result, { ok: true, branch: 'main' })
     assert.deepEqual(ask('show', '--name-status', '--format=', 'HEAD').split(/\s+/), ['D', 'b.txt', 'A', 'b.txt/notes.txt'])
     // 反过来，文件夹变成了文件
@@ -87,7 +90,7 @@ test('when a file became a folder, nothing inside is committed or shown unless i
     assert.equal(ask('show', 'HEAD:b.txt'), 'a file again')
 })
 
-test('stopping after the commit was made still counts as committed', async (t) => {
+test('stopping after the commit was made still counts as committed', { skip: SKIP_STOP }, async (t) => {
     const opened = await openWithRemote(t)
     if (!opened) return
     const { write, hook, commitChosen, ask, app } = opened
@@ -179,7 +182,7 @@ test('a check sees the chosen files staged and can add its own fixes', async (t)
     assert.deepEqual((await state()).files, [])
 })
 
-test('stopping a commit takes everything back', async (t) => {
+test('stopping a commit takes everything back', { skip: SKIP_STOP }, async (t) => {
     const opened = await openWithRemote(t)
     if (!opened) return
     const { write, hook, commitChosen, ask, app } = opened
@@ -198,6 +201,60 @@ test('stopping a commit takes everything back', async (t) => {
     // 之后还能照常提交
     await rm(path.join(app, '.git', 'hooks', 'pre-commit'))
     assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true, branch: opened.ask('symbolic-ref', '--short', 'HEAD') })
+})
+
+test('a check that puts other changes away can put them back when it is stopped', { skip: SKIP_STOP }, async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { write, hook, commitChosen, app, read } = opened
+    await write('a.txt', 'changed\n')
+    await write('b.txt', 'mine, not chosen\n')
+    // pre-commit 就是这样做的：先把没暂存的改动存起来、还原文件，检查完或者被打断时再放回去
+    await hook('pre-commit', "git diff > .git/away; git checkout -q -- b.txt; trap 'sleep 0.3; git apply .git/away; exit 1' INT; echo started > .git/started; sleep 30 & wait")
+    const stop = new AbortController()
+    const committing = commitChosen({ files: ['a.txt'] }, stop.signal)
+    while (!(await readFile(path.join(app, '.git', 'started')).then(() => true, () => false))) await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(await read('b.txt'), 'b\n')
+    stop.abort()
+    assert.deepEqual((await committing).result, { ok: false, problem: 'stopped' })
+    assert.equal(await read('b.txt'), 'mine, not chosen\n')
+})
+
+test('renaming only the case of a name leaves one file', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, commitChosen, ask, write } = opened
+    git('mv', 'a.txt', 'A.txt')
+    await write('b.txt', 'staged\n')
+    git('add', 'b.txt')
+    assert.deepEqual((await commitChosen({ files: ['A.txt'] })).result, { ok: true, branch: 'main' })
+    assert.deepEqual(ask('ls-tree', '--name-only', 'HEAD').split('\n'), ['A.txt', 'b.txt'])
+    assert.equal(ask('status', '--porcelain'), 'M  b.txt')
+})
+
+test('a staged submodule that Git was told to hide is not committed along', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, commitChosen, ask, write } = opened
+    git('update-index', '--add', '--cacheinfo', `160000,${ask('rev-parse', 'HEAD')},lib`)
+    git('config', 'diff.ignoreSubmodules', 'all')
+    await write('a.txt', 'changed\n')
+    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true, branch: 'main' })
+    assert.equal(ask('show', '--name-only', '--format=', '--ignore-submodules=none', 'HEAD'), 'a.txt')
+    assert.equal(ask('ls-files', 'lib'), 'lib')
+})
+
+test('conflicts left by a stash are not committed', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, commitChosen, state, write } = opened
+    await write('a.txt', 'stashed\n')
+    git('stash')
+    await write('a.txt', 'newer\n')
+    git('commit', '-qam', 'newer')
+    assert.throws(() => git('stash', 'pop'))
+    assert.equal((await state()).blocked, 'merging')
+    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: false, problem: 'merging' })
 })
 
 test('does not commit when things are not what the user saw', async (t) => {

@@ -32,6 +32,35 @@ test('pushes a new branch and remembers where it went', async (t) => {
     assert.deepEqual({ ahead, pushed, site }, { ahead: 0, pushed: true, site: 'origin' })
 })
 
+test('pushes to the branch of the same name, whatever Git tracks', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, write, commitChosen, ask, state } = opened
+    git('push', 'origin', 'main:refs/heads/test')
+    git('fetch', 'origin')
+    git('checkout', '-b', 'hotfix', 'origin/test')
+    await write('a.txt', 'changed\n')
+    await commitChosen({ files: ['a.txt'] })
+    assert.equal((await push(opened)).result.ok, true)
+    assert.equal(ask('ls-remote', 'origin', 'refs/heads/test').split('\t')[0], ask('rev-parse', 'main'))
+    assert.equal(ask('ls-remote', 'origin', 'refs/heads/hotfix').split('\t')[0], ask('rev-parse', 'HEAD'))
+    // 新开的分支会跟着记上原来那个的上游
+    git('config', 'branch.autoSetupMerge', 'inherit')
+    await write('a.txt', 'again\n')
+    await commitChosen({ files: ['a.txt'], newBranch: 'next' })
+    assert.equal((await push(opened)).result.ok, true)
+    assert.equal(ask('ls-remote', 'origin', 'refs/heads/next').split('\t')[0], ask('rev-parse', 'HEAD'))
+    assert.notEqual(ask('ls-remote', 'origin', 'refs/heads/hotfix').split('\t')[0], ask('rev-parse', 'HEAD'))
+
+    // 两个都在 GitHub 上时，写明是哪一个
+    git('remote', 'set-url', 'origin', 'git@github.com:ann/web.git')
+    assert.equal((await state()).site, 'GitHub')
+    git('remote', 'add', 'upstream', 'git@github.com:acme/web.git')
+    git('config', 'branch.next.remote', 'upstream')
+    const { site, newBranchSite } = await state()
+    assert.deepEqual([site, newBranchSite], ['GitHub (acme/web)', 'GitHub (ann/web)'])
+})
+
 test('never overwrites newer commits, and says when the other side refuses', async (t) => {
     const opened = await openWithRemote(t)
     if (!opened) return
@@ -52,7 +81,10 @@ test('never overwrites newer commits, and says when the other side refuses', asy
     const hook = path.join(remote, 'hooks', 'pre-receive')
     await writeFile(hook, '#!/bin/sh\necho "not allowed"\nexit 1\n')
     await chmod(hook, 0o755)
-    assert.deepEqual((await push(opened)).result, { ok: false, problem: 'refused' })
+    const { result } = await push(opened)
+    assert.ok(!result.ok)
+    assert.equal(result.problem, 'declined')
+    assert.match(result.output ?? '', /remote: not allowed/)
 })
 
 test('a repository without a remote can only commit', async (t) => {
@@ -69,7 +101,11 @@ test('a repository without a remote can only commit', async (t) => {
 test('tells apart why a push failed', () => {
     assert.equal(findPushProblem('!\trefs/heads/a:refs/heads/a\t[rejected] (non-fast-forward)\nDone', ''), 'behind')
     assert.equal(findPushProblem('!\trefs/heads/main:refs/heads/main\t[remote rejected] (protected branch hook declined)', ''), 'refused')
-    for (const text of ["fatal: Authentication failed for 'https://x/'", 'git@github.com: Permission denied (publickey).', "fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'Host key verification failed.', 'The requested URL returned error: 403'])
+    assert.equal(findPushProblem('!\tx:x\t[remote rejected] (pre-receive hook declined)', 'remote: GitLab: You are not allowed to push code to protected branches on this project.'), 'refused')
+    assert.equal(findPushProblem('!\tx:x\t[remote rejected] (push declined due to repository rule violations)', 'remote: error: GH013: Push cannot contain secrets'), 'declined')
+    // 推送前的检查自己说的，不是没登录
+    assert.equal(findPushProblem('', 'test: permission denied while opening a.txt\nerror: failed to push some refs'), 'failed')
+    for (const text of ["fatal: Authentication failed for 'https://x/'", 'git@github.com: Permission denied (publickey).', "fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'Host key verification failed.', "fatal: unable to access 'https://github.com/a/b/': The requested URL returned error: 403", 'remote: Permission to a/b.git denied to ann.'])
         assert.equal(findPushProblem('', text), 'login', text)
     assert.equal(findPushProblem('', "fatal: unable to access 'https://github.com/': Could not resolve host: github.com"), 'failed')
     assert.equal(withoutPassword('fatal: https://ann:secret@example.com/x.git and http://token@host/y'), 'fatal: https://example.com/x.git and http://host/y')

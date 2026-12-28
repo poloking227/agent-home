@@ -25,7 +25,7 @@ export async function pushBranch(repository: Repository, expected: string, searc
         const { code, stdout, stderr, output } = await writeGit(repository, args, { searchPath, timeout: PUSH_LIMIT_MS })
         if (code === 0) return { result: { ok: true }, done: { info, link: findNewPullRequestLink(stderr) } }
         const problem = findPushProblem(stdout, stderr)
-        return { result: { ok: false, problem, ...(problem === 'failed' && output.trim() && { output: withoutPassword(output.trim()) }) } }
+        return { result: { ok: false, problem, ...((problem === 'failed' || problem === 'declined') && output.trim() && { output: withoutPassword(output.trim()) }) } }
     } catch (error) {
         console.error('[git] pushing failed:', withoutPassword(String(error)))
         return { result: { ok: false, problem: 'failed', ...(error instanceof Error && { output: withoutPassword(error.message) }) } }
@@ -36,8 +36,11 @@ export async function pushBranch(repository: Repository, expected: string, searc
 export function findPushProblem(stdout: string, stderr: string): Extract<PushResult, { ok: false }>['problem'] {
     const rejected = /^!\t.*$/m.exec(stdout)?.[0] ?? ''
     if (/\[rejected\].*\((fetch first|non-fast-forward|stale info|needs force)\)/.test(rejected)) return 'behind'
-    if (/\[remote rejected\]/.test(rejected)) return 'refused'
-    if (/authentication failed|could not read (username|password)|permission denied|terminal prompts disabled|host key verification failed|invalid (username|credentials)|access denied|repository not found|returned error: 40[13]/i.test(stderr)) return 'login'
+    // 不让直接推的分支，换一个分支就行。别的拒绝（比如里面有密钥、文件太大）换了也没用，要看那边的原话
+    if (/\[remote rejected\]/.test(rejected)) return /protected branch|not allowed to push|GH006/i.test(`${rejected}\n${stderr}`) ? 'refused' : 'declined'
+    // 只看 git 和 ssh 自己说的。推送前的检查也会写到这里，里面可能碰巧有 permission denied
+    const own = stderr.split(/\r?\n/).filter((line) => /^(fatal|remote|ERROR): |^[^\s:]+: Permission denied \(|^Host key verification failed/.test(line)).join('\n')
+    if (/authentication failed|could not read (username|password)|permission denied|permission to .* denied|terminal prompts disabled|host key verification failed|invalid (username|credentials)|access denied|repository not found|returned error: 40[13]/i.test(own)) return 'login'
     return 'failed'
 }
 
