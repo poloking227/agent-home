@@ -1,7 +1,7 @@
-import type { AgentId, AgentModel, Bot, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, SavedSession, UndoMemoryResult } from '@agent-home/core'
+import type { AgentId, AgentModel, Bot, CreateSessionResult, MemorySavedEvent, ModelSettings, MoveMemoryResult, PermissionMode, PermissionOption, Project, SavedSession, UndoChangesResult, UndoMemoryResult } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import type { AgentModels } from '../agents'
-import { createSession, listModels, moveMemory, readSession, resumeSession, undoMemory } from '../bridge'
+import { createSession, listModels, moveMemory, readSession, resumeSession, undoChanges, undoMemory } from '../bridge'
 import {
     addUserMessage,
     applyEvent,
@@ -15,6 +15,7 @@ import {
     finishMove,
     finishStarting,
     finishUndo,
+    finishUndoChanges,
     markSent,
     restoreHistory,
     retryStarting,
@@ -228,6 +229,17 @@ export function useSessions(viewedId: string | null) {
         update((prev) => finishMove(prev, id, changeId, result))
     }
 
+    /** 撤销一轮里一个仓库的改动，redo 是再改回来。agent 没有启动也可以 */
+    async function undoFiles(id: string, changeId: string, redo: boolean) {
+        const session = find(id)
+        if (!session?.sessionId) return
+        const result = await undoChanges(session.projectId, session.sessionId, changeId, redo).catch((error: unknown): UndoChangesResult => {
+            console.error('[sessions] undoing the changes failed:', error)
+            return { ok: false, problem: 'failed' }
+        })
+        update((prev) => finishUndoChanges(prev, id, changeId, redo, result))
+    }
+
     /** 接不上的会话里那条没发出去的消息，拿出来放到新会话里发 */
     function takeUnsent(id: string): string {
         const session = find(id)
@@ -286,5 +298,5 @@ export function useSessions(viewedId: string | null) {
         }
     }
 
-    return { sessions, models, askModels, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, moveSaved, changeMode, changeModel, changeEffort }
+    return { sessions, models, askModels, addSaved, loadHistory, openDraft, remove, send, stop, retry, takeUnsent, answerPermission, undo, moveSaved, undoFiles, changeMode, changeModel, changeEffort }
 }

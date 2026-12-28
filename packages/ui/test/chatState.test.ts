@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentEvent, DocSavedEvent, HistoryEntry, MemoryChange, MemorySavedEvent, ModelSettings, SessionEvent } from '@agent-home/core'
+import type { AgentEvent, DocSavedEvent, FilesChangedEvent, HistoryEntry, MemoryChange, MemorySavedEvent, ModelSettings, SessionEvent } from '@agent-home/core'
 import {
     addUserMessage,
     applyEvent,
@@ -14,6 +14,7 @@ import {
     finishMove,
     finishStarting,
     finishUndo,
+    finishUndoChanges,
     isWaitingForUser,
     markSent,
     restoreHistory,
@@ -363,6 +364,47 @@ test('a memory moved earlier comes back where it was moved to', () => {
     // 挪了几次，以最后一次为准；之后撤销了也看得出
     const [item] = restore({ type: 'memory_moved', changeId: 's', change: back }, { type: 'memory_undone', changeId: 's' })
     assert.deepEqual([item?.change, item?.undone, item?.sharing], [back, true, true])
+})
+
+const CHANGED: FilesChangedEvent = { type: 'files_changed', changeId: 'c', folder: '/work/app', files: [{ path: 'src/a.ts', lines: { added: 2, removed: 1 } }] }
+const changedItem = (session: SessionView) => session.items.find((item) => item.kind === 'changes')
+
+test('what a turn changed is shown at its end, one item for each repository', () => {
+    const { type: _, changeId: __, ...change } = CHANGED
+    const session = receive(say(ready(), 'hi'), TOOL, CHANGED, { ...CHANGED, changeId: 'd', repo: 'api', others: true }, { type: 'changes_not_recorded', repo: 'web' }, { type: 'turn_end', reason: 'cancelled' })
+    assert.deepEqual(session.items.map(({ kind }) => kind), ['user', 'tool', 'changes', 'changes', 'not-recorded', 'notice'])
+    assert.deepEqual(session.items[2], { kind: 'changes', id: 'c', change })
+    assert.deepEqual(session.items[3], { kind: 'changes', id: 'd', change: { ...change, repo: 'api', others: true } })
+    assert.deepEqual(withoutIds(session)[4], { kind: 'not-recorded', repo: 'web' })
+})
+
+test('changes can be undone and brought back, or say why not', () => {
+    const session = receive(say(ready(), 'hi'), CHANGED, { ...CHANGED, changeId: 'd' })
+    const undo = (from: SessionView, redo: boolean, result: Parameters<typeof finishUndoChanges>[4]): SessionView => only(finishUndoChanges([from], from.id, 'c', redo, result))
+    const state = (from: SessionView) => {
+        const item = changedItem(from)
+        return item?.kind === 'changes' && [item.undone, item.problem]
+    }
+    const problem = { ok: false, problem: 'changed', path: 'src/a.ts' } as const
+    const failed = undo(session, false, problem)
+    assert.deepEqual(state(failed), [undefined, problem])
+    const undone = undo(failed, false, { ok: true })
+    assert.deepEqual(state(undone), [true, undefined])
+    // 没改回来的，还是撤销了的样子
+    assert.deepEqual(state(undo(undone, true, problem)), [true, problem])
+    assert.deepEqual(state(undo(undone, true, { ok: true })), [undefined, undefined])
+    assert.deepEqual(undone.items[2], session.items[2])
+})
+
+test('changes come back with the history, also what was undone and brought back later', () => {
+    const saved = savedSessionView('p', { id: SESSION_ID, botId: 'general', agentId: 'codex', title: 'hi', folders: ['/work/app'], permissionMode: 'ask', updatedAt: 1 })
+    const entries: HistoryEntry[] = [{ type: 'user', text: 'hi' }, CHANGED, { type: 'turn_end', reason: 'end_turn' }, { type: 'changes_undone', changeId: 'c' }]
+    const restore = (...more: HistoryEntry[]) => {
+        const item = changedItem(only(restoreHistory([saved], saved.id, [...entries, ...more])))
+        return item?.kind === 'changes' && item.undone
+    }
+    assert.equal(restore(), true)
+    assert.equal(restore({ type: 'changes_redone', changeId: 'c' }), undefined)
 })
 
 test('an agent that leaves a record behind is not started before the first message', () => {

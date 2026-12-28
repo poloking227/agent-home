@@ -1,4 +1,5 @@
 import type { AgentEvent, DocsUpdatedEvent, MemoryUpdatedEvent, SkillsUpdatedEvent } from './event'
+import { CONTROL_CHARACTERS } from './docFile.ts'
 import { namesFolders } from './teamDocs.ts'
 
 /** 告诉 agent 的话：启动会话时的说明，以及中途跟着用户的消息一起发的更新 */
@@ -193,6 +194,34 @@ function updateNote(
     // 都清空了就没有冲突可说
     const rules = memory || docs || skills ? `\n\n${conflictOrder}\n\n` : ' '
     return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
+}
+
+/** 文件名里可能有换行，原样放进去的话，后半截看起来像是 App 说的话 */
+const showPath = (file: string): string =>
+    // JSON 不转换 U+2028 这几个，它们也会换行
+    CONTROL_CHARACTERS.test(file) ? JSON.stringify(file).replace(/[\u0085\u2028\u2029]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`) : file
+
+/** 说到的文件最多列这么多个 */
+const MAX_NOTED_FILES = 100
+
+/**
+ * 用户在界面上撤销了以前某几轮改的文件，或者又改了回来，和下一条消息一起告诉 agent：不说的话，它会以为文件还是它记得的样子。
+ * 不说是谁改的，见 FilesChangedEvent。没有要说的时候返回 undefined
+ * @param reverted 先发生的在前。几次里有同一个文件的话，以最后一次为准
+ */
+export function revertedNote(reverted: { files: string[]; undone: boolean }[]): string | undefined {
+    const latest = new Map(reverted.flatMap(({ files, undone }) => files.map((file): [string, boolean] => [file, undone])))
+    const parts = [true, false].flatMap((undone) => {
+        const files = [...latest].flatMap(([file, isUndone]) => (isUndone === undone ? [file] : []))
+        if (files.length === 0) return []
+        const more = files.length > MAX_NOTED_FILES ? `\n- and ${files.length - MAX_NOTED_FILES} more` : ''
+        const list = `${files.slice(0, MAX_NOTED_FILES).map((file) => `- ${showPath(file)}`).join('\n')}${more}`
+        return undone
+            ? [`The user undid the file changes from an earlier turn. These files are back to what they were before that turn, and files that were new are gone:\n${list}`]
+            : [`The user brought back file changes from an earlier turn that they had undone. These files are again what they were after that turn:\n${list}`]
+    })
+    if (parts.length === 0) return undefined
+    return `[Sent by the Agent Home app, not typed by the user] ${parts.join('\n\n')}\n\nThe user did this on purpose. Do not make these changes again unless the user asks for it, and read a file again before you rely on what is in it. Do not reply to this note. The message from the user follows.`
 }
 
 /** 记着 agent 知道的是哪一份，决定要不要再告诉它。记忆、文档的列表、skill 的列表和存东西的规则各用一个 */

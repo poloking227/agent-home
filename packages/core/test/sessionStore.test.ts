@@ -258,3 +258,47 @@ test('what a bot saved, and that it was undone, comes back with the chat', async
     }
     assert.deepEqual(await store.readHistory(projectId, ID), [{ type: 'user', text: 'hi' }, ...entries])
 })
+
+test('what each turn changed comes back with the chat, and broken entries are skipped', async (t) => {
+    const { store, projectId, folder, app } = await createSession(t)
+    const recorder = store.recorder(projectId, ID)
+    const files = [{ path: 'src/a.ts', lines: { added: 2, removed: 1 } }, { path: 'b.ts', from: 'c.ts' }, { path: 'n.png', kind: 'new' as const, look: 'binary' as const }]
+    const entries: HistoryEntry[] = [
+        { type: 'files_changed', changeId: 'a', folder: app, files },
+        { type: 'files_changed', changeId: 'b', folder: app, repo: 'api', files, others: true },
+        { type: 'changes_not_recorded' },
+        { type: 'changes_not_recorded', repo: 'web' },
+        { type: 'turn_end', reason: 'end_turn' },
+        { type: 'changes_undone', changeId: 'a' },
+        { type: 'changes_redone', changeId: 'a' },
+        { type: 'undo_told', changeIds: ['a'] },
+    ]
+    for (const entry of entries) recorder.add(entry)
+    const good = { type: 'files_changed', changeId: 'a', folder: app, files }
+    const broken = [
+        { ...good, files: [] },
+        { ...good, files: 'x' },
+        { ...good, files: [{}] },
+        { ...good, files: [null] },
+        { ...good, files: [{ path: 'x', kind: 'moved' }] },
+        { ...good, files: [{ path: 'x', look: 'odd' }] },
+        { ...good, files: [{ path: 'x', lines: { added: -1, removed: 0 } }] },
+        { ...good, files: [{ path: 'x', lines: 3 }] },
+        { ...good, others: 'yes' },
+        { ...good, repo: 1 },
+        { ...good, folder: undefined },
+        { type: 'changes_undone' },
+        { type: 'undo_told' },
+        { type: 'undo_told', changeIds: [1] },
+        { type: 'changes_not_recorded', repo: 1 },
+    ]
+    for (const bad of broken) await appendFile(path.join(folder, 'events.jsonl'), `\n${JSON.stringify(bad)}`)
+    assert.deepEqual(await store.readHistory(projectId, ID), [{ type: 'user', text: 'hi' }, ...entries])
+})
+
+test('the changes of a chat are kept in its folder', async (t) => {
+    const { store, projectId, folder } = await createSession(t)
+    assert.equal(store.changesFolder(projectId, ID), path.join(folder, 'changes'))
+    assert.equal(store.changesFolder(projectId, '../x'), undefined)
+    assert.equal(store.changesFolder('../x', ID), undefined)
+})

@@ -1,9 +1,11 @@
-import type { Bot, PermissionMode, PermissionOption } from '@agent-home/core'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import type { Bot, DiffLine, PermissionMode, PermissionOption } from '@agent-home/core'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AGENTS } from '../agents'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
 import { BotAvatar } from './BotAvatar'
+import { ChangesCards, type ChangesItem } from './ChangesCards'
+import { ChangesPane } from './ChangesPane'
 import { Composer } from './Composer'
 import { EmptyState } from './EmptyState'
 import { SpinnerIcon } from './icons'
@@ -37,6 +39,10 @@ type ChatViewProps = {
     onMoveMemory: (changeId: string) => Promise<void>
     /** 去看 bot 改过的文档，打不开时返回原因 */
     onOpenDoc: (doc: SavedDoc) => Promise<string | undefined>
+    /** 某一轮里第 file 个文件具体改了什么，读不出来时抛出错误 */
+    onLoadChange: (changeId: string, file: number) => Promise<DiffLine[]>
+    /** 撤销一轮里一个仓库的改动，redo 是再改回来 */
+    onUndoChanges: (changeId: string, redo: boolean) => Promise<void>
     onChangePermissionMode: (mode: PermissionMode) => void
     onChangeModel: (modelId: string) => void
     onChangeEffort: (effortId: string) => void
@@ -46,18 +52,25 @@ type ChatViewProps = {
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onMoveMemory, onOpenDoc, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onMoveMemory, onOpenDoc, onLoadChange, onUndoChanges, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     // bot 的页面要从头看起，职责可能很长，所以一开始不跟；发出消息后下面会改成 true
     const followRef = useRef(!session.draft)
+    /** 右边打开着哪一次改动，点的是第几个文件 */
+    const [review, setReview] = useState<{ changeId: string; file: number } | null>(null)
+    /** 从哪里点开的，关掉以后焦点回到那里 */
+    const openerRef = useRef<Element | null>(null)
+    const reviewedAt = session.items.findIndex((item) => item.kind === 'changes' && item.id === review?.changeId)
+    const reviewed = session.items[reviewedAt]
 
     const last = session.items.at(-1)
 
     // 用户手动滚动和下面自动滚动都会走到这里；自动滚动后本来就在底部，结果不变
     function handleScroll() {
         const box = scrollRef.current
-        if (box) followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_BOTTOM_PX
+        // 窗口窄时，右边打开的一栏会盖住聊天，这时没有高度，不能算在底部
+        if (box && box.clientHeight > 0) followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight < NEAR_BOTTOM_PX
     }
 
     // 内容一变就滚到底部。
@@ -81,11 +94,18 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
         return () => observer.disconnect()
     }, [])
 
+    // 窗口窄时，关掉以后聊天才重新显示出来，这时焦点才放得回去
+    useEffect(() => {
+        if (review) return
+        if (openerRef.current instanceof HTMLElement) openerRef.current.focus({ preventScroll: true })
+        openerRef.current = null
+    }, [review])
+
     const waitingForUser = isWaitingForUser(session)
     const agentName = AGENTS[session.agentId].name
 
-    return (
-        <main className="flex min-w-0 flex-1 flex-col">
+    const chat = (
+        <main className={`flex min-w-0 flex-1 flex-col ${review ? 'max-[1100px]:hidden' : ''}`}>
             <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-6 [-webkit-app-region:drag]">
                 <span className="min-w-0 truncate font-medium">{session.draft ? bot.name : session.title}</span>
                 <span title={session.folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
@@ -120,6 +140,16 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                 <ToolCallGroup key={group.items[0]?.id} items={group.items} active={group.active} paused={waitingForUser} />
                             ) : group.kind === 'saved' ? (
                                 <SavedRows key={group.items[0]?.id} items={group.items} onUndo={({ id }) => onUndoMemory(id)} onMove={({ id }) => onMoveMemory(id)} onOpenDoc={({ doc }) => onOpenDoc(doc)} />
+                            ) : group.kind === 'changes' ? (
+                                <ChangesCards
+                                    key={group.items[0]?.id}
+                                    items={group.items}
+                                    onReview={({ id }, file) => {
+                                        openerRef.current = document.activeElement
+                                        setReview({ changeId: id, file })
+                                    }}
+                                    onUndo={({ id, undone }) => onUndoChanges(id, Boolean(undone))}
+                                />
                             ) : (
                                 <ChatItemView
                                     key={group.item.id}
@@ -177,6 +207,22 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
             />
         </main>
     )
+
+    return (
+        <>
+            {chat}
+            {review && reviewed?.kind === 'changes' && (
+                <ChangesPane
+                    key={review.changeId}
+                    item={reviewed}
+                    asked={session.items.slice(0, reviewedAt).reduce((asked, item) => (item.kind === 'user' ? item.text : asked), '')}
+                    target={review}
+                    onLoad={(file) => onLoadChange(review.changeId, file)}
+                    onClose={() => setReview(null)}
+                />
+            )}
+        </>
+    )
 }
 
 type ToolItem = Extract<ChatItem, { kind: 'tool' }>
@@ -184,10 +230,10 @@ type SavedItem = Extract<ChatItem, { kind: 'saved-memory' | 'saved-doc' }>
 /** bot 改过的一篇文档 */
 export type SavedDoc = Extract<ChatItem, { kind: 'saved-doc' }>['doc']
 
-/** 界面上的一块：连在一起的几个步骤，连着存的几样东西，或者单独一项其他内容 */
-type ItemGroup = { kind: 'tools'; items: ToolItem[]; active: boolean } | { kind: 'saved'; items: SavedItem[] } | { kind: 'single'; item: Exclude<ChatItem, ToolItem | SavedItem> }
+/** 界面上的一块：连在一起的几个步骤，连着存的几样东西，同一轮里几个仓库的改动，或者单独一项其他内容 */
+type ItemGroup = { kind: 'tools'; items: ToolItem[]; active: boolean } | { kind: 'saved'; items: SavedItem[] } | { kind: 'changes'; items: ChangesItem[] } | { kind: 'single'; item: Exclude<ChatItem, ToolItem | SavedItem | ChangesItem> }
 
-/** 把相邻的工具调用合成一组，连着存的几样东西也是。active 表示这组属于正在进行的那一轮，也就是在最后一条用户消息之后 */
+/** 把相邻的工具调用合成一组，连着存的几样东西、同一轮里几个仓库的改动也是。active 表示这组属于正在进行的那一轮，也就是在最后一条用户消息之后 */
 function groupItems(session: SessionView): ItemGroup[] {
     const lastUserIndex = session.items.map((item) => item.kind).lastIndexOf('user')
     const groups: ItemGroup[] = []
@@ -196,6 +242,11 @@ function groupItems(session: SessionView): ItemGroup[] {
         if (item.kind === 'saved-memory' || item.kind === 'saved-doc') {
             if (previous?.kind === 'saved') previous.items.push(item)
             else groups.push({ kind: 'saved', items: [item] })
+            return
+        }
+        if (item.kind === 'changes') {
+            if (previous?.kind === 'changes') previous.items.push(item)
+            else groups.push({ kind: 'changes', items: [item] })
             return
         }
         if (item.kind !== 'tool') {
@@ -249,7 +300,7 @@ function ErrorText({ text }: { text: string }) {
 }
 
 type ChatItemViewProps = {
-    item: Exclude<ChatItem, ToolItem | SavedItem>
+    item: Exclude<ChatItem, ToolItem | SavedItem | ChangesItem>
     botName: string
     /** 这一项的文字是否还在增加：是聊天记录的最后一项，并且这一轮没结束 */
     streaming: boolean
@@ -275,6 +326,8 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
             return <div className="text-center text-xs text-ink-3">Docs updated</div>
         case 'skills':
             return <div className="text-center text-xs text-ink-3">Skills updated</div>
+        case 'not-recorded':
+            return <div className="text-center text-xs text-ink-3">The changes {item.repo !== undefined && `to ${item.repo} `}in this turn could not be recorded</div>
         default: {
             const unreachable: never = item
             return unreachable

@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { DEFAULT_AGENT, isAgentId } from './agent.ts'
+import { isChangedFile } from './changes.ts'
 import { isLineCount } from './docHistory.ts'
 import { isMemoryChange } from './memory.ts'
 import { isPermissionMode } from './permission.ts'
@@ -31,7 +32,7 @@ const FLUSH_DELAY_MS = 500
 
 /**
  * 会话的保存和读取。每个会话一个文件夹：<项目的文件夹>/sessions/<会话 id>/，里面有
- * meta.json（标题、设定等，整个重写）和 events.jsonl（聊天记录，一行一条，只往后加）。
+ * meta.json（标题、设定等，整个重写）、events.jsonl（聊天记录，一行一条，只往后加）和 changes/（每一轮改动的内容，见 changeFiles.ts）。
  * 分成两个文件，是因为侧栏只需要 meta，不用为了列出会话读完所有聊天记录。
  */
 export class SessionStore {
@@ -128,6 +129,12 @@ export class SessionStore {
         const folder = this.folder(projectId, id)
         if (!folder) throw new Error(`Invalid session: ${id}`)
         return new SessionRecorder(path.join(folder, 'events.jsonl'))
+    }
+
+    /** 会话放改动的文件夹，不检查它是否存在。id 的格式不对时是 undefined */
+    changesFolder(projectId: string, id: string): string | undefined {
+        const folder = this.folder(projectId, id)
+        return folder && path.join(folder, 'changes')
     }
 
     private async readAll(projectId: string): Promise<StoredSession[]> {
@@ -247,6 +254,15 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
             return isText(data.changeId)
         case 'doc_saved':
             return isText(data.title) && typeof data.created === 'boolean' && [data.note, data.historyId].every(isOptionalText) && isOneOf(typeof data.version, 'undefined', 'number') && (data.lines === undefined || isLineCount(data.lines)) && [data.sharing, data.shared].every(isOptionalTrue)
+        case 'files_changed':
+            return [data.changeId, data.folder].every(isText) && isOptionalText(data.repo) && Array.isArray(data.files) && data.files.length > 0 && data.files.every(isChangedFile) && isOptionalTrue(data.others)
+        case 'changes_not_recorded':
+            return isOptionalText(data.repo)
+        case 'changes_undone':
+        case 'changes_redone':
+            return isText(data.changeId)
+        case 'undo_told':
+            return Array.isArray(data.changeIds) && data.changeIds.every(isText)
         case 'turn_end':
             return isOneOf(data.reason, 'end_turn', 'cancelled', 'error', 'max_tokens', 'max_turn_requests', 'refusal')
         default:
