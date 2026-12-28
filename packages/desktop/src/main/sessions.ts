@@ -48,6 +48,8 @@ type SessionInfo = {
     owner: WebContents
     projectId: string
     botId: string
+    /** 用户撤销了、还没告诉 agent 的改动，键是改动的 id。正在启动的也要有：那时也能撤销 */
+    reverted: Map<string, Reverted>
 }
 
 /** 一个开着的会话 */
@@ -71,8 +73,6 @@ type OpenSession = SessionInfo & {
     turn?: RunningTurn
     /** agent 说这一轮结束了，但是还在比较改了哪些文件，等比较完再告诉网页 */
     ending?: Extract<SessionEvent['event'], { type: 'turn_end' }>
-    /** 用户撤销了、还没告诉 agent 的改动，键是改动的 id */
-    reverted: Map<string, Reverted>
     /** 会话、bot 或项目被删掉了，不只是关闭 */
     deleted?: boolean
 }
@@ -85,8 +85,6 @@ type SessionPlan = {
     role?: string
     /** 恢复会话时，agent 上次知道的记忆、文档列表和 skill 列表，null 是说不准。新会话没有 */
     known?: KnownNotes
-    /** 见 OpenSession.reverted。新会话没有 */
-    reverted?: Map<string, Reverted>
 }
 
 /** 比较每一轮改了哪些文件，撤销也在这里。所有会话共用一个，才知道有没有别的会话在同一个仓库里干活 */
@@ -124,7 +122,7 @@ export function registerSessionHandlers(): void {
         if (typeof projectId !== 'string' || typeof botId !== 'string') {
             return { ok: false, error: 'Invalid project or bot' }
         }
-        return startSession({ id: randomUUID(), owner: event.sender, projectId, botId }, async () => {
+        return startSession({ id: randomUUID(), owner: event.sender, projectId, botId, reverted: new Map() }, async () => {
             const project = await projectStore.get(projectId)
             if (!project) throw new Error('This project no longer exists.')
             const bot = await botStore.get(projectId, botId)
@@ -145,7 +143,7 @@ export function registerSessionHandlers(): void {
             return { ok: false, error: 'This chat is already open.' }
         }
         // 是哪个 bot 要读了文件才知道。但登记不能等：读的时候窗口也可能刷新，那样就找不到它了
-        const info: SessionInfo = { id: sessionId, owner: event.sender, projectId, botId: '' }
+        const info: SessionInfo = { id: sessionId, owner: event.sender, projectId, botId: '', reverted: new Map() }
         return startSession(info, async () => {
             const saved = (await sessionStore.get(projectId, sessionId)) ?? unsaved.get(sessionId)
             if (!saved) throw new Error('This chat no longer exists.')
@@ -157,7 +155,9 @@ export function registerSessionHandlers(): void {
             const { memory = '', docs = '', skills = '', saving = '' } = saved
             // 没有启动期间，用户可能撤销过改动。读不出来就不说，不能因为这个就接不上
             const history = await sessionStore.readHistory(projectId, sessionId).catch(() => [])
-            return { options, role: saved.instructions, known: { memory, docs, skills, saving }, reverted: findReverted(history) }
+            // 读的时候又撤销了的，以那次为准
+            for (const [changeId, item] of findReverted(history)) if (!info.reverted.has(changeId)) info.reverted.set(changeId, item)
+            return { options, role: saved.instructions, known: { memory, docs, skills, saving } }
         })
     })
 
@@ -272,7 +272,8 @@ export function registerSessionHandlers(): void {
         const open = sessions.get(sessionId)
         const recorder = open?.recorder ?? sessionStore.recorder(projectId, sessionId)
         recorder.add({ type: redo ? 'changes_redone' : 'changes_undone', changeId })
-        if (open) addReverted(open.reverted, changeId, { files, undone: !redo })
+        const info = open ?? [...startingSessions.values()].find((item) => item.id === sessionId)
+        if (info) addReverted(info.reverted, changeId, { files, undone: !redo })
         return result
     })
 
@@ -362,7 +363,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
     const starting = new AbortController()
     startingSessions.set(starting, info)
     try {
-        const { options, role, known, reverted = new Map<string, Reverted>() } = await prepare()
+        const { options, role, known } = await prepare()
         const [memory, docs, skills, docsFolder] = await Promise.all([
             memoryForAgent(info.projectId),
             docsForAgent(info.projectId),
@@ -394,7 +395,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         // 上次没存上的，等下次发消息时再试着保存
         const saved = options.resumeId !== undefined && !unsaved.has(id)
         const recorder = saved ? sessionStore.recorder(info.projectId, id) : undefined
-        const open: OpenSession = { ...info, session, agentId: options.agentId, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder, reverted }
+        const open: OpenSession = { ...info, session, agentId: options.agentId, role, tools, briefing: new Briefing(docsFolder, atStart, session.hasTools, known, memory.sharing), permissionMode, send, recorder }
         session.onCompacted = () => changeBriefing(open, () => open.briefing.compacted())
         sessions.set(id, open)
         // 恢复的会话还记得上次那份，不算没带上
@@ -413,9 +414,9 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
 async function endTurn(open: OpenSession, turn: RunningTurn, end: NonNullable<OpenSession['ending']>): Promise<void> {
     open.ending = end
     const events = await turnChanges.finish(turn, open.recorder && sessionStore.changesFolder(open.projectId, open.id))
-    // 等的时候关掉了，closeSession 已经记下来了
-    const isOpen = sessions.get(open.id) === open
-    if (isOpen) for (const event of events) open.send(event)
+    // 等的时候关掉了：closeSession 已经记下来了，网页也不在等。再发的话，可能会打断刚接上的下一轮
+    if (sessions.get(open.id) !== open) return
+    for (const event of events) open.send(event)
     open.send(end)
     open.turn = undefined
     open.ending = undefined
