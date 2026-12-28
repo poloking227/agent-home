@@ -1225,7 +1225,7 @@ function botDialog(d, found, menu) {
         ${field('Permission', select('mode', MODES.map(({ name }) => [name, name]), d.mode))}</div>
         ${d.mode === 'Full access' ? '<p class="problem">With full access, this bot runs any command and edits any file without asking you.</p>' : ''}${d.failure ? `<p class="problem">${d.failure}</p>` : ''}
         <p class="tip">You can still switch the model, effort and permission in a chat.${d.isNew ? '' : ' Changes apply to new chats.'}</p>
-        ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'bot')}>Delete bot</button>`, main: `<button class="btn primary" ${d.name.trim() ? '' : 'disabled'} ${act('saveBot')}>${d.isNew ? 'Create bot' : 'Save'}</button>` })}</div>`
+        ${foot({ left: d.isNew ? '' : `<button class="btn left" ${act('ask', 'bot')}>Delete bot</button>`, main: `<button class="btn primary" ${d.name.trim() && !(d.isNew && found === 'finding' && !d.picked) ? '' : 'disabled'} ${act('saveBot')}>${d.isNew ? 'Create bot' : 'Save'}</button>` })}</div>`
 }
 
 /** 删除前的确认。what 是 project、bot、chat、doc 或 forever，最后一个是彻底删除已经删掉的文档 */
@@ -1511,7 +1511,7 @@ const SCREENS = [
     /* ---------- Bot ---------- */
     { id: 'bot-page', title: 'Bot 的页面', code: ['ChatView', 'BotAvatar'], note: '点 Bot 的名字就到这里，重新打开 App 时也停在上次的 Bot。直接在下面输入，就开始一个新会话，所以侧栏不需要 New chat 按钮。最下面一行小字写明用的是哪个 agent。', make: () => state({ c: -1 }) },
     { id: 'bot-new', title: '新建 Bot', code: ['BotDialog', 'AgentPicker'], note: '点 Bots 旁边的加号。只有名字必填，其余都有默认值。图标自动给一个这个项目里还没用过的，12 个都用过了才会重复。不同模型支持的强度不同，所以选了模型才能选强度。每个 agent 一行，点了切换，下面是它在本机的位置，右边是版本。默认是 Codex，没装 Codex 而装了 Antigravity 时默认是 Antigravity。两家的模型不一样，换了以后 Model 和 Effort 回到 Default。', make: () => state({ c: -1, dialog: newBot() }) },
-    { id: 'bot-finding', title: '正在查找 agent', code: ['AgentPicker'], note: '每次打开窗口都重新查，要几百毫秒。这期间可以先填别的。', make: () => state({ c: -1, agent: 'finding', dialog: newBot() }) },
+    { id: 'bot-finding', title: '正在查找 agent', code: ['AgentPicker'], note: '每次打开窗口都重新查，要几百毫秒。这期间可以先填别的，查完才能点 Create bot，免得存成没装的那个；自己选了 agent 的不用等。', make: () => state({ c: -1, agent: 'finding', dialog: newBot() }) },
     { id: 'bot-no-agent', title: '找不到 agent', code: ['AgentPicker'], note: '一个都没装。选中的那个标红，下面写怎么装；没选中的只用灰字写一句。装好后重新打开窗口就能认出来。照样可以先把 Bot 建好。Windows 上没有 Homebrew，只写 npm 那条命令。', make: () => state({ c: -1, agent: 'none', dialog: newBot({ name: 'Docs' }) }) },
     { id: 'bot-full-access', title: 'Bot 用 Full access', code: ['BotDialog'], note: '可以选，但用红字写明后果：它的每个新会话都不会再来问你。', make: () => state({ c: -1, dialog: newBot({ name: 'Release', does: 'Runs the release script and publishes the notes.', mode: 'Full access' }) }) },
     { id: 'bot-edit', title: '编辑 Bot', code: ['BotDialog'], note: '在 Bot 的页面点右上角的 Edit bot。改动只对之后新建的会话生效。General 没有这个按钮，不能改也不能删。', make: () => state({ c: -1 }, (s) => { s.dialog = editBot(shop(s)[1]) }) },
@@ -1937,7 +1937,7 @@ const DO = {
     icon: (id) => { s.dialog.icon = id; s.menu = '' },
     editBot: () => { s.dialog = editBot(bots()[s.b]) },
     // 两家的模型不一样，换了以后回到默认
-    agent: (name) => { if (name !== s.dialog.agent) Object.assign(s.dialog, { agent: name, model: '', effort: '' }) },
+    agent: (name) => { if (name !== s.dialog.agent) Object.assign(s.dialog, { agent: name, model: '', effort: '', picked: true }) },
     saveBot: () => {
         const { isNew, name, does, agent, model, effort, mode, icon } = s.dialog, saved = { name: name.trim(), does, agent, model, effort, mode, icon }
         if (isNew) s.b = bots().push({ ...saved, chats: [] }) - 1

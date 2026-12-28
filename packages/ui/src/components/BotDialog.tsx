@@ -36,11 +36,14 @@ export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels
     const nameId = useId()
     const nameRef = useRef<HTMLInputElement>(null)
     const [instructions, setInstructions] = useState(bot?.instructions ?? '')
-    const [agentId, setAgentId] = useState<AgentId>(bot?.agentId ?? 'codex')
     /** 本机的 agent，null 表示还在查，要几百毫秒 */
     const [agents, setAgents] = useState<AgentInfo[] | null>(null)
-    /** 用户自己选过了，查完以后不要再替用户换 */
-    const pickedRef = useRef(bot !== undefined)
+    /** 用户选的，新建时一开始没有 */
+    const [pickedAgentId, setPickedAgentId] = useState(bot?.agentId)
+    // 没选时是装了的第一个，也就是有 Codex 就用 Codex。都没装，或者还在查时，也先显示 Codex
+    const agentId: AgentId = pickedAgentId ?? agents?.find((agent) => agent.path !== undefined)?.id ?? 'codex'
+    /** 还不知道该用哪个 agent，这时不能新建：会存成没装的那个 */
+    const undecided = pickedAgentId === undefined && agents === null
     // 模型和强度为 '' 表示用默认的：<select> 的值只能是字符串，不能是 undefined
     const [modelId, setModelId] = useState(bot?.modelId ?? '')
     const [effortId, setEffortId] = useState(bot?.effortId ?? '')
@@ -66,11 +69,7 @@ export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels
                 return []
             })
             .then((result) => {
-                if (ignore) return
-                setAgents(result)
-                // 新建时默认是 Codex；没装 Codex、装了别的，就换成那个
-                const installed = result.find((agent) => agent.path !== undefined)
-                if (!pickedRef.current && installed && !result.find((agent) => agent.id === 'codex')?.path) setAgentId(installed.id)
+                if (!ignore) setAgents(result)
             })
         return () => {
             ignore = true
@@ -80,14 +79,15 @@ export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels
     useEffect(() => onAskModels(agentId), [agentId])
 
     function handleAgentChange(next: AgentId) {
-        pickedRef.current = true
-        setAgentId(next)
+        setPickedAgentId(next)
         // 各家的模型不一样，回到默认
         setModelId('')
         setEffortId('')
     }
 
     function handleModelChange(next: string) {
+        // 选了它的模型，就是选了它：不然查完以后换成别的 agent，模型就对不上了
+        setPickedAgentId(agentId)
         setModelId(next)
         // 原来的强度新模型不一定支持，不支持就回到默认
         if (!models?.find((item) => item.id === next)?.efforts?.some((effort) => effort.id === effortId)) setEffortId('')
@@ -187,7 +187,7 @@ export function BotDialog({ projectId, bot, bots, models: allModels, onAskModels
                 <DialogButton disabled={saving} onClick={onClose}>
                     Cancel
                 </DialogButton>
-                <DialogButton kind="primary" disabled={saving || name.trim() === ''} onClick={() => void handleSave()}>
+                <DialogButton kind="primary" disabled={saving || undecided || name.trim() === ''} onClick={() => void handleSave()}>
                     {bot ? 'Save' : 'Create bot'}
                 </DialogButton>
             </div>
