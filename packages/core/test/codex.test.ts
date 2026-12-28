@@ -78,5 +78,6 @@ test('a chat from another model provider says which one it needs', () => {
     assert.match(explainGone(details) ?? '', /provider `openai`, and Codex now uses `custom`.*switch Codex back to `openai`/)
     // 别的原因可能重试就好，不能让用户放弃这个会话
     assert.equal(explainGone('failed to load configuration: invalid TOML'), undefined)
+    assert.equal(explainGone('Timed out switching the model provider from `openai` to `custom`'), undefined)
     assert.equal(explainGone(''), undefined)
 })

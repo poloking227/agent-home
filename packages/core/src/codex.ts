@@ -118,7 +118,7 @@ async function listMcpServers(command: string, cwd: string, env: NodeJS.ProcessE
  * 不能替用户换回去：那样会把代码发到他已经不用的服务。认的是 0.172.0 的报错，改了措辞就认不出来，用户会看到它的原文。
  */
 export function explainGone(details: string): string | undefined {
-    const [, before, now] = /model provider from `([^`]+)` to `([^`]+)`/.exec(details) ?? []
+    const [, before, now] = /Cannot change this thread's model provider from `([^`]+)` to `([^`]+)`/.exec(details) ?? []
     if (!before || !now) return undefined
     return `This chat was started with the model provider \`${before}\`, and Codex now uses \`${now}\`. Codex cannot change the provider of an existing chat. You can still read it here. To continue it, switch Codex back to \`${before}\` and reopen Agent Home.`
 }
