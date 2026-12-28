@@ -19,6 +19,8 @@ export type Repository = {
     only: string[]
     indexFile: string
     objects: string
+    /** 仓库自己的 .git，worktree 的在别的地方 */
+    gitFolder: string
 }
 
 /** 某一刻的样子 */
@@ -126,16 +128,15 @@ export async function findRepositories(folders: string[], signal: AbortSignal): 
 
 async function findRepository(folder: string, signal: AbortSignal): Promise<Repository | undefined> {
     const real = await realpath(folder).catch(() => undefined)
-    // 先自己找 .git：没装开发工具的 Mac 上，运行 git 会弹出一个窗口让用户安装
-    if (real === undefined || !(await hasGitFolder(real))) return undefined
+    if (real === undefined || !(await hasGitFolder(real)) || !(await hasGit())) return undefined
     try {
         // 仓库可能是一个 worktree，index 和 objects 不在同一个地方，要问 git
-        const answer = await git(real, ['rev-parse', '--show-toplevel', '--git-path', 'index', '--git-path', 'objects'], { signal })
-        const [top, indexFile, objects] = answer.split(/\r?\n/)
-        if (!top || !indexFile || !objects) return undefined
+        const answer = await git(real, ['rev-parse', '--show-toplevel', '--git-path', 'index', '--git-path', 'objects', '--absolute-git-dir'], { signal })
+        const [top, indexFile, objects, gitFolder] = answer.split(/\r?\n/)
+        if (!top || !indexFile || !objects || !gitFolder) return undefined
         const root = await realpath(top)
         const inside = path.relative(root, real).split(path.sep).join('/')
-        return { root, only: inside === '' ? [] : [inside], indexFile: path.resolve(real, indexFile), objects: path.resolve(real, objects) }
+        return { root, only: inside === '' ? [] : [inside], indexFile: path.resolve(real, indexFile), objects: path.resolve(real, objects), gitFolder: path.resolve(gitFolder) }
     } catch (error) {
         // 时间到了不能当成没有仓库
         if (signal.aborted) throw error
@@ -151,6 +152,20 @@ async function hasGitFolder(folder: string): Promise<boolean> {
         if (exists) return true
         if (path.dirname(current) === current) return false
     }
+}
+
+/**
+ * 没装开发工具的 Mac 上，/usr/bin/git 是一个空壳，运行它会弹出一个窗口让用户安装，每发一条消息弹一次。
+ * 先问一下装了没有，这样问不会弹窗口。别的系统上没有 git 只是运行失败，不用先问
+ */
+async function hasGit(): Promise<boolean> {
+    if (process.platform !== 'darwin') return true
+    const folders = (process.env.PATH ?? '').split(path.delimiter).filter((folder) => folder !== '')
+    for (const folder of folders) {
+        if (!(await access(path.join(folder, 'git'), constants.X_OK).then(() => true, () => false))) continue
+        return folder !== '/usr/bin' || new Promise((resolve) => execFile('/usr/bin/xcode-select', ['-p'], (error) => resolve(!error)))
+    }
+    return false
 }
 
 /**
@@ -271,7 +286,7 @@ export async function compareSnapshots(before: Snapshot, after: Snapshot, signal
         changes.set(file, { path: file, before: read ?? (was === undefined ? undefined : 'file'), after: readNow ?? (now === undefined ? undefined : 'file'), skipped: true })
     }
 
-    const touched = await dropOld(root, [...changes.values()], before.startedAt)
+    const touched = await dropOld(before, [...changes.values()], signal)
     const filtered = await findFiltered(root, touched.flatMap((change) => [change.path, change.from ?? change.path]), options)
     return touched
         .map((change) => (filtered.has(change.path) || (change.from !== undefined && filtered.has(change.from)) ? { ...change, skipped: true as const } : change))
@@ -286,18 +301,42 @@ const toMode = (mode: string): FileMode | undefined => (mode === '000000' ? unde
  * 去掉看起来是新的、其实早就有了的文件：原来被 git 忽略，这一轮改了 .gitignore 才看得到。
  * 一定要去掉，否则撤销时会把用户的 .env 这样的文件当成新建的删掉
  */
-async function dropOld(root: string, changes: SnapshotChange[], startedAt: number): Promise<SnapshotChange[]> {
+async function dropOld(before: Snapshot, changes: SnapshotChange[], signal: AbortSignal): Promise<SnapshotChange[]> {
     const old = new Set<SnapshotChange>()
-    await inBatches(changes.filter((change) => change.before === undefined || change.from !== undefined), async (change) => {
-        // 看 ctime，不看修改时间：从别处复制、移动过来的文件，修改时间也是旧的
-        const info = await lstat(path.join(root, change.path)).catch(() => undefined)
-        if (info && info.ctimeMs < startedAt) old.add(change)
+    const added = changes.filter((change) => change.before === undefined || change.from !== undefined)
+    // 照原来的 .gitignore 要忽略的，分不清是早就有还是这一轮才有的，都不算
+    const isRulesChanged = changes.some((change) => [change.path, change.from].some((file) => file !== undefined && path.posix.basename(file) === '.gitignore'))
+    const ignored = isRulesChanged && added.length > 0 ? await findIgnored(before, added.map((change) => change.path), signal) : new Set()
+    await inBatches(added, async (change) => {
+        // 仓库以外也能写要忽略什么，那里改了的话只能看时间。看 ctime，不看修改时间：从别处复制、移动过来的文件，修改时间也是旧的
+        const info = await lstat(path.join(before.repository.root, change.path)).catch(() => undefined)
+        if (ignored.has(change.path) || (info && info.ctimeMs < before.startedAt)) old.add(change)
     })
     return changes.flatMap((change) => {
         if (!old.has(change)) return [change]
         // 内容碰巧和删掉的一个文件一样，被当成了改名
         return change.from === undefined ? [] : [{ path: change.from, before: change.before, beforeObject: change.beforeObject }]
     })
+}
+
+/** 照 before 那时的 .gitignore，这些文件里哪些是要忽略的 */
+async function findIgnored(before: Snapshot, files: string[], signal: AbortSignal): Promise<Set<string>> {
+    const { root, gitFolder } = before.repository
+    const env = gitEnv(before.repository, before.index, before.objects)
+    const rules = splitList(await git(root, ['ls-files', '-z'], { env, signal })).filter((file) => path.posix.basename(file) === '.gitignore')
+    // 把那时的 .gitignore 都写到一个空的文件夹里，让 git 当成仓库来看
+    const folder = path.join(path.dirname(before.index), 'rules')
+    await mkdir(folder, { recursive: true })
+    await git(root, ['checkout-index', '-z', '--stdin', '-f', `--prefix=${folder.replaceAll(path.sep, '/')}/`], { env, input: joinList(rules), signal })
+    try {
+        // 这个命令不支持 GIT_LITERAL_PATHSPECS，前面加上 ./，名字用冒号开头的才不会被当成特殊的写法
+        const options = { env: { ...env, GIT_DIR: gitFolder, GIT_WORK_TREE: folder, GIT_LITERAL_PATHSPECS: '0' }, input: joinList(files.map((file) => `./${file}`)), signal }
+        return new Set(splitList(await git(folder, ['check-ignore', '--no-index', '-z', '--stdin'], options)).map((file) => file.slice(2)))
+    } catch (error) {
+        // 一个都没有时，git 用退出码 1 来表示
+        if (error instanceof Error && 'code' in error && error.code === 1) return new Set()
+        throw error
+    }
 }
 
 /**

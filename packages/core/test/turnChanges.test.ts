@@ -551,9 +551,28 @@ test('files that were there but ignored are not new, and undo does not delete th
     assert.deepEqual(await undo(event), { ok: true })
     assert.equal(await read('.env'), 'TOKEN=1\n')
 
+    // 不再忽略它，还改了它：时间看不出它早就有了，要看原来的 .gitignore
+    const both = await changed(async () => {
+        await write('.gitignore', 'logs/\n')
+        await write('.env', 'TOKEN=2\n')
+        await write('src/.gitignore', '*.log\n')
+    })
+    assert.deepEqual(names(both.files), ['changed .gitignore', 'new src/.gitignore'])
+    assert.deepEqual(await undo(both), { ok: true })
+    assert.equal(await read('.env'), 'TOKEN=2\n')
+    // 子文件夹里的 .gitignore 也算
+    await write('src/.gitignore', '*.key\n')
+    await write('src/my.key', 'k\n')
+    const inner = await changed(async () => {
+        await write('src/.gitignore', '')
+        await write('src/my.key', 'k2\n')
+        await write('src/[a] b.txt', 'o\n')
+    })
+    assert.deepEqual(names(inner.files), ['changed src/.gitignore', 'new src/[a] b.txt'])
+
     // 反过来，开始忽略的文件还在，不是删掉了
     await write('notes.txt', 'n\n')
-    const ignoring = await changed(() => write('.gitignore', '.env\nlogs/\nnotes.txt\n'))
+    const ignoring = await changed(() => write('.gitignore', '.env\nlogs/\nnotes.txt\n*.key\n'))
     assert.deepEqual(names(ignoring.files), ['changed .gitignore'])
 })
 
