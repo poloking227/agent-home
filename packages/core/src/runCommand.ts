@@ -33,8 +33,10 @@ const OUTPUT_LIMIT_MS = 500
 export function runCommand(command: string, args: string[], { cwd = path.dirname(process.execPath), env, input, signal, timeout }: RunOptions): Promise<Finished> {
     return new Promise((resolve, reject) => {
         signal?.throwIfAborted()
-        // npm 装的命令在 Windows 上是 .cmd，只能通过 cmd 运行。这时参数不会自动加引号，调用方不能给带空格和引号的
+        // npm 装的命令在 Windows 上是 .cmd，只能通过 cmd 运行。这时参数里的空格和符号会被它当成命令的一部分，有的话就不运行
         const isScript = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)
+        const unsafe = isScript && args.find((item) => !/^[\w.,:=/\\+@-]+$/.test(item))
+        if (unsafe) throw new Error(`${path.basename(command)} is a script, and cannot be given text with spaces or symbols`)
         // detached：自成一组，停的时候连它启动的程序一起停；也没有终端可用，要输密码时会马上失败，不会一直等着
         const child = spawn(isScript ? `"${command}"` : command, args, { cwd, env, shell: isScript, detached: process.platform !== 'win32', windowsHide: true, stdio: 'pipe' })
         const texts = { stdout: '', stderr: '', output: '' }
@@ -71,6 +73,8 @@ export function runCommand(command: string, args: string[], { cwd = path.dirname
         child.on('close', finish)
         child.on('exit', (code) => {
             clearTimeout(last)
+            // 是我们让它停的：它启动的程序可能不理会，也要停
+            if (failure !== undefined) killTree(child.pid, 'SIGKILL')
             last = setTimeout(() => finish(code), OUTPUT_LIMIT_MS)
         })
         // 没读完就退出时，写不进去是正常的

@@ -26,6 +26,8 @@ export type RepositoryState = {
     pushed?: true
     /** 远程仓库在哪个网站上：GitHub、GitLab 这些是名字，认不出来的是网址。没有远程仓库时没有，这时只能提交 */
     site?: string
+    /** 新开的分支会推送到哪个网站。和 site 一样时没有，只有几个远程仓库时可能不一样 */
+    newBranchSite?: string
     /** 那个网站怎么叫 PR，GitLab 这类叫 MR */
     word: 'PR' | 'MR'
     /** 现在不能提交：有 bot 正在这个仓库里干活，或者合并、rebase 到一半 */
@@ -53,22 +55,23 @@ export type CommitDraft = {
  * - busy、merging：见 RepositoryState.blocked
  * - stopped：用户点了取消
  */
-export type CommitResult = { ok: true } | { ok: false; problem: 'hook' | 'name' | 'taken' | 'badName' | 'changed' | 'busy' | 'merging' | 'stopped' | 'failed'; output?: string }
+export type CommitResult = { ok: true; /** 提交到了哪个分支 */ branch?: string } | { ok: false; problem: 'hook' | 'name' | 'taken' | 'badName' | 'changed' | 'busy' | 'merging' | 'stopped' | 'failed'; output?: string }
 
 /**
  * 推送的结果，没推上去的话提交都还在：
  * - behind：远程仓库里有更新的提交。不会强行盖掉
  * - login：没有登录，或者没有权限
  * - refused：那边不让直接推送，比如受保护的 main
+ * - moved：已经不在用户看到的那个分支上了
  * - failed：没有网络，或者别的原因，output 是 git 的原话
  */
-export type PushResult = { ok: true } | { ok: false; problem: 'behind' | 'login' | 'refused' | 'failed'; output?: string }
+export type PushResult = { ok: true } | { ok: false; problem: 'behind' | 'login' | 'refused' | 'moved' | 'failed'; output?: string }
 
 /** 这个分支的 PR。merged 表示已经合并了，之后又有新的提交的不算 */
 export type PullRequest = { number: number; into: string; merged?: true }
 
-/** 怎么开 PR。app 是在 App 里直接开；browser 是在浏览器里打开那个网站的页面，这时不知道有没有开过 */
-export type PullRequestState = { how: 'app'; pr?: PullRequest } | { how: 'browser' }
+/** 怎么开 PR。app 是在 App 里直接开；browser 是在浏览器里打开那个网站的页面，这时不知道有没有开过；none 是没有网页，比如远程仓库就是一个文件夹 */
+export type PullRequestState = { how: 'app'; pr?: PullRequest } | { how: 'browser' | 'none' }
 
 /** 开 PR 之前，和要合并到的分支比一比 */
 export type PullRequestBase = {
@@ -81,7 +84,8 @@ export type PullRequestBase = {
     files: number
 }
 
-export type PullRequestDraft = { into: string; title: string; body: string; draft: boolean }
+/** branch 是用户看到的、要开 PR 的分支，已经换了的话不开 */
+export type PullRequestDraft = { branch: string; into: string; title: string; body: string; draft: boolean }
 
 /** 开 PR 的结果。error 可以直接给用户看；push 是还没推送的先推送时没推上去，这时没有开 */
 export type PullRequestResult = { ok: true; pr: PullRequest } | { ok: false; error: string } | { ok: false; push: Extract<PushResult, { ok: false }> }

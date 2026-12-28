@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import path from 'node:path'
 import { git, OTHER_REPOSITORY, type Repository } from './gitSnapshot.ts'
 import { runCommand, type Finished } from './runCommand.ts'
 
@@ -58,6 +59,7 @@ export const toPathspecs = (files: string[]): string => files.map((file) => `:(t
 export function resolveHost(host: string): Promise<string> {
     if (host.includes('.') || host.startsWith('-')) return Promise.resolve(host)
     return new Promise((resolve) => {
-        execFile('ssh', ['-G', host], { timeout: 3_000, windowsHide: true }, (error, stdout) => resolve((!error && /^hostname (\S+)$/m.exec(stdout)?.[1]) || host))
+        // Windows 会先在 cwd 里找程序，不能是用户的仓库
+        execFile('ssh', ['-G', host], { cwd: path.dirname(process.execPath), timeout: 3_000, windowsHide: true }, (error, stdout) => resolve((!error && /^hostname (\S+)$/m.exec(stdout)?.[1]) || host))
     })
 }

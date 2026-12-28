@@ -1,9 +1,9 @@
-import type { Bot, DiffLine, PermissionMode, PermissionOption } from '@agent-home/core'
+import type { Bot, DiffLine, PermissionMode, PermissionOption, RepositoryState } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AGENTS } from '../agents'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
-import { canCommit, changedInChat, isChangedInChat } from '../chat/repositoryView'
+import { BLOCKED, canCommit, changedInChat, isChangedInChat } from '../chat/repositoryView'
 import { useRepositories } from '../chat/useRepositories'
 import { BotAvatar } from './BotAvatar'
 import { ChangesCards, type ChangesItem } from './ChangesCards'
@@ -69,8 +69,10 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     const reviewedAt = session.items.findIndex((item) => item.kind === 'changes' && item.id === review?.changeId)
     const reviewed = session.items[reviewedAt]
     const repositories = useRepositories(session)
-    /** 正在提交或者开 PR 的是哪个仓库 */
-    const [publishing, setPublishing] = useState<{ kind: 'commit' | 'pull-request'; folder: string; repo?: string } | null>(null)
+    /** 正在提交或者开 PR 的是哪个仓库。state 是打开窗口时的样子：之后万一读不出来了，窗口也要留着，填好的才不会丢 */
+    const [publishing, setPublishing] = useState<{ kind: 'commit' | 'pull-request'; folder: string; repo?: string; state: RepositoryState } | null>(null)
+    /** 第几次点 Commit。要先读一下仓库，读的时候又点了另一个仓库的，前一次不算 */
+    const startingRef = useRef(0)
 
     const last = session.items.at(-1)
 
@@ -109,16 +111,19 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
         openerRef.current = null
     }, [review])
 
-    /** 每个仓库只有最新的那张卡片写着现在的样子，也只能从那里提交 */
+    /** 每个仓库最新的那张卡片，只有它写着现在的样子，也只能从那里提交。键是仓库的文件夹 */
+    const newestCards = new Map(session.items.flatMap((item) => (item.kind === 'changes' ? [[item.change.folder, item.id]] : [])))
+
     function repositoryOf({ id, change }: ChangesItem) {
-        const view = repositories.views.get(change.folder)
-        const newest = [...session.items].reverse().find((item) => item.kind === 'changes' && item.change.folder === change.folder)
+        const view = newestCards.get(change.folder) === id ? repositories.views.get(change.folder) : undefined
         // 正在干活的时候文件还在变，等这一轮结束
-        return view && newest?.id === id ? { view, canCommit: !session.running && canCommit(view, changedInChat(session.items, change.folder)) } : undefined
+        return view ? { view, canCommit: !session.running && canCommit(view, changedInChat(session.items, change.folder)) } : undefined
     }
 
     async function startCommit({ change: { folder, repo } }: ChangesItem) {
-        if (await repositories.prepareCommit(folder)) setPublishing({ kind: 'commit', folder, repo })
+        const starting = ++startingRef.current
+        const state = await repositories.prepareCommit(folder)
+        if (state && starting === startingRef.current) setPublishing({ kind: 'commit', folder, repo, state })
     }
 
     const waitingForUser = isWaitingForUser(session)
@@ -171,9 +176,13 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                     onUndo={({ id, undone }) => onUndoChanges(id, Boolean(undone))}
                                     repositoryOf={repositoryOf}
                                     onCommit={(item) => void startCommit(item)}
-                                    onPush={({ change }) => void repositories.push(change.folder)}
+                                    onPush={({ change }) => {
+                                        const branch = repositories.views.get(change.folder)?.state?.branch
+                                        if (branch !== undefined) void repositories.push(change.folder, branch)
+                                    }}
                                     onCreatePullRequest={({ change: { folder, repo } }) => {
-                                        if (repositories.views.get(folder)?.pr?.how === 'app') setPublishing({ kind: 'pull-request', folder, repo })
+                                        const { pr, state } = repositories.views.get(folder) ?? {}
+                                        if (pr?.how === 'app' && state) setPublishing({ kind: 'pull-request', folder, repo, state })
                                         else void repositories.openPage(folder)
                                     }}
                                     onOpenPullRequest={({ change }) => void repositories.openPage(change.folder)}
@@ -237,6 +246,8 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     )
 
     const publishedView = publishing ? repositories.views.get(publishing.folder) : undefined
+    const publishedState = publishedView?.state ?? publishing?.state
+    const reviewedRepository = reviewed?.kind === 'changes' ? repositoryOf(reviewed) : undefined
     const publishedFiles = publishing ? changedInChat(session.items, publishing.folder) : new Set<string>()
 
     return (
@@ -250,31 +261,37 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     target={review}
                     onLoad={(file) => onLoadChange(review.changeId, file)}
                     onClose={() => setReview(null)}
-                    onCommit={repositoryOf(reviewed)?.canCommit ? () => void startCommit(reviewed) : undefined}
+                    onCommit={reviewedRepository?.canCommit ? () => void startCommit(reviewed) : undefined}
+                    blocked={reviewedRepository?.view.blocked && BLOCKED[reviewedRepository.view.blocked]}
                 />
             )}
-            {publishing && publishedView?.state && publishing.kind === 'commit' && (
+            {publishing?.kind === 'commit' && publishedState && (
                 <CommitDialog
+                    key={publishing.folder}
                     repository={repositories.refOf(publishing.folder)}
                     repo={publishing.repo}
-                    state={publishedView.state}
+                    state={publishedState}
                     changed={publishedFiles}
                     agentName={agentName}
-                    pullRequest={publishedView.pr?.how === 'app' && !publishedView.pr.pr?.merged ? publishedView.pr.pr?.number : undefined}
+                    pullRequest={publishedView?.pr?.how === 'app' && !publishedView.pr.pr?.merged ? publishedView.pr.pr?.number : undefined}
                     onRefresh={() => void repositories.refresh(publishing.folder)}
-                    onCommitted={(push) => {
+                    onCommitted={(push, branch) => {
                         setPublishing(null)
-                        void (push ? repositories.push(publishing.folder) : repositories.finishCommit(publishing.folder))
+                        void (push && branch !== undefined ? repositories.push(publishing.folder, branch) : repositories.finishCommit(publishing.folder))
                     }}
                     onClose={() => setPublishing(null)}
                 />
             )}
-            {publishing && publishedView?.state && publishing.kind === 'pull-request' && (
+            {publishing?.kind === 'pull-request' && publishedState && (
                 <PullRequestDialog
+                    key={publishing.folder}
                     repository={repositories.refOf(publishing.folder)}
-                    state={publishedView.state}
-                    uncommitted={publishedView.state.files.filter((file) => isChangedInChat(file, publishedFiles)).length}
+                    state={publishedState}
+                    // 开的是点开窗口时看到的那个分支
+                    branch={publishing.state.branch ?? ''}
+                    uncommitted={publishedState.files.filter((file) => isChangedInChat(file, publishedFiles)).length}
                     agentName={agentName}
+                    onRefresh={() => void repositories.refresh(publishing.folder)}
                     onCreated={() => {
                         setPublishing(null)
                         void repositories.refresh(publishing.folder)

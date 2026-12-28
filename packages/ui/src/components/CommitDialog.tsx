@@ -23,8 +23,8 @@ type CommitDialogProps = {
     pullRequest?: number
     /** 重新读仓库，结果从 state 来 */
     onRefresh: () => void
-    /** 提交好了。push 是接着推送 */
-    onCommitted: (push: boolean) => void
+    /** 提交好了。push 是接着推送，branch 是提交到了哪个分支 */
+    onCommitted: (push: boolean, branch: string | undefined) => void
     onClose: () => void
 }
 
@@ -32,9 +32,11 @@ type Problem = Extract<CommitResult, { ok: false }>['problem'] | 'message'
 
 /** 选文件、写提交信息，然后提交。提交信息和新分支的名字可以空着，由 agent 写 */
 export function CommitDialog({ repository, repo, state, changed, agentName, pullRequest, onRefresh, onCommitted, onClose }: CommitDialogProps) {
-    const { files, branch, shared, site } = state
+    const { files, branch, shared } = state
     // 大家共用的分支上，默认新开一个；不在分支上时只能新开
     const [isNew, setIsNew] = useState(branch === undefined || Boolean(shared))
+    /** 用户看到的是在哪个分支上。窗口开着的时候在终端里换了的话，要先告诉用户 */
+    const [seenBranch, setSeenBranch] = useState(branch)
     const [name, setName] = useState('')
     const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(defaultPicks(state, changed)))
     const [message, setMessage] = useState('')
@@ -45,10 +47,20 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
     /** 窗口关掉了，正在做的结果不用再管 */
     const closedRef = useRef(false)
     const messageRef = useRef<HTMLTextAreaElement>(null)
+    const site = isNew ? (state.newBranchSite ?? state.site) : state.site
+    const isPushing = push && site !== undefined
     // 重新读过以后，有的文件可能已经没有了
     const chosen = files.filter(({ path }) => picked.has(path)).map(({ path }) => path)
 
     useEffect(() => messageRef.current?.focus(), [])
+
+    useEffect(() => {
+        // 正在提交时换了分支是我们自己换的
+        if (step !== null || branch === seenBranch) return
+        setSeenBranch(branch)
+        setIsNew(branch === undefined || Boolean(shared))
+        setProblem({ problem: 'changed' })
+    }, [branch, step])
 
     function handleClose() {
         closedRef.current = true
@@ -81,13 +93,13 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
             }
         }
         setStep('commit')
-        const result = await commitFiles(repository, { files: chosen, message: text, newBranch, onBranch: branch }).catch((error: unknown): CommitResult => {
+        const result = await commitFiles(repository, { files: chosen, message: text, newBranch, onBranch: seenBranch }).catch((error: unknown): CommitResult => {
             console.error('[commit] committing failed:', error)
             return { ok: false, problem: 'failed' }
         })
         // 停的时候可能刚好提交完了
         if (closedRef.current) return onRefresh()
-        if (result.ok) return onCommitted(push && site !== undefined)
+        if (result.ok) return onCommitted(isPushing, result.branch)
         setStep(null)
         setProblem(result)
         if (result.problem === 'changed') onRefresh()
@@ -127,14 +139,8 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
                 <Field label="Message">
                     <textarea ref={messageRef} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={`Leave empty and ${agentName} will write it from the changes`} className={`${FIELD} min-h-15 resize-y`} />
                 </Field>
-                <SwitchRow checked={push && site !== undefined} disabled={site === undefined} onChange={setPush} title={site === undefined ? 'Push' : `Push to ${site}`}>
-                    {site === undefined
-                        ? 'This repository has no remote, so the commit stays on this computer.'
-                        : !push
-                          ? 'The commit stays on this computer. You can push it later.'
-                          : pullRequest !== undefined && !isNew
-                            ? `This also updates pull request #${pullRequest}.`
-                            : `People who can open ${repo ?? 'the repository'} on ${site} will see it.`}
+                <SwitchRow checked={isPushing} disabled={site === undefined} onChange={setPush} title={site === undefined ? 'Push' : `Push to ${site}`}>
+                    {describePush(isPushing, site, repo, isNew ? undefined : pullRequest)}
                 </SwitchRow>
             </fieldset>
 
@@ -158,11 +164,19 @@ export function CommitDialog({ repository, repo, state, changed, agentName, pull
                 </span>
                 <DialogButton onClick={handleClose}>Cancel</DialogButton>
                 <DialogButton kind="primary" disabled={step !== null || chosen.length === 0} onClick={() => void handleCommit()}>
-                    {push && site !== undefined ? 'Commit and push' : 'Commit'}
+                    {isPushing ? 'Commit and push' : 'Commit'}
                 </DialogButton>
             </div>
         </Dialog>
     )
+}
+
+/** 推不推送，下面的说明 */
+function describePush(isPushing: boolean, site: string | undefined, repo: string | undefined, pullRequest: number | undefined): string {
+    if (site === undefined) return 'This repository has no remote, so the commit stays on this computer.'
+    if (!isPushing) return 'The commit stays on this computer. You can push it later.'
+    if (pullRequest !== undefined) return `This also updates pull request #${pullRequest}.`
+    return `People who can open ${repo ?? 'the repository'} on ${site} will see it.`
 }
 
 /** 没提交成的原因，都是什么也没有提交 */
@@ -213,12 +227,22 @@ function FileChoice({ files, changed, picked, repo, onChange }: FileChoiceProps)
     }
 
     const row = 'flex w-full items-center gap-2.5 px-3.5 py-1.5 text-left transition-colors duration-150 enabled:hover:bg-hover focus-visible:rounded-xl focus-visible:-outline-offset-2'
-    const group = (list: UncommittedFile[], title?: string) =>
-        list.length > 0 && (
+    const group = (list: UncommittedFile[], title?: string) => {
+        // 可能写着密钥的不跟着一起勾上，要的话单独点它
+        const together = list.filter((file) => !file.secret)
+        const checked = together.length > 0 && isAll(together)
+        return list.length > 0 && (
             <>
                 {title !== undefined && (
-                    <button type="button" role="checkbox" aria-checked={isAll(list) || (list.some(({ path }) => picked.has(path)) && 'mixed')} onClick={() => toggle(list)} className={`${row} min-h-8 bg-card text-xs text-ink-2`}>
-                        <Tick checked={isAll(list)} />
+                    <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked || (list.some(({ path }) => picked.has(path)) && 'mixed')}
+                        disabled={together.length === 0}
+                        onClick={() => toggle(together)}
+                        className={`${row} min-h-8 bg-card text-xs text-ink-2`}
+                    >
+                        <Tick checked={checked} />
                         {title}
                     </button>
                 )}
@@ -230,6 +254,7 @@ function FileChoice({ files, changed, picked, repo, onChange }: FileChoiceProps)
                 ))}
             </>
         )
+    }
     // 文件多时在框里滚动，下面的按钮才不会被挤出去
     return (
         <div className="max-h-50 overflow-y-auto rounded-xl border border-line *:border-line *:not-first:border-t">

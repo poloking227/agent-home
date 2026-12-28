@@ -19,13 +19,15 @@ type ChangesPaneProps = {
     onClose: () => void
     /** 点了 Commit。没有要提交的，或者不是这个仓库最新的一次改动时没有，也就没有按钮 */
     onCommit?: () => void
+    /** 刚才点了 Commit，但是现在不能提交的原因。窗口窄时聊天被盖住了，看不到卡片上的 */
+    blocked?: string
 }
 
 /** 不超过这么多个文件时全部展开 */
 const MAX_OPENED = 10
 
 /** 聊天右边的一栏：一轮里一个仓库具体改了什么，文件一个接一个。窗口窄时盖住聊天，否则两边都看不清 */
-export function ChangesPane({ item, asked, target, onLoad, onClose, onCommit }: ChangesPaneProps) {
+export function ChangesPane({ item, asked, target, onLoad, onClose, onCommit, blocked }: ChangesPaneProps) {
     const { files, folder, repo } = item.change
     /** 展开了哪几个文件 */
     const [opened, setOpened] = useState<ReadonlySet<number>>(new Set())
@@ -113,6 +115,11 @@ export function ChangesPane({ item, asked, target, onLoad, onClose, onCommit }: 
                     <XIcon className="size-3.5" />
                 </button>
             </header>
+            {blocked !== undefined && (
+                <p role="alert" className="border-b border-line px-5 py-2 text-control text-bad">
+                    {blocked}
+                </p>
+            )}
             {failed ? (
                 <EmptyState title="These changes could not be loaded" action="Try again" onAction={() => setFailed(false)}>
                     Check that you can open the .agent-home folder in your home folder.

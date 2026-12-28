@@ -151,13 +151,15 @@ export async function writeInSession(driver: AgentDriver, { prompt, modelId, eff
 
 /** 从回答里找出那个 JSON。前后可能还有别的话，或者包在代码块里 */
 export function readAnswer(text: string, fields: string[]): Partial<Record<string, string>> {
-    const end = text.lastIndexOf('}') + 1
-    for (let at = text.indexOf('{'); at >= 0 && at < end; at = text.indexOf('{', at + 1)) {
-        try {
-            const data = JSON.parse(text.slice(at, end)) as Record<string, unknown>
-            return Object.fromEntries(fields.flatMap((name) => (typeof data[name] === 'string' ? [[name, data[name]]] : [])))
-        } catch {
-            // 不是从这里开始的
+    for (let at = text.indexOf('{'); at >= 0; at = text.indexOf('{', at + 1)) {
+        for (let end = text.lastIndexOf('}'); end > at; end = text.lastIndexOf('}', end - 1)) {
+            try {
+                const data = JSON.parse(text.slice(at, end + 1)) as Record<string, unknown>
+                const found = fields.flatMap((name) => (typeof data[name] === 'string' ? [[name, data[name]]] : []))
+                if (found.length > 0) return Object.fromEntries(found)
+            } catch {
+                // 不是从这里开始，或者不是到这里结束
+            }
         }
     }
     throw new Error('The agent did not answer in the expected form')

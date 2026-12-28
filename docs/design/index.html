@@ -439,6 +439,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .turn-more:is(:hover, .is-hover) { color: var(--color-ink); }
 .turn-note { padding: 8px 14px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .turn-note.bad { color: var(--color-bad); }
+.turn-note.pane-note { padding: 8px 20px; border-bottom: 1px solid var(--color-line); }
 /* 右边看具体改动的一栏。窗口窄时盖住聊天，否则两边都看不清 */
 .review { display: flex; flex: none; flex-direction: column; width: calc((100cqw - 264px) * .56); border-left: 1px solid var(--color-line); }
 .review .top { gap: 10px; padding: 0 14px 0 20px; }
@@ -883,6 +884,7 @@ const COMMIT_BLOCKED = {
 const PUSH_PROBLEM = {
     behind: ({ branch, site }) => `${site} has newer commits on ${branch}, so nothing was pushed. Ask the bot to bring them in, then push again.`,
     login: ({ site }) => `Git could not sign in to ${site}. Run \`git push\` once in a terminal and sign in there, then push again.`,
+    moved: () => 'This folder is on another branch now, so nothing was pushed. Check the branch, then push again.',
     refused: ({ branch, site }) => `${site} does not accept pushes to ${branch}. Ask the bot to move the commit to a new branch.`,
     failed: () => 'The commit is safe on this computer, but it could not be pushed. Check your connection, then push again.',
 }
@@ -930,7 +932,7 @@ function fileSection(file, i, { opened, cls = '' }) {
 function reviewPane(s, item) {
     const { files } = item, { items } = currentChat(s), asked = items.slice(0, s.review).findLast(({ kind }) => kind === 'user')?.text ?? ''
     const body = s.reviewFailed ? `<div class="fill">${empty({ title: 'These changes could not be loaded', text: 'Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reloadReview') })}</div>` : files.map((file, i) => fileSection(file, i, { opened: s.reviewed })).join('')
-    return `<aside class="review" aria-label="Changes"><header class="top"><span class="title ${item.repo ? 'cut' : 'keep'}">${item.repo ? esc(item.repo) : countFiles(files.length)}</span>${item.repo ? `<span class="keep s13 t2">${countFiles(files.length)}</span>` : ''}${sumLines(files)}<span class="where cut" title="${esc(asked)}">${esc(asked)}</span>${canCommit(gitFor(currentChat(s), item)) ? `<button class="btn s13 keep" ${act('commit', item.repo ?? '')}>Commit</button>` : ''}<button class="icon-btn" title="Close" ${act('closeReview')}>${icon('x', 's14')}</button></header><div class="files">${body}</div></aside>`
+    return `<aside class="review" aria-label="Changes"><header class="top"><span class="title ${item.repo ? 'cut' : 'keep'}">${item.repo ? esc(item.repo) : countFiles(files.length)}</span>${item.repo ? `<span class="keep s13 t2">${countFiles(files.length)}</span>` : ''}${sumLines(files)}<span class="where cut" title="${esc(asked)}">${esc(asked)}</span>${canCommit(gitFor(currentChat(s), item)) ? `<button class="btn s13 keep" ${act('commit', item.repo ?? '')}>Commit</button>` : ''}<button class="icon-btn" title="Close" ${act('closeReview')}>${icon('x', 's14')}</button></header>${gitFor(currentChat(s), item)?.blocked ? `<p class="turn-note bad pane-note" role="alert">${COMMIT_BLOCKED[gitFor(currentChat(s), item).blocked]}</p>` : ''}<div class="files">${body}</div></aside>`
 }
 /** 这一轮没记下来，写在最后。不能什么都不写，否则像是什么都没改 */
 const NOT_RECORDED = '<div class="notice t3">The changes in this turn could not be recorded</div>'
@@ -1425,7 +1427,7 @@ const toggle = (name, on, title, about, off = false) => `<button class="share" r
 function chooseFiles(files, picked, repo) {
     const row = (file, i) => (`<button role="checkbox" aria-checked="${picked.includes(i)}" ${act('tickFile', i)}>${tickBox(picked.includes(i))}${pathText(file.path)}${fileKind(file) ? `<span class="keep xs">${fileKind(file)}</span>` : ''}${file.secret ? '<span class="keep xs bad">May contain secrets</span>' : ''}${lineCounts(fileLines(file))}</button>`)
     const group = (mine, title) => {
-        const list = files.map((file, i) => [file, i]).filter(([file]) => Boolean(file.mine) === mine), all = list.every(([, i]) => picked.includes(i))
+        const list = files.map((file, i) => [file, i]).filter(([file]) => Boolean(file.mine) === mine), safe = list.filter(([file]) => !file.secret), all = safe.length > 0 && safe.every(([, i]) => picked.includes(i))
         return list.length ? `<button class="group" role="checkbox" aria-checked="${all}" ${act('tickGroup', mine)}>${tickBox(all)}${title}</button>${list.map(([file, i]) => row(file, i)).join('')}` : ''
     }
     return `<div class="box choose">${files.every(({ mine }) => mine) ? files.map(row).join('') : group(true, 'Changed in this chat') + group(false, `Other changes in ${esc(repo || 'this repository')}`)}</div>`
@@ -1901,7 +1903,7 @@ const SCREENS = [
 
     /* ---------- 提交和开 PR ---------- */
     { id: 'commit-card', title: '从卡片提交', code: ['ChangesCards'], note: '卡片上多一个 Commit。每个仓库只有最新的那张卡片有，因为提交的是现在的文件，不是那一轮的。几个仓库各提交各的，不会一起提交。这个会话改的都提交了，按钮就没有了。可以从这里一直点到开好 PR。', make: () => committing() },
-    { id: 'commit-review', title: '看完改动再提交', code: ['ChangesPane'], note: '右边看改动的那一栏，顶上也有 Commit，看完不用再回去找卡片。打开的是同一个窗口。', make: () => committing({}, { review: true }) },
+    { id: 'commit-review', title: '看完改动再提交', code: ['ChangesPane'], note: '右边看改动的那一栏，顶上也有 Commit，看完不用再回去找卡片。打开的是同一个窗口。现在不能提交的话，原因也写在这一栏的顶上：窗口窄时聊天被盖住了，看不到卡片上的。', make: () => committing({}, { review: true }) },
     { id: 'commit-new-branch', title: '提交的窗口', code: ['CommitDialog'], note: '现在在 main 上，所以默认新开一个分支，不动 main，也可以改成直接提交到 main。这个会话改过的文件已经勾好，前几轮改的也算；别的没提交的列在下面，不勾，免得把不相干的也带进去。分支的名字和提交信息都可以空着，由这个会话用的 agent 照着改动来写，会用一点它的用量。默认只提交，不推送：这时东西都还在你的电脑上。', make: () => committing({}, { dialog: { kind: 'commit' } }) },
     { id: 'commit-own-branch', title: '已经在自己的分支上', code: ['CommitDialog'], note: '默认就提交到现在的分支。没有别的没提交的文件时，不分组。勾上推送，按钮跟着变成 Commit and push，下面写明推上去以后谁会看到。推到哪里看仓库连着哪个网站，不一定是 GitHub，见“不在 GitHub 上的仓库”；已经开了 PR 的，写明 PR 也会跟着更新。', make: () => committing({ ...OWN_BRANCH, pushed: true, files: mine(WEB_FILES) }, { dialog: { kind: 'commit', push: true, message: 'Show an error when a coupon has expired' } }) },
     { id: 'commit-main', title: '直接提交到 main', code: ['CommitDialog'], note: '一个人写的小项目常常这样做，所以不拦，只写明后果。', make: () => committing({}, { dialog: { kind: 'commit', target: 'current' } }) },
@@ -2205,7 +2207,7 @@ const DO = {
     },
     tickFile: (i) => { const { picked } = s.dialog, n = Number(i); s.dialog.picked = picked.includes(n) ? picked.filter((at) => at !== n) : [...picked, n] },
     tickGroup: (which) => {
-        const { key, picked } = s.dialog, list = gitOf(key).files.flatMap(({ mine }, i) => (Boolean(mine) === (which === 'true') ? [i] : [])), all = list.every((i) => picked.includes(i))
+        const { key, picked } = s.dialog, list = gitOf(key).files.flatMap(({ mine, secret }, i) => (Boolean(mine) === (which === 'true') && !secret ? [i] : [])), all = list.every((i) => picked.includes(i))
         s.dialog.picked = all ? picked.filter((i) => !list.includes(i)) : [...new Set([...picked, ...list])]
     },
     flip: (name) => { s.dialog[name] = !s.dialog[name] },
@@ -2494,8 +2496,8 @@ const PAGES = [
         return [
             specs('卡片最后一行', '写着现在的样子，右边是下一步。没有要说的就没有这一行。', [['提交了，没推送', { ahead: 1 }], ['正在推送', { pushing: true }], ['推送了，没有 PR', { pushed: true }], ['有 PR', { pushed: true, pr: { n: 42, into: 'main' } }], ['有 PR，又提交了', { pushed: true, ahead: 2, pr: { n: 42, into: 'main' } }], ['PR 已经合并了', { pushed: true, pr: { n: 42, into: 'main', merged: true } }], ['提交到了 main', { branch: 'main', shared: true, ahead: 1 }], ['推送到了 main', { branch: 'main', shared: true, said: 'Pushed to main' }], ['在公司自己搭的 GitLab 上，提交了没推送', { ...COMPANY, ahead: 1 }], ['推送了，点 Create MR 在浏览器里开', { ...COMPANY, pushed: true }], ['在 Gitee 上', { site: 'Gitee', web: true, pushed: true }], ['没有远程仓库，刚提交', { local: true, said: 'Committed to coupon-page' }]].map(([label, more]) => spec(label, card(more), 'wide'))),
             specs('现在不能提交', '', Object.keys(COMMIT_BLOCKED).map((blocked) => spec({ busy: '有 Bot 正在这个仓库里干活', merging: '合并或者 rebase 到一半', unreadable: '仓库读不出来，比如文件夹被移走了' }[blocked], card({ blocked, files: WEB_LEFT }), 'wide'))),
-            specs('没推上去', '提交都还在。', Object.keys(PUSH_PROBLEM).map((problem) => spec({ behind: '远程仓库里有更新的提交', login: '没有登录', refused: '仓库不让直接推送，比如受保护的 main', failed: '没有网络。别的原因下面会写 git 的原话' }[problem], card({ ahead: 1, problem, ...(problem === 'refused' && { branch: 'main', shared: true }) }), 'wide'))),
-            specs('选文件', '整行都能点，点小标题全选或者全不选。像 .env 这样可能写着密钥的，就算是这个会话改的也不勾，推上去就收不回来了。', [spec('有别的没提交的', chooseFiles(WEB_LEFT, [0, 1, 2], 'shop-web'), 'wide'), spec('可能写着密钥的', chooseFiles(mine([{ path: '.env.local', after: 'COUPON_KEY=\n', secret: true }, WEB_FILES[1]]), [1], 'shop-web'), 'wide')]),
+            specs('没推上去', '提交都还在。', Object.keys(PUSH_PROBLEM).map((problem) => spec({ behind: '远程仓库里有更新的提交', login: '没有登录', moved: '在终端里换了分支，已经不是卡片上写的那个', refused: '仓库不让直接推送，比如受保护的 main', failed: '没有网络。别的原因下面会写 git 的原话' }[problem], card({ ahead: 1, problem, ...(problem === 'refused' && { branch: 'main', shared: true }) }), 'wide'))),
+            specs('选文件', '整行都能点，点小标题全选或者全不选。像 .env 这样可能写着密钥的，就算是这个会话改的也不勾，点小标题也不跟着勾上，要单独点它：推上去就收不回来了。', [spec('有别的没提交的', chooseFiles(WEB_LEFT, [0, 1, 2], 'shop-web'), 'wide'), spec('可能写着密钥的', chooseFiles(mine([{ path: '.env.local', after: 'COUPON_KEY=\n', secret: true }, WEB_FILES[1]]), [1], 'shop-web'), 'wide')]),
             specs('没提交成', '填好的都还在。', Object.keys(COMMIT_PROBLEM).map((problem) => spec({ hook: '仓库自己的检查没通过', message: 'agent 没写出来，比如没有登录、用量用完了', name: 'git 里没有设名字和邮箱', taken: '分支重名', badName: '不能用作分支的名字', changed: '窗口开着的时候文件或者分支又变了，列表会换成新的', failed: '别的原因，下面是 git 的原话' }[problem], commit(problem === 'taken' || problem === 'badName' ? web : { ...own, files: mine(WEB_FILES) }, { problem, name: problem === 'taken' ? 'coupon-page' : problem === 'badName' ? 'coupon page' : '', output: problem === 'hook' ? HOOK_OUTPUT : problem === 'failed' ? 'error: gpg failed to sign the data\nfatal: failed to write commit object' : '' }), 'wide'))),
             specs('提交的窗口，别的样子', '', [spec('没有远程仓库', commit({ ...own, local: true, files: mine(WEB_FILES) }), 'wide'), spec('已经有 PR，要推送', commit({ ...own, pr: { n: 42, into: 'main' }, files: mine(WEB_FILES) }, { push: true }), 'wide'), spec('在公司自己搭的网站上', commit({ ...own, ...COMPANY, files: mine(WEB_FILES) }, { push: true }), 'wide')]),
             specs('开 PR 的窗口', '只有 GitHub 的仓库有，别的在浏览器里开。', [spec('草稿，自己写的标题', pr({ draft: true, title: 'Add a coupon page', into: 'dev' }), 'wide'), spec('正在写说明，还有文件没提交', pr({ step: 'text' }, { ahead: 1, files: mine(WEB_FILES.slice(0, 1)) }), 'wide'), spec('没开成，写 GitHub 的原话', pr({ failure: 'GitHub could not create it: You do not have permission to create pull requests in this repository.' }), 'wide')]),

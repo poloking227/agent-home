@@ -9,30 +9,35 @@ export type Remote = {
     path?: string
     /** 仓库首页的地址，不带用户名和密码 */
     home?: string
+    /** 用 ssh 连的，host 可能只是 ssh 设置里的别名 */
+    ssh?: true
 }
 
-const SITES: Record<string, string> = {
-    'github.com': 'GitHub',
-    'gitlab.com': 'GitLab',
-    'gitee.com': 'Gitee',
-    'bitbucket.org': 'Bitbucket',
-    'codeberg.org': 'Codeberg',
-    'dev.azure.com': 'Azure DevOps',
-    'ssh.dev.azure.com': 'Azure DevOps',
-    'codeup.aliyun.com': 'Codeup',
-    'cnb.cool': 'CNB',
-}
+const SITES = new Map(
+    Object.entries({
+        'github.com': 'GitHub',
+        'gitlab.com': 'GitLab',
+        'gitee.com': 'Gitee',
+        'bitbucket.org': 'Bitbucket',
+        'codeberg.org': 'Codeberg',
+        'dev.azure.com': 'Azure DevOps',
+        'ssh.dev.azure.com': 'Azure DevOps',
+        'codeup.aliyun.com': 'Codeup',
+        'cnb.cool': 'CNB',
+    }),
+)
 
 /** 从远程仓库的地址里看出是哪个网站。地址里可能写着密码，返回的都不带 */
 export function parseRemote(name: string, url: string): Remote {
     // Windows 上的 C:\repo 也有冒号，盘符只有一个字母
     const short = /^(?:[^@/\\\s]+@)?([^:/\\\s]{2,}):(?!\/\/)\/?(.+)$/.exec(url)
-    if (short) return describe(name, short[1] ?? '', short[2] ?? '')
+    if (short) return { ...describe(name, short[1] ?? '', short[2] ?? ''), ssh: true }
     if (!/^(https?|ssh|git):\/\//i.test(url)) return { name }
     try {
         const { protocol, hostname, host, pathname } = new URL(url)
         // ssh 的端口和网页的不是一回事
-        return /^https?:$/.test(protocol) ? describe(name, hostname, pathname, `${protocol}//${host}`) : describe(name, hostname, pathname)
+        if (/^https?:$/.test(protocol)) return describe(name, hostname, pathname, `${protocol}//${host}`)
+        return { ...describe(name, hostname, pathname), ...(protocol === 'ssh:' && { ssh: true }) }
     } catch {
         return { name }
     }
@@ -44,7 +49,7 @@ function describe(name: string, host: string, location: string, origin = `https:
 }
 
 /** 界面上写的名字 */
-export const siteName = ({ name, host }: Remote): string => (host === undefined ? name : (SITES[host] ?? host))
+export const siteName = ({ name, host }: Remote): string => (host === undefined ? name : (SITES.get(host) ?? host))
 
 /** 那个网站怎么叫 PR。link 是推送时它给的地址 */
 export function siteWord({ host = '' }: Remote, link?: string): 'PR' | 'MR' {
@@ -59,7 +64,8 @@ export function siteWord({ host = '' }: Remote, link?: string): 'PR' | 'MR' {
  */
 export function findNewPullRequestLink(output: string): string | undefined {
     const links = output.split(/\r?\n|\r/).flatMap((line) => (/^\s*remote:/.test(line) ? (/https?:\/\/[^\s'"<>]+/.exec(line)?.[0] ?? []) : []))
-    return links.find((link) => /merge_requests?|\/pulls?\b|\/pull-requests?\b|\/compare\b|pullrequest/i.test(link))
+    // 带着用户名的不像是给人点的
+    return links.filter((link) => !/^https?:\/\/[^/]*@/i.test(link)).find((link) => /merge_requests?|\/pulls?\b|\/pull-requests?\b|\/compare\b|pullrequest/i.test(link))
 }
 
 /** 在浏览器里开 PR 时打开哪里。推送时给了地址就用它，没有的话认识的网站自己拼，都不行就是仓库的首页。没有网页的返回 undefined */

@@ -19,7 +19,8 @@ test('reads the answer even with other text around it', () => {
     const fields = ['subject', 'body']
     assert.deepEqual(readAnswer('{"subject":"Add {x}","body":""}', fields), { subject: 'Add {x}', body: '' })
     assert.deepEqual(readAnswer('Sure {ok}:\n```json\n{"subject": "Add x", "extra": 1}\n```\n', fields), { subject: 'Add x' })
-    assert.throws(() => readAnswer('I cannot do that.', fields))
+    assert.deepEqual(readAnswer('{"subject":"Add x"} Let me know {if} it helps.', fields), { subject: 'Add x' })
+    assert.throws(() => readAnswer('I cannot do that. {"other":1}', fields))
 })
 
 test('shows the agent what changed, but not what may be a secret', async (t) => {
@@ -32,7 +33,7 @@ test('shows the agent what changed, but not what may be a secret', async (t) => 
     await write('.env', 'TOKEN=hunter2\n')
     const { files } = await state()
     const signal = AbortSignal.timeout(10_000)
-    const patch = await describeUncommitted(repository, files, signal)
+    const patch = await describeUncommitted(repository, files, files.map(({ path: file }) => file), signal)
     assert.match(patch, /^\+LOUD$/m)
     assert.match(patch, /^\+brand new$/m)
     const prompt = commitPrompt({ files, patch, ...(await describeRecent(repository, signal)) })
@@ -41,7 +42,7 @@ test('shows the agent what changed, but not what may be a secret', async (t) => 
     assert.match(prompt, /Recent commit messages:\n- first/)
     assert.match(prompt, /feat\/older/)
     // 只给选了的
-    assert.ok(!(await describeUncommitted(repository, files.filter(({ path: file }) => file === 'a.txt'), signal)).includes('brand new'))
+    assert.ok(!(await describeUncommitted(repository, files, ['a.txt'], signal)).includes('brand new'))
     assert.ok(commitPrompt({ files, patch: 'x'.repeat(200_000), recent: '', branches: '' }).length < 50_000)
 })
 
@@ -57,7 +58,7 @@ async function fakeCodex(t: TestContext, answer: string, code = 0) {
     const folder = path.join(root, 'empty folder')
     await mkdir(folder)
     const script = path.join(root, 'codex.mjs')
-    await writeFile(script, `#!${process.execPath}\nimport { readFileSync, writeFileSync } from 'node:fs'\nwriteFileSync('received.json', JSON.stringify({ args: process.argv.slice(2), input: readFileSync(0, 'utf8') }))\nif (${code}) { console.error('user\\nsecret code\\nERROR: not signed in'); process.exit(${code}) }\nwriteFileSync('answer.json', ${JSON.stringify(answer)})\n`, { mode: 0o755 })
+    await writeFile(script, `#!${process.execPath}\nimport { readFileSync, writeFileSync } from 'node:fs'\nif (process.argv.includes('mcp')) { console.log(JSON.stringify([{ name: 'my_server' }, { name: 'bad name' }])); process.exit(0) }\nwriteFileSync('received.json', JSON.stringify({ args: process.argv.slice(2), input: readFileSync(0, 'utf8') }))\nif (${code}) { console.error('user\\nsecret code\\nERROR: not signed in'); process.exit(${code}) }\nwriteFileSync('answer.json', ${JSON.stringify(answer)})\n`, { mode: 0o755 })
     // 用户全局的说明不算
     setEnv(t, { CODEX_HOME: root })
     const write = (signal = new AbortController().signal) => codex.writeText?.({ command: script, searchPath: process.env.PATH ?? '' }, { prompt: 'Write it', fields: ['subject'], modelId: 'gpt-x', effortId: 'low', signal }, folder)
@@ -71,7 +72,7 @@ test('Codex writes without leaving a chat behind', { skip }, async (t) => {
     assert.equal(await write(), '{"subject":"Add x"}')
     const { args, input } = await received()
     assert.equal(input, 'Write it')
-    for (const item of ['--ephemeral', 'model=gpt-x', 'model_reasoning_effort=low', 'features.shell_tool=false']) assert.ok(args.includes(item), item)
+    for (const item of ['--ephemeral', 'model=gpt-x', 'model_reasoning_effort=low', 'features.shell_tool=false', 'mcp_servers.my_server.enabled=false']) assert.ok(args.includes(item), item)
     // 在 Windows 上经过 cmd 时不会加引号
     assert.ok(args.every((item) => !/[\s"]/.test(item)))
     assert.deepEqual(JSON.parse(await readFile(path.join(folder, 'schema.json'), 'utf8')).required, ['subject'])
@@ -79,7 +80,7 @@ test('Codex writes without leaving a chat behind', { skip }, async (t) => {
 
 test('a failed Codex run says why without repeating the code', { skip }, async (t) => {
     const { write } = await fakeCodex(t, '', 1)
-    await assert.rejects(async () => write(), { message: 'codex exec failed with code 1: ERROR: not signed in' })
+    await assert.rejects(async () => write(), { message: 'codex exec failed with code 1' })
 })
 
 const fakeAgent = (env: NodeJS.ProcessEnv = {}): AgentDriver => ({
@@ -109,6 +110,13 @@ test('a command can be stopped together with what it started', { skip }, async (
     await assert.rejects(running, { message: 'stopped' })
     await new Promise((resolve) => setTimeout(resolve, 1_200))
     assert.ok(!(await readdir(root)).includes('late'))
+    // 它启动的程序不理会也一样
+    const stubborn = new AbortController()
+    const waiting = runCommand('/bin/sh', ['-c', `(trap '' TERM; sleep 1; touch '${root}/stubborn') & wait`], { env: process.env, signal: stubborn.signal, timeout: 10_000 })
+    setTimeout(() => stubborn.abort(new Error('stopped')), 200)
+    await assert.rejects(waiting, { message: 'stopped' })
+    await new Promise((resolve) => setTimeout(resolve, 1_200))
+    assert.ok(!(await readdir(root)).includes('stubborn'))
     await assert.rejects(runCommand('/bin/sh', ['-c', 'sleep 10'], { env: process.env, timeout: 100 }), /did not finish within 0.1 seconds/)
     await assert.rejects(runCommand('/no/such/program', [], { env: process.env, timeout: 1_000 }), /ENOENT/)
     const { code, stdout, output } = await runCommand('/bin/sh', ['-c', 'cat; echo oops >&2; exit 3'], { env: process.env, input: 'hello\n', timeout: 5_000 })

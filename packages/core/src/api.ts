@@ -230,15 +230,15 @@ export type AgentHomeApi = {
     commitFiles: (ref: RepositoryRef, draft: CommitDraft) => Promise<CommitResult>
     /** 停止正在写的或者正在提交的，什么都不会提交。没有的话忽略 */
     stopCommit: (ref: RepositoryRef) => Promise<void>
-    /** 推送现在的分支，不会强行推送 */
-    pushBranch: (ref: RepositoryRef) => Promise<PushResult>
+    /** 推送现在的分支，不会强行推送。branch 是用户看到的分支，已经换了的话不推送 */
+    pushBranch: (ref: RepositoryRef, branch: string) => Promise<PushResult>
     /** 和 into 比一比，没有给就和默认分支比。读不出来时抛出错误 */
     comparePullRequest: (ref: RepositoryRef, into?: string) => Promise<PullRequestBase>
     /** 让会话的 agent 写 PR 的标题和说明，规则和 writeCommit 相同，也用 stopCommit 停止 */
     writePullRequest: (ref: RepositoryRef, into: string) => Promise<WrittenPullRequest>
     /** 开 PR。还没推送的先推送。只有 findPullRequest 说能在 App 里开的才行 */
     createPullRequest: (ref: RepositoryRef, draft: PullRequestDraft) => Promise<PullRequestResult>
-    /** 在浏览器里打开：有 PR 就是那个 PR，没有就是新建 PR 的页面 */
+    /** 在浏览器里打开：findPullRequest 找到过的就是那个 PR，没有就是新建 PR 的页面 */
     openPullRequest: (ref: RepositoryRef) => Promise<void>
 
     /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */

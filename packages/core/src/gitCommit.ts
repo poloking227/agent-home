@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { copyIndex, git, type Repository } from './gitSnapshot.ts'
@@ -31,8 +31,9 @@ export async function commitFiles(repository: Repository, draft: CommitDraft, se
             throw error
         })
     try {
-        const [before, uncommitted, merging] = await Promise.all([readBranch(repository, reading), listUncommitted(repository, reading), isMerging(repository)])
-        if (merging) return fail('merging')
+        // 合并到一半时，下面的可能读不出来
+        if (await isMerging(repository)) return fail('merging')
+        const [before, uncommitted] = await Promise.all([readBranch(repository, reading), listUncommitted(repository, reading)])
         // 窗口开着的时候文件或者分支可能又变了，不能提交用户没看到的
         const known = new Map(uncommitted.map((file) => [file.path, file]))
         const chosen = draft.files.map((file) => known.get(file)).filter((file) => file !== undefined)
@@ -43,6 +44,9 @@ export async function commitFiles(repository: Repository, draft: CommitDraft, se
         }
 
         const files = [...new Set(chosen.flatMap(({ path: file, from }) => [file, from ?? file]))]
+        const { present, gone } = await sortFiles(repository, files)
+        // 文件变成了同名的文件夹：git 会把文件夹里没选的也算进去，下面用 --only 时躲不开
+        const replaced = gone.find((file) => uncommitted.some((other) => other.path.startsWith(`${file}/`) && !files.includes(other.path)))
         const lock = `${repository.indexFile}.lock`
         // 别的程序正在用。现在就停，后面才分得清锁是不是自己留下的
         if (await exists(lock)) return fail('failed', 'Another program is using this Git repository. Try again in a moment.')
@@ -68,21 +72,30 @@ export async function commitFiles(repository: Repository, draft: CommitDraft, se
             // 用户自己暂存了没选的文件时，只提交选的，那些留在暂存区。平时不用 --only：它和一些提交前的检查合不来，比如 lint-staged
             const staged = (await git(root, ['diff', '--cached', '--name-only', '--no-renames', '-z', ...(before.head === undefined ? [] : ['HEAD'])], { signal: AbortSignal.timeout(READ_LIMIT_MS) })).split('\0').filter(Boolean)
             const isPartial = staged.some((file) => !files.includes(file))
-            const added = await write(['add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'], toPathspecs(files))
-            if (added.code !== 0) return fail('failed', added.output)
+            if (isPartial && replaced !== undefined) return fail('failed', `${replaced} is a folder now. Commit it together with the files in it.`)
+            // 不用 git add：已经用 git mv、git rm 动过的，它会说找不到；文件变成了文件夹的，它会把里面没选的也加进去。
+            // 先去掉再加，原来是文件夹、现在是文件的才加得进去
+            for (const [option, list] of [['--force-remove', gone], ['--add', present]] as const) {
+                if (list.length === 0) continue
+                const { code, output } = await write(['update-index', option, ...(option === '--add' ? ['--replace'] : []), '-z', '--stdin'], list.map((file) => `${file}\0`).join(''))
+                if (code !== 0) return fail('failed', output)
+            }
 
             const message = path.join(folder, 'message')
             await writeFile(message, `${draft.message.trim()}\n`)
             const args = ['commit', '--quiet', '--file', message, ...(isPartial ? ['--only', '--pathspec-from-file=-', '--pathspec-file-nul'] : [])]
-            const { code, output } = await write(args, isPartial ? toPathspecs(files) : undefined)
-            // 看有没有多出提交，不看退出码：提交以后才运行的 hook 出错时，提交已经在了
+            // 看有没有多出提交，不看退出码，也不管是不是被停下来的：运行提交以后的 hook 时出错或者取消，提交已经在了
+            const finished = await write(args, isPartial ? toPathspecs(files) : undefined).catch((error: unknown) => ({ error }))
             const commit = await headOf(repository)
-            if (commit === undefined || commit === before.head) return fail(await findReason(repository, code, output, searchPath), output)
-            done = true
-            return { result: { ok: true }, done: { branch: draft.newBranch ?? before.branch, commit } }
+            if (commit !== undefined && commit !== before.head) {
+                done = true
+                const branch = draft.newBranch ?? before.branch
+                return { result: { ok: true, ...(branch !== undefined && { branch }) }, done: { branch, commit } }
+            }
+            if ('error' in finished) throw finished.error
+            return fail(await findReason(repository, finished.code, finished.output, searchPath), finished.output)
         } finally {
-            // 停下来的时候可能刚好提交完
-            if (!done && ((await headOf(repository)) ?? before.head) === before.head) await restore().catch((error: unknown) => console.error('[git] could not restore the repository after a failed commit:', error))
+            if (!done) await restore().catch((error: unknown) => console.error('[git] could not restore the repository after a failed commit:', error))
             await rm(folder, { recursive: true, force: true }).catch(() => {})
         }
     } catch (error) {
@@ -90,6 +103,16 @@ export async function commitFiles(repository: Repository, draft: CommitDraft, se
         console.error('[git] committing failed:', error)
         return fail('failed', error instanceof Error ? error.message : undefined)
     }
+}
+
+/** 哪些现在还是文件，哪些已经没有了。变成了文件夹的也算没有 */
+async function sortFiles({ root }: Repository, files: string[]): Promise<{ present: string[]; gone: string[] }> {
+    const sorted = { present: [] as string[], gone: [] as string[] }
+    for (const file of files) {
+        const info = await lstat(path.join(root, file)).catch(() => undefined)
+        sorted[info && !info.isDirectory() ? 'present' : 'gone'].push(file)
+    }
+    return sorted
 }
 
 async function checkNewBranch(repository: Repository, name: string, signal: AbortSignal): Promise<'taken' | 'badName' | undefined> {
@@ -139,7 +162,7 @@ async function findReason(repository: Repository, code: number | null, output: s
 const headOf = async (repository: Repository): Promise<string | undefined> =>
     (await git(repository.root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { signal: AbortSignal.timeout(READ_LIMIT_MS) }).catch(() => '')).trim() || undefined
 
-const currentBranch = async (repository: Repository): Promise<string> => (await git(repository.root, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { signal: AbortSignal.timeout(READ_LIMIT_MS) }).catch(() => '')).trim()
+const currentBranch = async (repository: Repository): Promise<string> => (await git(repository.root, ['symbolic-ref', '--quiet', 'HEAD'], { signal: AbortSignal.timeout(READ_LIMIT_MS) }).catch(() => '')).trim().replace(/^refs\/heads\//, '')
 
 const succeeds = (repository: Repository, args: string[], signal: AbortSignal): Promise<boolean> =>
     git(repository.root, args, { signal }).then(() => true, (error: unknown) => (signal.aborted ? Promise.reject(error) : false))

@@ -46,6 +46,7 @@ test('the last line of the card says how far it got and what comes next', () => 
         ['pushed to main', { state: state({ branch: 'main', shared: true }), done: { did: 'Pushed', branch: 'main' } }, { text: 'Pushed to main', actions: [] }],
         ['pushed to main, then moved on', { state: state({ branch: 'dev', shared: true }), done: { did: 'Pushed', branch: 'main' } }, undefined],
         ['main, nothing done', { state: state({ branch: 'main', shared: true }) }, undefined],
+        ['pushed, but there is no page', { state: state({ pushed: true, site: 'origin' }), pr: { how: 'none' } }, { text: 'louder is on origin', actions: [] }],
         ['no remote', { state: state({ site: undefined }) }, undefined],
         ['no remote, just committed', { state: state({ site: undefined }), done: { did: 'Committed', branch: 'louder' } }, { text: 'Committed to louder', actions: [] }],
     ]
@@ -67,7 +68,11 @@ test('what was said about a repository goes away when it is no longer true', () 
     // 什么都没变
     assert.deepEqual(readAgain(before, state({ ahead: 1, blocked: 'busy' })), { ...before, state: state({ ahead: 1, blocked: 'busy' }) })
     // 在终端里合并过了，bot 也做完了
-    assert.deepEqual(readAgain(before, state({ ahead: 2 })), { state: state({ ahead: 2 }), pr: before.pr, pushing: true, problem: undefined, blocked: undefined })
+    assert.deepEqual(readAgain(before, state({ ahead: 2 })), { state: state({ ahead: 2 }), pr: undefined, pushing: true, problem: undefined, blocked: undefined })
+    // bot 做完了，但是合并到一半
+    assert.equal(readAgain(before, state({ ahead: 1, blocked: 'merging' })).blocked, 'merging')
+    // 换了远程仓库
+    assert.equal(readAgain(before, state({ ahead: 1, site: 'GitLab' })).pr, undefined)
     // 换了分支
     assert.deepEqual(readAgain(before, state({ branch: 'other', ahead: 1 })), { state: state({ branch: 'other', ahead: 1 }), pushing: true })
     assert.deepEqual(readAgain(undefined, state()), { state: state() })

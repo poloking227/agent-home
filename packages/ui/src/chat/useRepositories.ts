@@ -13,8 +13,8 @@ const FOCUS_INTERVAL_MS = 3_000
  */
 export function useRepositories(session: SessionView) {
     const [views, setViews] = useState<ReadonlyMap<string, RepositoryView>>(new Map())
-    /** 每个仓库第几次读。读到一半又重新读的，前一次的结果不要 */
-    const readingRef = useRef(new Map<string, number>())
+    /** 每个仓库最近一次读。读到一半又重新读的，前一次的结果不要，用后一次的 */
+    const readingRef = useRef(new Map<string, Promise<RepositoryState | undefined>>())
     const readAtRef = useRef(0)
     const { projectId, sessionId, items, running } = session
     const changes = items.filter((item) => item.kind === 'changes')
@@ -28,14 +28,17 @@ export function useRepositories(session: SessionView) {
 
     const refOf = (folder: string): RepositoryRef => ({ projectId, sessionId: sessionId ?? '', folder })
 
-    /** 重新读一个仓库，返回读到的。读不出来，或者又重新读了的，返回 undefined */
-    async function refresh(folder: string): Promise<RepositoryState | undefined> {
-        const reading = (readingRef.current.get(folder) ?? 0) + 1
+    /** 重新读一个仓库，返回读到的。读不出来时返回 undefined */
+    function refresh(folder: string): Promise<RepositoryState | undefined> {
+        const reading: Promise<RepositoryState | undefined> = read(folder, () => readingRef.current.get(folder) === reading)
         readingRef.current.set(folder, reading)
-        const isCurrent = (): boolean => readingRef.current.get(folder) === reading
+        return reading
+    }
+
+    async function read(folder: string, isCurrent: () => boolean): Promise<RepositoryState | undefined> {
         try {
             const state = await readRepository(refOf(folder))
-            if (!isCurrent()) return undefined
+            if (!isCurrent()) return readingRef.current.get(folder)
             setViews((prev) => new Map(prev).set(folder, readAgain(prev.get(folder), state)))
             if (needsPullRequest(state)) {
                 void findPullRequest(refOf(folder)).then(
@@ -46,8 +49,9 @@ export function useRepositories(session: SessionView) {
             return state
         } catch (error) {
             console.error('[repositories] reading a repository failed:', error)
+            if (!isCurrent()) return readingRef.current.get(folder)
             // 比如文件夹被移走了。卡片照样能看，只是没有提交的按钮
-            if (isCurrent()) change(folder, { state: undefined })
+            change(folder, { state: undefined })
             return undefined
         }
     }
@@ -83,16 +87,17 @@ export function useRepositories(session: SessionView) {
         if (branch !== undefined) change(folder, { done: { did: 'Committed', branch } })
     }
 
-    async function push(folder: string): Promise<void> {
+    /** branch 是用户看到的，或者刚提交到的分支 */
+    async function push(folder: string, branch: string): Promise<void> {
         if (views.get(folder)?.pushing) return
         change(folder, { pushing: true, problem: undefined, done: undefined })
-        const result = await pushBranch(refOf(folder)).catch((error: unknown): PushResult => {
+        const result = await pushBranch(refOf(folder), branch).catch((error: unknown): PushResult => {
             console.error('[repositories] pushing failed:', error)
             return { ok: false, problem: 'failed' }
         })
         // 先读完再去掉"正在推送"，不会先闪一下原来的样子
-        const branch = (await refresh(folder))?.branch
-        change(folder, { pushing: undefined, ...(!result.ok ? { problem: result } : branch !== undefined && { done: { did: 'Pushed', branch } }) })
+        await refresh(folder)
+        change(folder, { pushing: undefined, ...(result.ok ? { done: { did: 'Pushed', branch } } : { problem: result }) })
     }
 
     async function openPage(folder: string): Promise<void> {

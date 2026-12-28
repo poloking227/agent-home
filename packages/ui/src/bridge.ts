@@ -155,7 +155,7 @@ export const findPullRequest = async (ref: RepositoryRef): Promise<PullRequestSt
 export const writeCommit = async (ref: RepositoryRef, files: string[]): Promise<WrittenCommit> => desktop().writeCommit(ref, files)
 export const commitFiles = async (ref: RepositoryRef, draft: CommitDraft): Promise<CommitResult> => desktop().commitFiles(ref, draft)
 export const stopCommit = async (ref: RepositoryRef): Promise<void> => desktop().stopCommit(ref)
-export const pushBranch = async (ref: RepositoryRef): Promise<PushResult> => desktop().pushBranch(ref)
+export const pushBranch = async (ref: RepositoryRef, branch: string): Promise<PushResult> => desktop().pushBranch(ref, branch)
 export const comparePullRequest = async (ref: RepositoryRef, into?: string): Promise<PullRequestBase> => desktop().comparePullRequest(ref, into)
 export const writePullRequest = async (ref: RepositoryRef, into: string): Promise<WrittenPullRequest> => desktop().writePullRequest(ref, into)
 export const createPullRequest = async (ref: RepositoryRef, draft: PullRequestDraft): Promise<PullRequestResult> => desktop().createPullRequest(ref, draft)

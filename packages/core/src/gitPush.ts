@@ -2,7 +2,7 @@ import type { Repository } from './gitSnapshot.ts'
 import { writeGit } from './gitWrite.ts'
 import { findNewPullRequestLink } from './remote.ts'
 import type { PushResult } from './repository.ts'
-import { readBranch } from './repositoryState.ts'
+import { readBranch, type BranchInfo } from './repositoryState.ts'
 
 /** 推送现在的分支。不会强行推送，所以不会盖掉别人的提交 */
 
@@ -10,17 +10,22 @@ import { readBranch } from './repositoryState.ts'
 const PUSH_LIMIT_MS = 15 * 60_000
 const READ_LIMIT_MS = 15_000
 
-/** link 是网站给的新建 PR 的地址，不一定有 */
-export async function pushBranch(repository: Repository, searchPath: string): Promise<{ result: PushResult; branch?: string; link?: string }> {
+/** 推送到了哪里。link 是网站给的新建 PR 的地址，不一定有 */
+export type Pushed = { info: BranchInfo; link?: string }
+
+/** @param expected 用户看到的分支。之后可能在终端里换过了，不能推送用户没看到的 */
+export async function pushBranch(repository: Repository, expected: string, searchPath: string): Promise<{ result: PushResult; done?: Pushed }> {
     try {
-        const { branch, head, remote, target, tracked } = await readBranch(repository, AbortSignal.timeout(READ_LIMIT_MS))
-        if (branch === undefined || head === undefined || !remote || target === undefined) return { result: { ok: false, problem: 'failed', output: 'There is no branch or no remote to push to.' } }
+        const info = await readBranch(repository, AbortSignal.timeout(READ_LIMIT_MS))
+        const { branch, head, remote, target, tracked } = info
+        if (branch !== expected) return { result: { ok: false, problem: 'moved' } }
+        if (head === undefined || !remote || target === undefined) return { result: { ok: false, problem: 'failed', output: 'There is no branch or no remote to push to.' } }
         // 写明推哪个分支到哪里，不管用户的 push.default 怎么设。--porcelain 的结果是给程序看的，格式不会变
         const args = ['push', '--porcelain', ...(tracked ? [] : ['--set-upstream']), remote.name, `refs/heads/${branch}:refs/heads/${target}`]
         const { code, stdout, stderr, output } = await writeGit(repository, args, { searchPath, timeout: PUSH_LIMIT_MS })
-        if (code === 0) return { result: { ok: true }, branch, link: findNewPullRequestLink(stderr) }
+        if (code === 0) return { result: { ok: true }, done: { info, link: findNewPullRequestLink(stderr) } }
         const problem = findPushProblem(stdout, stderr)
-        return { result: { ok: false, problem, ...(problem === 'failed' && output.trim() && { output: withoutPassword(output.trim()) }) }, branch }
+        return { result: { ok: false, problem, ...(problem === 'failed' && output.trim() && { output: withoutPassword(output.trim()) }) } }
     } catch (error) {
         console.error('[git] pushing failed:', withoutPassword(String(error)))
         return { result: { ok: false, problem: 'failed', ...(error instanceof Error && { output: withoutPassword(error.message) }) } }

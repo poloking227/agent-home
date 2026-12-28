@@ -89,14 +89,28 @@ async function readRegularFile(file: string): Promise<string> {
  */
 async function writeText({ command, searchPath }: { command: string; searchPath: string }, { prompt, fields, modelId, effortId, signal }: TextRequest, folder: string): Promise<string> {
     const schema = { type: 'object', properties: Object.fromEntries(fields.map((name) => [name, { type: 'string' }])), required: fields, additionalProperties: false }
-    const [note] = await Promise.all([globalAgentsMdNote(folder), writeFile(path.join(folder, 'schema.json'), JSON.stringify(schema))])
+    const env = { ...process.env, PATH: searchPath }
+    const [note, servers] = await Promise.all([globalAgentsMdNote(folder), listMcpServers(command, folder, env, signal), writeFile(path.join(folder, 'schema.json'), JSON.stringify(schema))])
     const off = ['shell_tool', 'unified_exec', 'apps', 'plugins', 'hooks'].map((name) => `features.${name}=false`)
-    const settings = [...off, 'skills.include_instructions=false', 'web_search=disabled', ...(modelId === undefined ? [] : [`model=${modelId}`]), ...(effortId === undefined ? [] : [`model_reasoning_effort=${effortId}`])]
+    const settings = [...off, ...servers.map((name) => `mcp_servers.${name}.enabled=false`), 'skills.include_instructions=false', 'web_search=disabled', ...(modelId === undefined ? [] : [`model=${modelId}`]), ...(effortId === undefined ? [] : [`model_reasoning_effort=${effortId}`])]
     const args = ['exec', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only', '--color', 'never', ...settings.flatMap((item) => ['-c', item]), '--output-schema', 'schema.json', '--output-last-message', 'answer.json', '-']
-    const { code, output } = await runCommand(command, args, { cwd: folder, env: { ...process.env, PATH: searchPath }, input: [note, prompt].filter(Boolean).join('\n\n'), signal, timeout: WRITE_LIMIT_MS })
-    // 输出里有整段消息，也就是用户的代码，不能记进日志，只留报错的那几行
-    if (code !== 0) throw new Error(`codex exec failed with code ${code}: ${output.match(/^(ERROR|error)\b.*$/gm)?.slice(-3).join(' ') ?? ''}`)
+    const { code } = await runCommand(command, args, { cwd: folder, env, input: [note, prompt].filter(Boolean).join('\n\n'), signal, timeout: WRITE_LIMIT_MS })
+    // 不写它的输出：里面有整段消息，也就是用户的代码，不能记进日志
+    if (code !== 0) throw new Error(`codex exec failed with code ${code}`)
     return readFile(path.join(folder, 'answer.json'), 'utf8')
+}
+
+/** 用户在 Codex 里设的 MCP 服务，写文字时用不到，要一个个关掉，它没有全部关掉的设置。插件带的不用管，插件已经关了。问不到时当作没有 */
+async function listMcpServers(command: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
+    try {
+        const { stdout } = await runCommand(command, ['-c', 'features.plugins=false', '-c', 'features.apps=false', 'mcp', 'list', '--json'], { cwd, env, signal, timeout: 10_000 })
+        const names = (JSON.parse(stdout) as { name?: unknown }[]).map(({ name }) => name)
+        return names.filter((name) => typeof name === 'string').filter((name) => /^[\w-]+$/.test(name))
+    } catch (error) {
+        signal.throwIfAborted()
+        console.warn('[codex] could not list the MCP servers:', error)
+        return []
+    }
 }
 
 export const codex: AgentDriver = {
@@ -123,5 +137,6 @@ export const codex: AgentDriver = {
     // 它自己的默认值是 'agent'，不是 'workspace-write'，所以会话启动后要主动切换一次
     modeIds: { ask: 'workspace-write', auto: 'agent', 'full-access': 'agent-full-access' },
     toOwnToolCall: ({ rawInput }) => toOwnToolCall(rawInput),
-    writeText,
+    // CODEX_CONFIG 是给 codex-acp 的，codex exec 不认。用户在里面换过模型服务的话，要用会话来写，不能把代码发到别的服务去
+    ...(process.env.CODEX_CONFIG === undefined && { writeText }),
 }

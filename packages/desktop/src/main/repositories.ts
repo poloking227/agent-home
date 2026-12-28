@@ -10,6 +10,7 @@ import {
     describeUncommitted,
     findPullRequest,
     findRepositories,
+    isOnGithub,
     listUncommitted,
     loginShellPath,
     newPullRequestPage,
@@ -20,6 +21,7 @@ import {
     toFreeBranchName,
     writeCommit,
     writePullRequest,
+    type BranchInfo,
     type Repository,
     type Writer,
 } from '@agent-home/core/node'
@@ -29,36 +31,42 @@ import { findSessionSetup, recordGitDone, turnChanges } from './sessions'
 
 const READ_LIMIT_MS = 15_000
 
-/** 推送时网站给的新建 PR 的地址，键见 linkKey。只在 App 开着时有用，没有的话打开网站的首页，那里一般也有提示 */
+/** 推送时网站给的新建 PR 的地址，键见 branchKey。只在 App 开着时有用，没有的话打开网站的首页，那里一般也有提示 */
 const links = new Map<string, string>()
+/** 找到的 PR 的地址，键也一样。打开时直接用，不用再问一次 */
+const pullRequests = new Map<string, string>()
 /** 正在写提交信息或者正在提交的，键见 refKey，用来停止 */
 const working = new Map<string, AbortController>()
 
 const refKey = ({ sessionId, folder }: RepositoryRef): string => `${sessionId}\n${folder}`
-const linkKey = (root: string, branch: string | undefined): string => `${root}\n${branch}`
-const readSignal = (): AbortSignal => AbortSignal.timeout(READ_LIMIT_MS)
+/** 哪个远程仓库的哪个分支。只看本地的分支不够：远程仓库可能换过 */
+const branchKey = ({ remote, target }: BranchInfo): string => `${remote?.home}\n${target}`
+/** 读东西的时限。stop 是用户点了取消 */
+const readSignal = (stop?: AbortSignal): AbortSignal => AbortSignal.any([AbortSignal.timeout(READ_LIMIT_MS), ...(stop ? [stop] : [])])
 
 export function registerRepositoryHandlers(): void {
     ipcMain.handle('agent-home:read-repository', async (_event, ref: unknown): Promise<RepositoryState> => {
         const { repository } = await openRepository(ref)
-        const { branch } = await readBranch(repository, readSignal())
-        const state = await readRepository(repository, readSignal(), links.get(linkKey(repository.root, branch)))
+        const state = await readRepository(repository, readSignal(), (info) => links.get(branchKey(info)))
         return turnChanges.isBusy(repository.root) ? { ...state, blocked: 'busy' } : state
     })
 
     ipcMain.handle('agent-home:find-pull-request', async (_event, ref: unknown): Promise<PullRequestState> => {
         const { repository } = await openRepository(ref)
-        return (await findPullRequest(repository, await loginShellPath())).state
+        const [{ state, pr }, info] = await Promise.all([loginShellPath().then((searchPath) => findPullRequest(repository, searchPath)), readBranch(repository, readSignal())])
+        if (pr) pullRequests.set(branchKey(info), pr.url)
+        else pullRequests.delete(branchKey(info))
+        return state
     })
 
     ipcMain.handle('agent-home:write-commit', async (_event, ref: unknown, files: unknown): Promise<WrittenCommit> => {
         if (!isTextList(files)) throw new Error('Invalid files')
         return stoppable(ref, async (signal) => {
             const { repository, writer } = await openRepository(ref)
-            const chosen = (await listUncommitted(repository, readSignal())).filter((file) => files.includes(file.path))
-            const [patch, recent] = await Promise.all([describeUncommitted(repository, chosen, readSignal()), describeRecent(repository, readSignal())])
-            const { message, branch } = await writeCommit(writer, { files: chosen, patch, ...recent }, signal)
-            return { message, branch: await toFreeBranchName(repository, branch, readSignal()) }
+            const all = await listUncommitted(repository, readSignal(signal))
+            const [patch, recent] = await Promise.all([describeUncommitted(repository, all, files, readSignal(signal)), describeRecent(repository, readSignal(signal))])
+            const { message, branch } = await writeCommit(writer, { files: all.filter((file) => files.includes(file.path)), patch, ...recent }, signal)
+            return { message, branch: await toFreeBranchName(repository, branch, readSignal(signal)) }
         })
     })
 
@@ -82,9 +90,10 @@ export function registerRepositoryHandlers(): void {
         if (isRepositoryRef(ref)) working.get(refKey(ref))?.abort(new Error('Stopped by the user'))
     })
 
-    ipcMain.handle('agent-home:push-branch', async (_event, ref: unknown): Promise<PushResult> => {
+    ipcMain.handle('agent-home:push-branch', async (_event, ref: unknown, branch: unknown): Promise<PushResult> => {
         const { repository, ref: checked } = await openRepository(ref)
-        return push(checked, repository, await loginShellPath())
+        if (!isText(branch)) return { ok: false, problem: 'moved' }
+        return push(checked, repository, branch, await loginShellPath())
     })
 
     ipcMain.handle('agent-home:compare-pull-request', async (_event, ref: unknown, into: unknown): Promise<PullRequestBase> => {
@@ -96,7 +105,7 @@ export function registerRepositoryHandlers(): void {
         if (typeof into !== 'string') throw new Error('Invalid branch')
         return stoppable(ref, async (signal) => {
             const { repository, writer } = await openRepository(ref)
-            const [branch, { recent }] = await Promise.all([describeBranch(repository, into), describeRecent(repository, readSignal())])
+            const [branch, { recent }] = await Promise.all([describeBranch(repository, into, readSignal(signal)), describeRecent(repository, readSignal(signal))])
             return writePullRequest(writer, { ...branch, into, recent }, signal)
         })
     })
@@ -104,16 +113,19 @@ export function registerRepositoryHandlers(): void {
     ipcMain.handle('agent-home:create-pull-request', async (_event, ref: unknown, draft: unknown): Promise<PullRequestResult> => {
         const { repository, ref: checked } = await openRepository(ref)
         if (!isPullRequestDraft(draft)) return { ok: false, error: 'The pull request could not be created.' }
-        const searchPath = await loginShellPath()
-        const { ahead, pushed } = await readRepository(repository, readSignal())
-        if (ahead > 0 || !pushed) {
-            const result = await push(checked, repository, searchPath)
-            if (!result.ok) return { ok: false, push: result }
-        }
         try {
+            // 先看能不能开再推送，不然推上去了才说开不了
+            const info = await readBranch(repository, readSignal())
+            if (!isOnGithub(info)) return { ok: false, error: 'This repository is not on GitHub.' }
+            const searchPath = await loginShellPath()
+            const { ahead, pushed } = await readRepository(repository, readSignal())
+            if (ahead > 0 || !pushed) {
+                const result = await push(checked, repository, draft.branch, searchPath)
+                if (!result.ok) return { ok: false, push: result }
+            }
             const { url, ...pr } = await createPullRequest(repository, draft, searchPath)
-            const { branch = '' } = await readBranch(repository, readSignal())
-            record(checked, { folder: repository.root, branch, did: 'pull_request', url, into: pr.into })
+            pullRequests.set(branchKey(info), url)
+            record(checked, { folder: repository.root, branch: draft.branch, did: 'pull_request', url, into: pr.into })
             return { ok: true, pr }
         } catch (error) {
             console.error('[repositories] creating a pull request failed:', error)
@@ -123,21 +135,20 @@ export function registerRepositoryHandlers(): void {
 
     ipcMain.handle('agent-home:open-pull-request', async (_event, ref: unknown): Promise<void> => {
         const { repository } = await openRepository(ref)
-        const { branch, target, remote } = await readBranch(repository, readSignal())
-        const { pr } = await findPullRequest(repository, await loginShellPath())
-        const page = pr?.url ?? (remote && target !== undefined ? newPullRequestPage(remote, target, links.get(linkKey(repository.root, branch))) : undefined)
+        const info = await readBranch(repository, readSignal())
+        const { target, remote } = info
+        const page = pullRequests.get(branchKey(info)) ?? (remote && target !== undefined ? newPullRequestPage(remote, target, links.get(branchKey(info))) : undefined)
         // 地址来自远程仓库，和聊天里的链接一样，只放行网页
         if (page === undefined || !/^https?:/i.test(page)) throw new Error('There is no page to open')
         await shell.openExternal(page)
     })
 }
 
-async function push(ref: RepositoryRef, repository: Repository, searchPath: string): Promise<PushResult> {
-    const { result, branch, link } = await pushBranch(repository, searchPath)
-    if (link !== undefined) links.set(linkKey(repository.root, branch), link)
-    if (result.ok && branch !== undefined) {
-        const { remote } = await readBranch(repository, readSignal())
-        record(ref, { folder: repository.root, branch, did: 'pushed', site: remote ? siteName(remote) : '' })
+async function push(ref: RepositoryRef, repository: Repository, branch: string, searchPath: string): Promise<PushResult> {
+    const { result, done } = await pushBranch(repository, branch, searchPath)
+    if (done) {
+        if (done.link !== undefined) links.set(branchKey(done.info), done.link)
+        record(ref, { folder: repository.root, branch, did: 'pushed', site: done.info.remote ? siteName(done.info.remote) : '' })
     }
     return result
 }
@@ -192,6 +203,6 @@ function isCommitDraft(value: unknown): value is CommitDraft {
 }
 
 function isPullRequestDraft(value: unknown): value is PullRequestDraft {
-    const { into, title, body, draft } = (value ?? {}) as Record<string, unknown>
-    return [into, title, body].every(isText) && title !== '' && typeof draft === 'boolean'
+    const { branch, into, title, body, draft } = (value ?? {}) as Record<string, unknown>
+    return [branch, into, title, body].every(isText) && title !== '' && typeof draft === 'boolean'
 }

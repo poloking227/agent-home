@@ -18,7 +18,8 @@ const NOT_SECRET = /\.(example|sample|template|dist|defaults?)$/i
 
 export const mayHoldSecrets = (file: string): boolean => SECRET.test(path.posix.basename(file)) && !NOT_SECRET.test(file)
 
-const MAX_PATHS_LENGTH = 20_000
+/** 写在命令里的路径一共最多这么长 */
+export const MAX_PATHS_LENGTH = 20_000
 
 /** 分支和远程仓库的关系 */
 export type BranchInfo = {
@@ -27,6 +28,8 @@ export type BranchInfo = {
     /** 现在的提交，还没有提交过时没有 */
     head?: string
     remote?: Remote
+    /** 新开的分支会推送到另一个远程仓库时才有 */
+    newBranchRemote?: Remote
     /** 推送到远程仓库的哪个分支，一般同名 */
     target?: string
     /** 远程仓库里那个分支上次看到时在哪个提交，还没有这个分支时没有 */
@@ -42,29 +45,38 @@ export async function readBranch(repository: Repository, signal: AbortSignal): P
     const { root } = repository
     // 没有的时候 git 用失败来表示
     const ask = async (...args: string[]): Promise<string | undefined> => (await git(root, args, { signal }).catch((error: unknown) => (signal.aborted ? Promise.reject(error) : ''))).trim() || undefined
-    const [branch, head, remotes] = await Promise.all([ask('symbolic-ref', '--quiet', '--short', 'HEAD'), ask('rev-parse', '--verify', '--quiet', 'HEAD^{commit}'), ask('remote')])
+    // 不用 --short：有同名的标签时，它给的是 heads/x
+    const readRef = async (name: string, prefix: string): Promise<string | undefined> => {
+        const ref = await ask('symbolic-ref', '--quiet', name)
+        return ref?.startsWith(prefix) ? ref.slice(prefix.length) : undefined
+    }
+    const [branch, head, remotes] = await Promise.all([readRef('HEAD', 'refs/heads/'), ask('rev-parse', '--verify', '--quiet', 'HEAD^{commit}'), ask('remote')])
     const [upstreamRemote, upstreamRef, pushRemote, pushDefault] = await Promise.all([
         ...(branch === undefined ? [undefined, undefined, undefined] : ['remote', 'merge', 'pushRemote'].map((item) => readConfig(repository, `branch.${branch}.${item}`))),
         readConfig(repository, 'remote.pushDefault'),
     ])
     const names = remotes?.split(/\r?\n/) ?? []
+    const pick = (...wanted: (string | undefined)[]): string | undefined => wanted.find((item) => item !== undefined && names.includes(item))
+    // 新开的分支没有自己的设定，可能推送到另一个远程仓库
+    const newBranchName = pick(pushDefault, 'origin', names.length === 1 ? names[0] : undefined)
     // 上游可能是本地的另一个分支，这时写的是一个点
-    const name = [pushRemote, pushDefault, upstreamRemote, 'origin', names.length === 1 ? names[0] : undefined].find((item) => item !== undefined && names.includes(item))
+    const name = pick(pushRemote, pushDefault, upstreamRemote) ?? newBranchName
     if (name === undefined) return { branch, head, tracked: false, shared: false }
 
-    const [url, defaultRef] = await Promise.all([ask('remote', 'get-url', '--push', name), ask('symbolic-ref', '--quiet', '--short', `refs/remotes/${name}/HEAD`)])
-    const parsed = parseRemote(name, url ?? '')
-    const host = parsed.host === undefined ? undefined : await resolveHost(parsed.host)
-    const remote = host === parsed.host ? parsed : parseRemote(name, `ssh://${host}/${parsed.path}`)
-    const defaultBranch = defaultRef?.slice(name.length + 1)
+    const readRemote = async (remoteName: string): Promise<Remote> => {
+        const parsed = parseRemote(remoteName, (await ask('remote', 'get-url', '--push', remoteName)) ?? '')
+        const host = parsed.ssh && parsed.host !== undefined ? await resolveHost(parsed.host) : parsed.host
+        return host === parsed.host ? parsed : parseRemote(remoteName, `ssh://${host}/${parsed.path}`)
+    }
+    const [remote, defaultBranch, newBranchRemote] = await Promise.all([readRemote(name), readRef(`refs/remotes/${name}/HEAD`, `refs/remotes/${name}/`), newBranchName === undefined || newBranchName === name ? undefined : readRemote(newBranchName)])
     const isShared = (item: string): boolean => item === defaultBranch || SHARED_BRANCHES.has(item)
-    if (branch === undefined) return { head, remote, defaultBranch, tracked: false, shared: false }
+    if (branch === undefined) return { head, remote, newBranchRemote, defaultBranch, tracked: false, shared: false }
 
     // 从 origin/main 拉出来的新分支，git 记的上游是 main。照着推的话会直接推到 main 上，所以这时推到同名的
     const upstream = upstreamRemote === name ? upstreamRef?.replace(/^refs\/heads\//, '') : undefined
     const target = upstream !== undefined && (upstream === branch || !isShared(upstream)) ? upstream : branch
     const tracking = await ask('rev-parse', '--verify', '--quiet', `refs/remotes/${name}/${target}^{commit}`)
-    return { branch, head, remote, target, tracking, tracked: upstream === target, defaultBranch, shared: isShared(branch) }
+    return { branch, head, remote, newBranchRemote, target, tracking, tracked: upstream === target, defaultBranch, shared: isShared(branch) }
 }
 
 /** 几个提交在 from 里，不在 not 里 */
@@ -72,17 +84,32 @@ export async function countCommits(repository: Repository, from: string, not: st
     return Number(await git(repository.root, ['rev-list', '--count', from, '--not', ...not], { signal }))
 }
 
-/** @param link 推送时网站给的地址，用来认出是不是 GitLab */
-export async function readRepository(repository: Repository, signal: AbortSignal, link?: string): Promise<RepositoryState> {
-    const [info, files, merging] = await Promise.all([readBranch(repository, signal), listUncommitted(repository, signal), isMerging(repository)])
-    const { branch, head, remote, tracking, defaultBranch, shared } = info
-    const state: RepositoryState = { files, ahead: 0, word: 'PR', ...(branch !== undefined && { branch }), ...(shared && { shared }), ...(merging && { blocked: 'merging' }) }
-    if (head === undefined) return state
-    if (!remote) return state
+/** @param findLink 找出推送时网站给过的地址，用来认出是不是 GitLab */
+export async function readRepository(repository: Repository, signal: AbortSignal, findLink: (info: BranchInfo) => string | undefined = () => undefined): Promise<RepositoryState> {
+    const merging = await isMerging(repository)
+    // 合并到一半时可能读不出来，这时也不能提交
+    const [info, files] = await Promise.all([readBranch(repository, signal), listUncommitted(repository, signal).catch((error: unknown) => (merging && !signal.aborted ? [] : Promise.reject(error)))])
+    const { branch, head, remote, newBranchRemote, tracking, defaultBranch, shared } = info
+    const state: RepositoryState = {
+        files,
+        ahead: 0,
+        word: remote ? siteWord(remote, findLink(info)) : 'PR',
+        ...(branch !== undefined && { branch }),
+        ...(shared && { shared }),
+        ...(remote && { site: siteName(remote) }),
+        ...(newBranchRemote && { newBranchSite: siteName(newBranchRemote) }),
+        ...(merging && { blocked: 'merging' }),
+    }
+    if (head === undefined || !remote) return state
     // 还没有推送过的分支，只数远程仓库里哪个分支都没有的
     const ahead = await countCommits(repository, 'HEAD', [tracking ?? `--remotes=${remote.name}`], signal)
-    const isNew = tracking !== undefined && (defaultBranch === undefined || (await countCommits(repository, 'HEAD', [`refs/remotes/${remote.name}/${defaultBranch}`], signal)) > 0)
-    return { ...state, ahead, ...(isNew && { pushed: true }), site: siteName(remote), word: siteWord(remote, link) }
+    return { ...state, ahead, ...(tracking !== undefined && (await isNewer(repository, tracking, remote.name, defaultBranch, signal)) && { pushed: true }) }
+}
+
+/** 远程仓库里的这个分支，有没有默认分支没有的提交。不知道默认分支是哪个、或者它已经不在了的话，当作有 */
+async function isNewer(repository: Repository, tracking: string, remote: string, defaultBranch: string | undefined, signal: AbortSignal): Promise<boolean> {
+    if (defaultBranch === undefined) return true
+    return countCommits(repository, tracking, [`refs/remotes/${remote}/${defaultBranch}`], signal).then((count) => count > 0, (error: unknown) => (signal.aborted ? Promise.reject(error) : true))
 }
 
 /** 合并、rebase 这些做到一半 */
@@ -120,19 +147,22 @@ export async function listUncommitted(repository: Repository, signal: AbortSigna
             const isKnown = found.get(file)?.kind === 'deleted'
             found.set(file, { path: file, look: 'large', ...(!isKnown && { kind: 'new' }) })
         }
-        return [...found.values()].map((file) => (mayHoldSecrets(file.path) ? { ...file, secret: true as const } : file)).sort((a, b) => (a.path < b.path ? -1 : 1))
+        // 从 .env 改名来的也算：内容可能还是原来的
+        return [...found.values()].map((file) => (mayHoldSecrets(file.path) || mayHoldSecrets(file.from ?? '') ? { ...file, secret: true as const } : file)).sort((a, b) => (a.path < b.path ? -1 : 1))
     })
 }
 
-/** 选的这些文件具体改了什么，给 agent 写提交信息用。可能写着密钥的只写名字 */
-export async function describeUncommitted(repository: Repository, files: UncommittedFile[], signal: AbortSignal): Promise<string> {
+/** 选的这些文件具体改了什么，给 agent 写提交信息用。可能写着密钥的只写名字。all 是全部没提交的文件 */
+export async function describeUncommitted(repository: Repository, all: UncommittedFile[], chosen: string[], signal: AbortSignal): Promise<string> {
+    const files = all.filter((file) => chosen.includes(file.path))
     const shown: string[] = []
     let length = 0
     for (const { path: file, from = file, secret, look } of files) {
         length += file.length + from.length
         // 命令不能太长，Windows 上最多三万多个字符。反正也不会全给 agent
         if (length > MAX_PATHS_LENGTH) break
-        if (!secret && !look) shown.push(file, from)
+        // 文件变成了同名的文件夹的不写：git 会把文件夹里没选的也写出来
+        if (!secret && !look && !all.some((other) => other.path.startsWith(`${file}/`))) shown.push(file, from)
     }
     if (shown.length === 0) return ''
     return withSnapshot(repository, signal, (snapshot, base) => git(repository.root, ['diff-tree', '-r', '-p', '-M', '--no-ext-diff', '--no-textconv', base, snapshot.tree, '--', ...new Set(shown)], { env: envOf(snapshot), signal }))
@@ -169,7 +199,8 @@ function readNumstat(text: string): Map<string, Pick<UncommittedFile, 'lines'>> 
     const found = new Map<string, Pick<UncommittedFile, 'lines'>>()
     const fields = splitList(text)
     for (let i = 0; i < fields.length; i++) {
-        const [added, removed, file] = (fields[i] ?? '').split('\t')
+        // 文件名里也可能有制表符，只切前面两个
+        const [, added, removed, file] = /^([^\t]*)\t([^\t]*)\t([^]*)$/.exec(fields[i] ?? '') ?? []
         const name = file || fields[(i += 2)]
         if (name !== undefined && added !== '-') found.set(name, { lines: { added: Number(added), removed: Number(removed) } })
     }

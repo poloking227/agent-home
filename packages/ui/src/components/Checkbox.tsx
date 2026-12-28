@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { CheckIcon } from './icons'
 
 /** 打勾的方框，只是样子。外面是一整个能点的按钮 */
@@ -17,12 +17,14 @@ type SwitchRowProps = {
 
 /** 窗口里单独一个打开或关掉的设定 */
 export function SwitchRow({ checked, disabled = false, onChange, title, children }: SwitchRowProps) {
+    const id = useId()
     return (
-        <button type="button" role="checkbox" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} className="mt-4 flex w-full items-start gap-2.5 text-left disabled:text-ink-3">
+        // 说明会跟着变，不能算在名字里，不然读屏软件会以为换成了另一个
+        <button type="button" role="checkbox" aria-labelledby={`${id}-title`} aria-describedby={`${id}-about`} aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} className="mt-4 flex w-full items-start gap-2.5 text-left disabled:text-ink-3">
             <Tick checked={checked} className="mt-0.5" />
             <span className="min-w-0 flex-1 wrap-anywhere">
-                {title}
-                <span className="mt-0.5 block text-xs text-ink-3">{children}</span>
+                <span id={`${id}-title`}>{title}</span>
+                <span id={`${id}-about`} className="mt-0.5 block text-xs text-ink-3">{children}</span>
             </span>
         </button>
     )

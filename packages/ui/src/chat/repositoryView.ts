@@ -43,19 +43,23 @@ export function describeProgress({ state, pr, pushing, done }: RepositoryView): 
     const { branch, shared, ahead, pushed, site } = state
     if (pushing) return { text: `Pushing ${branch}`, actions: [] }
     const found = !shared && pr?.how === 'app' ? pr.pr : undefined
+    const canCreate = !shared && pr !== undefined && pr.how !== 'none'
     if (found?.merged) return { text: `Pull request #${found.number} was merged into ${found.into}`, actions: ['open'] }
     if (found) return ahead > 0 ? { text: `${countCommits(ahead)} not in pull request #${found.number} yet`, actions: ['push', 'open'] } : { text: `Pull request #${found.number} into ${found.into}`, actions: ['open'] }
     // 在浏览器里开的，推送了才有：那边还没有这个分支时开不了
     if (ahead > 0) return { text: `${countCommits(ahead)} on ${branch}, not pushed yet`, actions: ['push', ...(!shared && pr?.how === 'app' ? (['create'] as const) : [])] }
-    if (pushed && !shared) return { text: `${branch} is on ${site}`, actions: pr ? ['create'] : [] }
+    if (pushed && !shared) return { text: `${branch} is on ${site}`, actions: canCreate ? ['create'] : [] }
     return done?.branch === branch ? { text: `${done.did} to ${branch}`, actions: [] } : undefined
 }
 
-/** 重新读过以后，之前的哪些还算。换了分支的话，原来的 PR 不算；用户在终端里解决了的，原因也要去掉 */
+/**
+ * 重新读过以后，之前的哪些还算。换了分支、换了远程仓库、又提交了的话，原来的 PR 不算，要重新问：
+ * 比如已经合并了的分支上又提交了新的。用户在终端里解决了的，没推上去的原因也要去掉
+ */
 export function readAgain(before: RepositoryView | undefined, state: RepositoryState): RepositoryView {
-    if (!before || before.state?.branch !== state.branch) return { state, ...(before?.pushing && { pushing: true }) }
-    const isSolved = before.state?.ahead !== state.ahead
-    return { ...before, state, problem: isSolved ? undefined : before.problem, blocked: state.blocked && before.blocked }
+    if (!before || before.state?.branch !== state.branch || before.state?.site !== state.site) return { state, ...(before?.pushing && { pushing: true }) }
+    const isSame = before.state?.ahead === state.ahead
+    return { ...before, state, pr: isSame ? before.pr : undefined, problem: isSame ? before.problem : undefined, blocked: before.blocked && state.blocked }
 }
 
 /** 没推上去的说明，提交都还在。反引号里的是命令 */
@@ -67,6 +71,8 @@ export function describePushProblem({ problem, output }: NonNullable<RepositoryV
             return `Git could not sign in to ${site}. Run \`git push\` once in a terminal and sign in there, then push again.`
         case 'refused':
             return `${site} does not accept pushes to ${branch}. Ask the bot to move the commit to a new branch.`
+        case 'moved':
+            return 'This folder is on another branch now, so nothing was pushed. Check the branch, then push again.'
         case 'failed':
             return output === undefined ? 'The commit is safe on this computer, but it could not be pushed. Check your connection, then push again.' : 'The commit is safe on this computer, but it could not be pushed. This is what Git said:'
     }

@@ -41,6 +41,8 @@ export class TurnChanges {
     private readonly running = new Set<RunningTurn>()
     /** 正在撤销的。撤销到一半时不能开始记 */
     private applying: Promise<unknown> = Promise.resolve()
+    /** 正在提交的仓库，值在提交完以后兑现 */
+    private readonly writing = new Map<string, Promise<unknown>>()
     private readonly limits: { begin: number; finish: number }
 
     constructor(limits = { begin: BEGIN_LIMIT_MS, finish: FINISH_LIMIT_MS }) {
@@ -53,10 +55,11 @@ export class TurnChanges {
         this.running.add(turn)
         try {
             await this.applying
-            // 等撤销和提交的时间不算
-            const signal = AbortSignal.timeout(this.limits.begin)
-            const repositories = await findRepositories(folders, signal)
+            const repositories = await findRepositories(folders, AbortSignal.timeout(this.limits.begin))
             turn.roots = new Set(repositories.map(({ root }) => root))
+            // 只等这几个仓库里的提交，别的仓库在提交不影响。提交前的检查可能要好几分钟，等的时间不算在时限里
+            await Promise.all(repositories.map(({ root }) => this.writing.get(root)))
+            const signal = AbortSignal.timeout(this.limits.begin)
             this.markShared(turn)
             if (repositories.length === 0) return turn
             const folder = (turn.folder = await realpath(await mkdtemp(path.join(tmpdir(), TEMPORARY))))
@@ -125,6 +128,7 @@ export class TurnChanges {
         const work = this.applying.then(async (): Promise<{ result: UndoChangesResult; files: string[] }> => {
             try {
                 const changes = await readChanges(folder, changeId)
+                await this.writing.get(changes.root)
                 if (this.isBusy(changes.root)) return { result: { ok: false, problem: 'busy' }, files: [] }
                 return { result: await applyChanges(folder, changes, redo), files: changes.files.flatMap(({ path: file, from }) => [from, file].filter((item) => item !== undefined).map((item) => path.join(changes.root, item))) }
             } catch (error) {
@@ -141,10 +145,14 @@ export class TurnChanges {
         return [...this.running].some(({ roots }) => !roots || roots.has(root))
     }
 
-    /** 等这个仓库里没有 bot 干活时再做，比如提交。正在干活的话不等，返回 undefined。做的时候新的一轮要等它做完才开始 */
+    /** 这个仓库里没有 bot 干活时才做，比如提交。有的话不等，返回 undefined。做的时候，这个仓库里新的一轮和撤销要等它做完 */
     async whileIdle<T>(root: string, work: () => Promise<T>): Promise<T | undefined> {
-        const done = this.applying.then(() => (this.isBusy(root) ? undefined : work()))
-        this.applying = done.catch(() => {})
+        await Promise.all([this.applying, this.writing.get(root)])
+        // 从这里到登记之间不能再等别的，否则中间可能又开始了一轮
+        if (this.isBusy(root) || this.writing.has(root)) return undefined
+        const done = work()
+        const settled = done.then(() => {}, () => {}).finally(() => this.writing.delete(root))
+        this.writing.set(root, settled)
         return done
     }
 

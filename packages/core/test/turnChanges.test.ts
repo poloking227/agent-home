@@ -884,6 +884,10 @@ test('committing waits for no one: it is refused while a bot works here, and a n
         return 'done'
     })
     await started
+    // 别的仓库里照常开始
+    const elsewhere = await changes.begin([path.dirname(app)])
+    assert.equal(order.length, 0)
+    await changes.cancel(elsewhere)
     const next = changes.begin([app]).then((turn) => {
         order.push('started')
         return turn

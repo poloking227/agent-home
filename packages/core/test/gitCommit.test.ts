@@ -3,6 +3,7 @@ import { readFile, rm, stat, utimes } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { toFreeBranchName } from '../src/gitCommit.ts'
+import { describeUncommitted } from '../src/repositoryState.ts'
 import { muteConsole } from './helpers.ts'
 import { openWithRemote } from './repositoryHelpers.ts'
 
@@ -22,7 +23,7 @@ test('commits only the chosen files, with new, changed and deleted ones', async 
     ])
 
     const { result, done } = await commitChosen({ files: ['a.txt', 'b.txt', 'src/new.txt'], message: 'Say it louder\n\n# Why\nIt was too quiet.' })
-    assert.deepEqual(result, { ok: true })
+    assert.deepEqual(result, { ok: true, branch: 'main' })
     assert.deepEqual(done, { branch: 'main', commit: ask('rev-parse', 'HEAD') })
     // # 开头的行是正文，不是 git 的注释
     assert.equal(ask('log', '-1', '--format=%B'), 'Say it louder\n\n# Why\nIt was too quiet.')
@@ -42,9 +43,63 @@ test('a renamed file is committed as a whole, and names with brackets are not pa
     await write('pages/i.txt', 'other\n')
     const renamed = (await state()).files.find(({ path: file }) => file === 'moved.txt')
     assert.deepEqual(renamed, { path: 'moved.txt', from: 'a.txt', lines: { added: 0, removed: 0 } })
-    assert.deepEqual((await commitChosen({ files: ['moved.txt', 'pages/[id].txt'] })).result, { ok: true })
+    assert.deepEqual((await commitChosen({ files: ['moved.txt', 'pages/[id].txt'] })).result, { ok: true, branch: opened.ask('symbolic-ref', '--short', 'HEAD') })
     assert.deepEqual(ask('show', '--name-status', '--format=', '-M', 'HEAD').split(/\s+/), ['R100', 'a.txt', 'moved.txt', 'A', 'pages/[id].txt'])
     assert.deepEqual((await state()).files.map(({ path: file }) => file), ['pages/i.txt'])
+})
+
+test('files moved or removed with Git itself are committed too', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { git, commitChosen, ask, write } = opened
+    git('mv', 'a.txt', 'c.txt')
+    git('rm', '-q', 'b.txt')
+    assert.deepEqual((await commitChosen({ files: ['c.txt'] })).result, { ok: true, branch: 'main' })
+    assert.deepEqual(ask('show', '--name-status', '--format=', '-M', 'HEAD').split(/\s+/), ['R100', 'a.txt', 'c.txt'])
+    assert.equal(ask('status', '--porcelain'), 'D  b.txt')
+    assert.deepEqual((await commitChosen({ files: ['b.txt'] })).result, { ok: true, branch: 'main' })
+    assert.equal(ask('status', '--porcelain'), '')
+    await write('a.txt', 'back\n')
+    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true, branch: 'main' })
+})
+
+test('when a file became a folder, nothing inside is committed or shown unless it was chosen', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { app, git, write, commitChosen, ask, state, repository } = opened
+    await rm(path.join(app, 'b.txt'))
+    await write('b.txt/.env', 'KEY=hunter2\n')
+    await write('b.txt/notes.txt', 'mine\n')
+    const { files } = await state()
+    assert.equal(await describeUncommitted(repository, files, ['b.txt'], AbortSignal.timeout(10_000)), '')
+    // 另外暂存了别的文件时，git 躲不开，不提交
+    await write('a.txt', 'staged\n')
+    git('add', 'a.txt')
+    const { result } = await commitChosen({ files: ['b.txt'] })
+    assert.deepEqual(result, { ok: false, problem: 'failed', output: 'b.txt is a folder now. Commit it together with the files in it.' })
+    git('reset', '-q')
+    assert.deepEqual((await commitChosen({ files: ['b.txt', 'b.txt/notes.txt'] })).result, { ok: true, branch: 'main' })
+    assert.deepEqual(ask('show', '--name-status', '--format=', 'HEAD').split(/\s+/), ['D', 'b.txt', 'A', 'b.txt/notes.txt'])
+    // 反过来，文件夹变成了文件
+    await rm(path.join(app, 'b.txt'), { recursive: true })
+    await write('b.txt', 'a file again\n')
+    assert.deepEqual((await commitChosen({ files: ['b.txt', 'b.txt/notes.txt'] })).result, { ok: true, branch: 'main' })
+    assert.equal(ask('show', 'HEAD:b.txt'), 'a file again')
+})
+
+test('stopping after the commit was made still counts as committed', async (t) => {
+    const opened = await openWithRemote(t)
+    if (!opened) return
+    const { write, hook, commitChosen, ask, app } = opened
+    await write('a.txt', 'changed\n')
+    await hook('post-commit', 'echo started > hook-started; sleep 30')
+    const stop = new AbortController()
+    const committing = commitChosen({ files: ['a.txt'], newBranch: 'done' }, stop.signal)
+    while (!(await readFile(path.join(app, 'hook-started')).then(() => true, () => false))) await new Promise((resolve) => setTimeout(resolve, 20))
+    stop.abort()
+    const { result, done } = await committing
+    assert.deepEqual(result, { ok: true, branch: 'done' })
+    assert.equal(done?.commit, ask('rev-parse', 'done'))
 })
 
 test('files the user staged but did not choose stay staged and are not committed', async (t) => {
@@ -54,7 +109,7 @@ test('files the user staged but did not choose stay staged and are not committed
     await write('b.txt', 'staged\n')
     git('add', 'b.txt')
     await write('new.txt', 'new\n')
-    assert.deepEqual((await commitChosen({ files: ['new.txt'] })).result, { ok: true })
+    assert.deepEqual((await commitChosen({ files: ['new.txt'] })).result, { ok: true, branch: opened.ask('symbolic-ref', '--short', 'HEAD') })
     assert.equal(ask('show', '--name-only', '--format=', 'HEAD'), 'new.txt')
     assert.equal(ask('diff', '--cached', '--name-only'), 'b.txt')
 })
@@ -66,7 +121,7 @@ test('commits on a new branch and leaves the old one alone', async (t) => {
     await write('a.txt', 'changed\n')
     await write('b.txt', 'left out\n')
     const { result, done } = await commitChosen({ files: ['a.txt'], newBranch: 'feat/louder' })
-    assert.deepEqual(result, { ok: true })
+    assert.deepEqual(result, { ok: true, branch: 'feat/louder' })
     assert.equal(done?.branch, 'feat/louder')
     assert.equal(ask('log', '-1', '--format=%s', 'main'), 'first')
     // 没选的跟着留在文件夹里
@@ -119,7 +174,7 @@ test('a check sees the chosen files staged and can add its own fixes', async (t)
     await write('a.txt', 'changed\n')
     // lint-staged 就是这样做的
     await hook('pre-commit', 'test "$(git diff --cached --name-only)" = a.txt || exit 1; echo formatted > a.txt; git add a.txt')
-    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true })
+    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true, branch: opened.ask('symbolic-ref', '--short', 'HEAD') })
     assert.equal(ask('show', 'HEAD:a.txt'), 'formatted')
     assert.deepEqual((await state()).files, [])
 })
@@ -142,7 +197,7 @@ test('stopping a commit takes everything back', async (t) => {
     await assert.rejects(readFile(path.join(app, '.git', 'index.lock')))
     // 之后还能照常提交
     await rm(path.join(app, '.git', 'hooks', 'pre-commit'))
-    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true })
+    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true, branch: opened.ask('symbolic-ref', '--short', 'HEAD') })
 })
 
 test('does not commit when things are not what the user saw', async (t) => {
@@ -191,7 +246,7 @@ test('the first commit of a repository works', async (t) => {
     git('checkout', '--orphan', 'fresh')
     git('rm', '-r', '--cached', '.')
     assert.deepEqual((await state()).files.map(({ path: file, kind }) => [file, kind]), [['a.txt', 'new'], ['b.txt', 'new']])
-    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true })
+    assert.deepEqual((await commitChosen({ files: ['a.txt'] })).result, { ok: true, branch: opened.ask('symbolic-ref', '--short', 'HEAD') })
     assert.equal(ask('show', '--name-only', '--format=', 'HEAD'), 'a.txt')
 })
 
@@ -212,7 +267,10 @@ test('files that may hold secrets are marked', async (t) => {
     const opened = await openWithRemote(t)
     if (!opened) return
     muteConsole(t, 'warn')
-    const { write, state } = opened
-    for (const file of ['.env', 'app/.env.local', '.env.example', 'server.pem', 'environment.ts']) await write(file, 'x\n')
-    assert.deepEqual((await state()).files.filter(({ secret }) => secret).map(({ path: file }) => file), ['.env', 'app/.env.local', 'server.pem'])
+    const { write, state, git } = opened
+    for (const file of ['.env', 'app/.env.local', '.env.example', 'server.pem', 'environment.ts']) await write(file, `for ${file}\n`)
+    git('add', '--force', '.env')
+    git('commit', '-qm', 'oops')
+    git('mv', '.env', 'settings.txt')
+    assert.deepEqual((await state()).files.filter(({ secret }) => secret).map(({ path: file }) => file), ['app/.env.local', 'server.pem', 'settings.txt'])
 })
