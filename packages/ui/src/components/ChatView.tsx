@@ -19,7 +19,7 @@ import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { PullRequestButton } from './PullRequestButton'
 import { PullRequestDialog } from './PullRequestDialog'
-import { PullRequestPane, type PullChat } from './PullRequestPane'
+import { PullRequestPane, type Merging, type PullChat } from './PullRequestPane'
 import { SavedRows } from './SavedRows'
 import { ThoughtBlock } from './ThoughtBlock'
 import { ToolCallGroup } from './ToolCallRow'
@@ -74,6 +74,7 @@ export type ChatPulls = {
     otherChats: (key: string) => PullChat[]
     /** 别的会话正在这个文件夹里干活 */
     isTaken: (folder: string) => boolean
+    merging: Merging
 }
 
 /** 离底部不超过这么多像素，就算用户"在底部"，新内容来了自动跟着滚 */
@@ -96,12 +97,18 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     const [publishing, setPublishing] = useState<{ kind: 'commit' | 'pull-request'; folder: string; repo?: string; state: RepositoryState } | null>(null)
     /** 第几次点 Commit。要先读一下仓库，读的时候又点了另一个仓库的，前一次不算 */
     const startingRef = useRef(0)
-    const ownPulls = pulls.data && !session.draft ? pullsOfChat(pulls.data, session.sessionId) : []
+    /** 右边那一栏开着时在这里合并的 */
+    const [mergedHere, setMergedHere] = useState<ReadonlySet<string>>(new Set())
+    const ownPulls = pulls.data && !session.draft ? pullsOfChat(pulls.data, session.sessionId, mergedHere) : []
     /** 右边只有一栏，看改动的时候先不看它 */
     const isPullsOpen = pulls.open !== null && ownPulls.length > 0 && !review
     const isPaneOpen = review !== null || isPullsOpen
 
     const last = session.items.at(-1)
+
+    useEffect(() => {
+        if (!isPullsOpen) setMergedHere((prev) => (prev.size > 0 ? new Set() : prev))
+    }, [isPullsOpen])
 
     // 用户手动滚动和下面自动滚动都会走到这里；自动滚动后本来就在底部，结果不变
     function handleScroll() {
@@ -322,8 +329,15 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         const isHere = state?.branch === pr.branch
                         const changed = isHere ? changedInChat(session.items, place.folder) : new Set<string>()
                         const where = { branch: state?.branch ?? place.branch, taken: pulls.isTaken(place.folder) }
+                        const uncommitted = isHere ? state.files.filter((file) => isChangedInChat(file, changed)).length : 0
+                        const ahead = isHere ? state.ahead : 0
                         return {
                             pr,
+                            left: { files: uncommitted, commits: ahead },
+                            watch: JSON.stringify([state?.branch, state?.files.length, state?.ahead, session.running, where.taken]),
+                            onMerging: () => setMergedHere((prev) => new Set(prev).add(pr.key)),
+                            onMerged: () => void repositories.refresh(place.folder),
+                            onLeft: (folder) => void repositories.finishSwitch(folder),
                             fixer: canFix ? { name: bot.name, busy: session.running, wait: mustWait(pr, where), onFix: (what) => askFix(item, what) } : undefined,
                             notes: session.running
                                 ? []
@@ -331,8 +345,8 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                       folder: folderName(place.folder),
                                       ...where,
                                       bot: canFix ? bot.name : undefined,
-                                      uncommitted: isHere ? state.files.filter((file) => isChangedInChat(file, changed)).length : 0,
-                                      ahead: isHere ? state.ahead : 0,
+                                      uncommitted,
+                                      ahead,
                                   }),
                             chats: pulls.otherChats(pr.key),
                         }
@@ -340,6 +354,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     inChat
                     expand={pulls.open?.expand}
                     busy={pulls.busy}
+                    merging={pulls.merging}
                     onRefresh={pulls.onRefresh}
                     onClose={() => pulls.onToggle(false)}
                 />

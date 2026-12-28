@@ -189,6 +189,9 @@ test('asks GitHub whether the branch has a pull request', { skip }, async (t) =>
     assert.deepEqual((await find()).state, { how: 'app', pr: { number: 42, into: 'dev', merged: true } })
     await fakeGh(t, opened, { stdout: reply([{ ...node, state: 'MERGED' }]) })
     assert.deepEqual((await find()).state, { how: 'app' })
+    // 别人也往这个分支推过，一起合进去了，这里的少几个提交
+    await fakeGh(t, opened, { stdout: reply([{ ...node, state: 'MERGED', commits: { nodes: [null, { commit: { oid: ask('rev-parse', 'HEAD') } }, { commit: { oid: 'abc' } }] } }]) })
+    assert.deepEqual((await find()).state, { how: 'app', pr: { number: 42, into: 'dev', merged: true } })
     await fakeGh(t, opened, { stdout: reply([], true) })
     assert.deepEqual((await find()).state, { how: 'browser' })
     // 没有登录

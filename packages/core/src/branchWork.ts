@@ -83,7 +83,8 @@ export type BranchWork = { folder: string; branch: string; at?: number; opened?:
 /** 从聊天记录里的一条找出来，不相干的是空的 */
 export function toBranchWork(entry: HistoryEntry): BranchWork[] {
     if (entry.type === 'branches_worked') return entry.branches.map((branch) => ({ folder: entry.folder, branch, at: entry.at }))
-    if (entry.type !== 'git_done') return []
+    // 合并和离开旧分支不是往分支上提交。算进去的话，会认成合并以后在同一个分支上开的下一个 PR
+    if (entry.type !== 'git_done' || entry.did === 'merged' || entry.did === 'switched') return []
     const [, repository, number] = (entry.did === 'pull_request' && /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(entry.url)) || []
     return [{ folder: entry.folder, branch: entry.branch, ...(entry.at !== undefined && { at: entry.at }), ...(repository !== undefined && { opened: { repository, number: Number(number) } }) }]
 }

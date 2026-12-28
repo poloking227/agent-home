@@ -24,7 +24,25 @@ export type {
     WrittenPullRequest,
 } from './repository'
 
-export type { ChatPullRequest, HiddenRepository, ProjectPullRequests, PullRequestCheck, PullRequestComment, PullRequestFix, PullRequestInfo, PullRequestReview, PullRequestTarget } from './pullRequests'
+export type {
+    ChatPullRequest,
+    HiddenRepository,
+    LeaveResult,
+    MergeBlock,
+    MergeDraft,
+    MergeMethod,
+    MergeResult,
+    NewCommit,
+    ProjectPullRequests,
+    PullRequestCheck,
+    PullRequestComment,
+    PullRequestFix,
+    PullRequestFolder,
+    PullRequestInfo,
+    PullRequestMerge,
+    PullRequestReview,
+    PullRequestTarget,
+} from './pullRequests'
 
 export type { AgentModel, ModelChoice, ModelSettings } from './model'
 

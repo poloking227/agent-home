@@ -1,7 +1,7 @@
 import type { GitDoneEvent } from './event.ts'
 import type { HistoryEntry } from './savedSession.ts'
 
-/** 用户在 App 里提交、推送、开 PR 以后，怎么告诉 agent */
+/** 用户在 App 里提交、推送、开 PR、合并以后，怎么告诉 agent */
 
 /** 聊天记录里还没告诉 agent 的，恢复会话时用 */
 export function findGitDone(entries: HistoryEntry[]): GitDoneEvent[] {
@@ -29,6 +29,10 @@ function describe(event: GitDoneEvent): string {
             return `pushed ${branch} to ${oneLine(event.site)}`
         case 'pull_request':
             return `opened a pull request from ${branch} into ${oneLine(event.into)}: ${oneLine(event.url)}`
+        case 'merged':
+            return `merged the pull request from ${branch} into ${oneLine(event.into)} on GitHub: ${oneLine(event.url)}`
+        case 'switched':
+            return `switched the folder from ${branch} to ${oneLine(event.into)}${event.updated ? ' and updated it' : ', which could not be updated yet'}. The branch ${branch} ${event.deleted ? 'was deleted on this computer' : 'is still on this computer'}`
     }
 }
 

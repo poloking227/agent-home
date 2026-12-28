@@ -1,6 +1,7 @@
-import type { ProjectPullRequests, PullRequestTarget } from '@agent-home/core'
+import type { MergeDraft, ProjectPullRequests, PullRequestTarget } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
-import { readPullRequests, refreshPullRequests } from '../bridge'
+import { mergePullRequest, readPullRequests, refreshPullRequests } from '../bridge'
+import type { MergeProgress } from './pullRequestMerge'
 import { isChecking, listOpen, pullsOfChat } from './pullRequestView'
 
 /** 正看着的时候，每隔这么久重新读一次 */
@@ -37,6 +38,8 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
     const [data, setData] = useState<ProjectPullRequests>()
     /** 用户等着看结果的有几次。后台自己更新的不算，免得一直闪 */
     const [busy, setBusy] = useState(0)
+    /** 正在合并的，和没合成的。放在这里：关掉窗口、去了别的会话，也要接着等结果 */
+    const [merges, setMerges] = useState<ReadonlyMap<string, MergeProgress>>(new Map())
     const projectId = project?.id
     const { chat, running, chatOpen, page, opened } = watching
     /** 定时器和等了几秒以后的代码要用最新的 */
@@ -65,11 +68,15 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
         }
     }
 
+    /** 点开着的也要一起问：已经合并了的不在列表里，不说要它的话，主进程会把它忘掉，右边那一栏就突然没有了 */
+    const refreshList = ({ opened }: Watching): Promise<void> => refresh({ list: true, ...(opened !== undefined && { keys: [opened] }) })
+
     const folders = project?.folders.join('\n')
     useEffect(() => {
         generationRef.current += 1
         setData(undefined)
         setBusy(0)
+        setMerges(new Map())
         if (projectId === undefined) return
         let ignore = false
         void readPullRequests(projectId)
@@ -95,11 +102,16 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
         // 不看 onGithub：文件夹可能刚连上 GitHub。没有连的话，主进程不会去问
         if (page && Date.now() - listedRef.current > CHAT_INTERVAL_MS) void refresh({ list: true }, true)
     }, [page])
+    // 以前存的没有记合并进去的是哪个提交，要用它看旧分支能不能删。合并了的平时不再问，所以打开时补一次
+    const incomplete = data && chat !== undefined && chatOpen ? pullsOfChat(data, chat).filter(({ pr }) => pr.state === 'merged' && pr.head === undefined).map(({ pr }) => pr.key).join('\n') : ''
+    useEffect(() => {
+        if (incomplete !== '') void refresh({ keys: incomplete.split('\n') })
+    }, [incomplete])
 
     useEffect(() => {
         const handleFocus = (): void => {
             const { data, watching } = latest.current
-            if (data?.onGithub && Date.now() - listedRef.current > LIST_INTERVAL_MS) void refresh({ list: true })
+            if (data?.onGithub && Date.now() - listedRef.current > LIST_INTERVAL_MS) void refreshList(watching)
             if (watching.chat !== undefined && !watching.running && Date.now() - chatRef.current > CHAT_INTERVAL_MS) void refresh({ chat: watching.chat })
         }
         const timer = setInterval(() => {
@@ -109,7 +121,7 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
             if (watching.chat !== undefined && (watching.chatOpen || pulls.some(isChecking))) void refresh({ chat: watching.chat })
             if (!watching.page) return
             // 别人可能新开了
-            if (Date.now() - listedRef.current > LIST_WATCH_MS) void refresh({ list: true })
+            if (Date.now() - listedRef.current > LIST_WATCH_MS) void refreshList(watching)
             const keys = new Set([...listOpen(data).mine.filter(isChecking).map(({ key }) => key), ...(watching.opened === undefined ? [] : [watching.opened])])
             if (keys.size > 0) void refresh({ keys: [...keys] })
         }, WATCH_INTERVAL_MS)
@@ -142,7 +154,33 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
         }, delay)
     }
 
-    return { data, busy: busy > 0, refresh, refreshAfterPush }
+    /** 合并一个。返回合好了没有；没合成的原因在 merges 里 */
+    async function merge(draft: MergeDraft): Promise<boolean> {
+        const id = latest.current.projectId
+        if (id === undefined) return false
+        const generation = generationRef.current
+        const set = (progress: MergeProgress): void => {
+            if (generationRef.current === generation) setMerges((prev) => new Map(prev).set(draft.key, progress))
+        }
+        set({ merging: true })
+        try {
+            const { result, pulls } = await mergePullRequest(id, draft)
+            if (generationRef.current === generation) setData(pulls)
+            set(result.ok ? { ...(result.kept && { kept: true }) } : { failure: { ...result, at: Date.now() } })
+            return result.ok
+        } catch (error) {
+            console.error('[pull-requests] merging failed:', error)
+            set({ failure: { ok: false, problem: 'unsure', at: Date.now() } })
+            return false
+        }
+    }
+
+    /** 用户看到没合成的原因了，不用再写着 */
+    function forgetFailure(key: string) {
+        setMerges((prev) => (prev.get(key)?.failure ? new Map(prev).set(key, {}) : prev))
+    }
+
+    return { data, busy: busy > 0, refresh, refreshAfterPush, merges, merge, forgetFailure }
 }
 
 export type PullRequests = ReturnType<typeof usePullRequests>

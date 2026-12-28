@@ -132,4 +132,10 @@ test('tells the agent once what the user did with Git', () => {
     assert.equal(gitDoneNote([]), undefined)
     const note = gitDoneNote([committed, pushed, opened]) ?? ''
     assert.match(note, /In \/code\/web:\n- created the branch louder, switched the folder to it, and committed “Say it louder” \(0123456789\)\n- pushed louder to GitHub\n- opened a pull request from louder into dev: https:\/\/github\.com\/a\/b\/pull\/7\n/)
+    const after = gitDoneNote([
+        { ...base, id: '4', did: 'merged', url: 'https://github.com/a/b/pull/7', into: 'dev' },
+        { ...base, id: '5', did: 'switched', into: 'dev', updated: true, deleted: true },
+        { ...base, id: '6', did: 'switched', into: 'dev' },
+    ]) ?? ''
+    assert.match(after, /- merged the pull request from louder into dev on GitHub: https:\/\/github\.com\/a\/b\/pull\/7\n- switched the folder from louder to dev and updated it\. The branch louder was deleted on this computer\n- switched the folder from louder to dev, which could not be updated yet\. The branch louder is still on this computer\n/)
 })

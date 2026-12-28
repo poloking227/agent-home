@@ -17,11 +17,11 @@ const TEMPLATES = ['.github/pull_request_template.md', '.github/PULL_REQUEST_TEM
 const QUERY = `query($owner: String!, $name: String!, $branch: String!) {
     repository(owner: $owner, name: $name) {
         isFork
-        pullRequests(headRefName: $branch, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number state url baseRefName headRefOid isCrossRepository } }
+        pullRequests(headRefName: $branch, first: 10, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { number state url baseRefName headRefOid isCrossRepository commits(last: 100) { nodes { commit { oid } } } } }
     }
 }`
 
-type Answer = { data?: { repository?: { isFork: boolean; pullRequests: { nodes: { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; url: string; baseRefName: string; headRefOid: string; isCrossRepository: boolean }[] } } | null } }
+type Answer = { data?: { repository?: { isFork: boolean; pullRequests: { nodes: { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; url: string; baseRefName: string; headRefOid: string; isCrossRepository: boolean; commits?: { nodes: ({ commit: { oid: string } } | null)[] | null } }[] } } | null } }
 
 /** 找到的 PR，多一个网页的地址 */
 export type FoundPullRequest = PullRequest & { url: string }
@@ -43,8 +43,9 @@ export async function findPullRequest(repository: Repository, searchPath: string
     // fork 出来的仓库，PR 一般要开到原来的仓库里，网页上选得清楚
     if (!found || found.isFork) return browser
     const own = found.pullRequests.nodes.filter((item) => !item.isCrossRepository)
-    // 合并以后又提交了新的，要再开一个
-    const node = own.find((item) => item.state === 'OPEN') ?? own.find((item) => item.state === 'MERGED' && item.headRefOid === info.head)
+    // 合并以后又提交了新的，要再开一个。别人也往这个分支推过的话，这里的分支会比合进去的少几个提交，那不算新的
+    const isIn = ({ headRefOid, commits }: (typeof own)[number]): boolean => headRefOid === info.head || (commits?.nodes ?? []).some((item) => item?.commit.oid === info.head)
+    const node = own.find((item) => item.state === 'OPEN') ?? own.find((item) => item.state === 'MERGED' && isIn(item))
     if (!node) return { state: { how: 'app' } }
     const pr: PullRequest = { number: node.number, into: node.baseRefName, ...(node.state === 'MERGED' && { merged: true }) }
     return { state: { how: 'app', pr }, pr: { ...pr, url: node.url } }

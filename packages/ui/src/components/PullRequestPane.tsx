@@ -1,9 +1,14 @@
-import type { Bot, ProjectPullRequests, PullRequestFix, PullRequestInfo, PullRequestReview } from '@agent-home/core'
+import type { Bot, MergeDraft, ProjectPullRequests, PullRequestFix, PullRequestInfo, PullRequestReview } from '@agent-home/core'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { folderName } from '../bridge'
 import { formatDate } from '../memory/memoryEdit'
-import { count, describeCheck, describeReviews, describeStatus, groupChecks, hasTrouble, nameOf, type Status, type Tone } from '../pulls/pullRequestView'
+import { describeLeftOut, describeMerge, type MergeProgress } from '../pulls/pullRequestMerge'
+import { count, describeCheck, describeReviews, describeStatus, groupChecks, hasTrouble, nameOf, type Tone } from '../pulls/pullRequestView'
 import { BotAvatar } from './BotAvatar'
 import { CheckIcon, ChevronRightIcon, CircleIcon, OutIcon, SpinnerIcon, XIcon } from './icons'
+import { MergeDialog } from './MergeDialog'
+import { FolderPart, usePullRequestFolder } from './PullRequestFolder'
+import { BUTTON, Part, ROW } from './PullRequestPart'
 import { PullRequestSetup } from './PullRequestSetup'
 import { OldNote, PullRequestIcon, ReadTime, StatusText, TONE } from './PullRequestStatus'
 
@@ -18,6 +23,26 @@ export type PaneItem = {
     /** 标题下面的话，比如改好了还没推上去 */
     notes: string[]
     chats: PullChat[]
+    /** 这个会话改了还没提交的文件，和提交了没推送的。没有就去看这台电脑上的文件夹 */
+    left?: { files: number; commits: number }
+    /** 变了就重新看这台电脑上的文件夹，比如 bot 做完了一轮，或者又提交了 */
+    watch?: string
+    /** 在这里点了合并；看着的时候合并好了，不管是谁合的；folder 离开了旧分支 */
+    onMerging?: () => void
+    onMerged?: () => void
+    onLeft?: (folder: string) => void
+}
+
+/** 合并要用的，整个 App 一份，见 usePullRequests */
+export type Merging = {
+    projectId: string
+    progress: ReadonlyMap<string, MergeProgress>
+    /** 返回合好了没有 */
+    onMerge: (draft: MergeDraft) => Promise<boolean>
+    /** 不知道合了没有，再问一次 */
+    onCheck: (key: string) => Promise<void>
+    /** 用户看到没合成的原因了 */
+    onForget: (key: string) => void
 }
 
 type PullRequestPaneProps = {
@@ -29,12 +54,13 @@ type PullRequestPaneProps = {
     /** 有几个时，先展开哪一个。没有就是第一个 */
     expand?: string
     busy: boolean
+    merging: Merging
     onRefresh: () => void
     onClose: () => void
 }
 
 /** 右边的一栏，和看改动的是同一个位置。项目的列表里点开的只有一个；会话里是它的全部 PR，一个接一个 */
-export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, onClose }: PullRequestPaneProps) {
+export function PullRequestPane({ data, items, inChat, expand, busy, merging, onRefresh, onClose }: PullRequestPaneProps) {
     const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map())
     const closeRef = useRef<HTMLButtonElement>(null)
     const boxRef = useRef<HTMLDivElement>(null)
@@ -92,7 +118,7 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
                 ) : (
                     items.map((item, index) =>
                         only ? (
-                            <Details key={item.pr.key} {...item} inChat={inChat} unread={old} titled />
+                            <Details key={item.pr.key} {...item} inChat={inChat} unread={old} merging={merging} titled />
                         ) : (
                             <section key={item.pr.key} className={isOpen(item.pr, index) ? 'border-b border-line' : ''}>
                                 <button
@@ -111,7 +137,7 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
                                         <StatusText status={describeStatus(item.pr)} plain={old} />
                                     </span>
                                 </button>
-                                {isOpen(item.pr, index) && <Details {...item} inChat={inChat} unread={old} />}
+                                {isOpen(item.pr, index) && <Details {...item} inChat={inChat} unread={old} merging={merging} onAsk={() => setOpened((prev) => new Map(prev).set(item.pr.key, true))} />}
                             </section>
                         ),
                     )
@@ -121,11 +147,34 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
     )
 }
 
-const ROW = 'flex min-h-9 w-full items-center gap-2.5 px-3.5 py-1.5 text-left text-control transition-colors duration-150 focus-visible:rounded-xl focus-visible:-outline-offset-2'
-const BUTTON = 'min-h-8 rounded-lg border border-line px-3.5 text-control transition-colors duration-150 enabled:hover:bg-hover disabled:text-ink-3'
+type DetailsProps = PaneItem & { inChat: boolean; unread: boolean; merging: Merging; titled?: boolean; /** 点了 Merge。有几个时，合并以后也要留着展开的样子 */ onAsk?: () => void }
 
 /** 一个 PR 的全部内容。有几个时标题已经写在上面了，titled 是没有写。unread 是现在读不到新的 */
-function Details({ pr, fixer, notes, chats, inChat, unread, titled = false }: PaneItem & { inChat: boolean; unread: boolean; titled?: boolean }) {
+function Details({ pr, fixer, notes, chats, left, watch = '', onMerging, onMerged, onLeft, inChat, unread, merging, titled = false, onAsk }: DetailsProps) {
+    const { projectId, progress: all, onMerge, onCheck, onForget } = merging
+    const progress = all.get(pr.key) ?? {}
+    const [asking, setAsking] = useState(false)
+    const boxRef = useRef<HTMLDivElement>(null)
+    // 还开着的，只有在项目的列表里才要看文件夹，会话里已经知道了；合并了的看它能不能离开旧分支
+    const { folder, reload } = usePullRequestFolder(projectId, pr, !pr.fork && (pr.state === 'merged' ? !pr.lasting : !pr.state && left === undefined && pr.by === undefined), `${watch} ${fixer?.busy}`)
+    const missing = left ?? { files: folder?.files ?? 0, commits: folder?.own ?? 0 }
+    const merge = describeMerge(pr, { old: unread, missing: missing.files + missing.commits > 0, progress })
+    const isAsking = asking && !pr.state
+
+    // 看着它从开着变成合并了
+    const wasOpenRef = useRef(!pr.state)
+    useEffect(() => {
+        if (wasOpenRef.current && pr.state === 'merged') onMerged?.()
+        wasOpenRef.current = !pr.state
+    }, [pr.state])
+
+    // 合好了，或者别人合了、关掉了：窗口自己关掉。按钮也没有了，焦点放到这一部分上
+    useEffect(() => {
+        if (!asking || !pr.state) return
+        setAsking(false)
+        boxRef.current?.focus({ preventScroll: true })
+    }, [asking, pr.state])
+
     const { title, url, branch, into, state, conflict, draft, by, closedBy, closedAt, createdAt } = pr
     const who = (name: string | undefined): string => (name === undefined || name === '' ? 'you' : name)
     const fix = (what: PullRequestFix['what']) =>
@@ -135,9 +184,13 @@ function Details({ pr, fixer, notes, chats, inChat, unread, titled = false }: Pa
                 Ask {fixer.name} to fix
             </button>
         )
-    const says = [...(fixer?.busy && hasTrouble(pr) ? [`${fixer.name} is working. You can ask it to fix things here when it finishes.`] : []), ...notes]
+    const says = [
+        ...(fixer?.busy && hasTrouble(pr) ? [`${fixer.name} is working. You can ask it to fix things here when it finishes.`] : []),
+        ...notes,
+        ...(progress.kept && state ? [`${branch} is still on GitHub, because it could not be deleted. You can delete it there.`] : []),
+    ]
     return (
-        <div className="flex flex-col gap-5 px-5 pt-5 pb-7">
+        <div ref={boxRef} tabIndex={-1} className="flex flex-col gap-5 px-5 pt-5 pb-7 outline-none">
             <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
                     {titled && <h2 className="mb-1 text-base font-medium wrap-anywhere select-text">{title}</h2>}
@@ -160,8 +213,29 @@ function Details({ pr, fixer, notes, chats, inChat, unread, titled = false }: Pa
                     {text}
                 </p>
             ))}
+            {state === 'merged' && !pr.lasting && <FolderPart projectId={projectId} pr={pr} folder={folder} onReload={reload} onLeft={(target) => onLeft?.(target)} />}
             {!state && (
                 <>
+                    {/* 放在最上面，不用翻过检查和评论才找得到。都好了，按钮才是黑色的 */}
+                    <Part
+                        title="Merge"
+                        status={merge}
+                        action={
+                            <button
+                                type="button"
+                                disabled={!merge.canMerge}
+                                onClick={() => {
+                                    onAsk?.()
+                                    setAsking(true)
+                                }}
+                                className={`ml-auto shrink-0 ${merge.isReady ? 'min-h-8 rounded-lg border border-transparent bg-ink px-3.5 text-control text-on-ink transition-colors duration-150 hover:bg-ink/85' : BUTTON}`}
+                            >
+                                Merge
+                            </button>
+                        }
+                    >
+                        {merge.more !== undefined && <div className={`${ROW} text-ink-2`}>{merge.more}</div>}
+                    </Part>
                     {conflict && (
                         <Part title="Conflicts" status={{ text: `with ${into}`, tone: 'bad' }} action={fix('conflicts')}>
                             <div className={`${ROW} text-ink-2`}>GitHub cannot merge this until the conflicts are resolved.</div>
@@ -184,22 +258,23 @@ function Details({ pr, fixer, notes, chats, inChat, unread, titled = false }: Pa
                     ))}
                 </Part>
             )}
+            {isAsking && (
+                <MergeDialog
+                    pr={pr}
+                    progress={progress}
+                    left={describeLeftOut({ ...missing, where: left || !folder ? 'changed in this chat' : `in ${folderName(folder.folder)}`, busy: fixer?.busy ? fixer.name : undefined })}
+                    onMerge={(draft) => {
+                        onMerging?.()
+                        return onMerge(draft)
+                    }}
+                    onCheck={() => onCheck(pr.key)}
+                    onClose={() => {
+                        setAsking(false)
+                        onForget(pr.key)
+                    }}
+                />
+            )}
         </div>
-    )
-}
-
-/** 小标题、一句话和按钮，下面是一行行的。没有内容时没有下面的框 */
-function Part({ title, status, action, children }: { title: string; status: Status; action?: ReactNode; children?: ReactNode }) {
-    const isEmpty = Array.isArray(children) ? children.flat().every((child) => !child) : !children
-    return (
-        <section>
-            <header className={`flex min-h-8 items-center gap-2.5 ${isEmpty ? '' : 'mb-1.5'}`}>
-                <h3 className="shrink-0 font-medium">{title}</h3>
-                <span className={`truncate text-control ${TONE[status.tone]}`}>{status.text}</span>
-                {action}
-            </header>
-            {!isEmpty && <div className="overflow-hidden rounded-xl border border-line *:border-line *:not-first:border-t">{children}</div>}
-        </section>
     )
 }
 

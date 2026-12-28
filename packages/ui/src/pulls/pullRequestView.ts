@@ -66,13 +66,14 @@ export function listOpen({ items, listed }: Pick<ProjectPullRequests, 'items' | 
 
 /** 一个会话的 PR。place 是它在哪个文件夹里做的 */
 export type ChatPull = { pr: PullRequestInfo; place: ProjectPullRequests['chats'][number] }
-/** 还开着的在前，后开的在前 */
-export function pullsOfChat({ items, chats }: Pick<ProjectPullRequests, 'items' | 'chats'>, sessionId: string | undefined): ChatPull[] {
+/** 还开着的在前，后开的在前。kept 是刚在这里合并的，右边那一栏关掉之前留在原来的位置，不然它会突然跑到最后面 */
+export function pullsOfChat({ items, chats }: Pick<ProjectPullRequests, 'items' | 'chats'>, sessionId: string | undefined, kept: ReadonlySet<string> = new Set()): ChatPull[] {
     const found = chats.flatMap((place) => {
         const pr = place.sessionId === sessionId ? items.find(({ key }) => key === place.key) : undefined
         return pr ? [{ pr, place }] : []
     })
-    return found.sort((a, b) => Number(Boolean(a.pr.state)) - Number(Boolean(b.pr.state)) || b.pr.createdAt - a.pr.createdAt)
+    const isDone = ({ pr }: ChatPull): number => Number(pr.state !== undefined && !kept.has(pr.key))
+    return found.sort((a, b) => isDone(a) - isDone(b) || b.pr.createdAt - a.pr.createdAt)
 }
 
 /** 编号前面要不要写仓库。两个仓库同名时写全 */

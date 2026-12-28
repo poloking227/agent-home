@@ -4,7 +4,7 @@ import { formatDate, formatDateTime } from '../memory/memoryEdit'
 import { count, describeChecks, describeHidden, describeReviews, listOpen, nameOf } from '../pulls/pullRequestView'
 import { EmptyState } from './EmptyState'
 import { SpinnerIcon } from './icons'
-import { PullRequestPane, type PaneItem } from './PullRequestPane'
+import { PullRequestPane, type Merging, type PaneItem } from './PullRequestPane'
 import { PullRequestSetup } from './PullRequestSetup'
 import { OldNote, PullRequestIcon, ReadTime, StatusText } from './PullRequestStatus'
 
@@ -20,13 +20,14 @@ type PullRequestsPageProps = {
     onOpen: (key: string | null) => void
     /** 右边那一栏里要用的：做过它的会话，和交给谁去修 */
     itemOf: (pr: PullRequestInfo) => PaneItem
+    merging: Merging
 }
 
 /** 别人开的先列这么多个 */
 const OTHERS_SHOWN = 10
 
 /** 项目里还开着的 PR，和它们的检查、审查。点一个，在右边打开 */
-export function PullRequestsPage({ projectName, data, busy, onRefresh, opened, onOpen, itemOf }: PullRequestsPageProps) {
+export function PullRequestsPage({ projectName, data, busy, onRefresh, opened, onOpen, itemOf, merging }: PullRequestsPageProps) {
     const isSetup = data?.problem === 'no-gh' || data?.problem === 'signed-out'
     const isReady = data?.onGithub === true && data.listedAt !== undefined && !isSetup
     const shown = data?.items.find(({ key }) => key === opened)
@@ -58,12 +59,12 @@ export function PullRequestsPage({ projectName, data, busy, onRefresh, opened, o
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto px-6 [scrollbar-gutter:stable_both-edges]">{data && <Content data={data} busy={busy} onRefresh={onRefresh} opened={opened} onOpen={open} itemOf={itemOf} />}</div>
             </main>
-            {data && shown && <PullRequestPane data={data} items={[itemOf(shown)]} inChat={false} busy={busy} onRefresh={onRefresh} onClose={() => onOpen(null)} />}
+            {data && shown && <PullRequestPane data={data} items={[itemOf(shown)]} inChat={false} busy={busy} merging={merging} onRefresh={onRefresh} onClose={() => onOpen(null)} />}
         </>
     )
 }
 
-function Content({ data, busy, onRefresh, opened, onOpen, itemOf }: Omit<PullRequestsPageProps, 'projectName' | 'data'> & { data: ProjectPullRequests }) {
+function Content({ data, busy, onRefresh, opened, onOpen, itemOf }: Omit<PullRequestsPageProps, 'projectName' | 'data' | 'merging'> & { data: ProjectPullRequests }) {
     const [all, setAll] = useState(false)
     const { mine, others } = listOpen(data)
     if (!data.onGithub) {

@@ -87,6 +87,12 @@ export function useRepositories(session: SessionView) {
         if (branch !== undefined) change(folder, { done: { did: 'Committed', branch } })
     }
 
+    /** PR 合并以后，切回了目标分支 */
+    async function finishSwitch(folder: string): Promise<void> {
+        const branch = (await refresh(folder))?.branch
+        if (branch !== undefined) change(folder, { done: { did: 'Switched', branch } })
+    }
+
     /** branch 是用户看到的，或者刚提交到的分支。返回推上去了没有 */
     async function push(folder: string, branch: string): Promise<boolean> {
         if (views.get(folder)?.pushing) return false
@@ -105,5 +111,5 @@ export function useRepositories(session: SessionView) {
         await openPullRequest(refOf(folder)).catch((error: unknown) => console.error('[repositories] opening the page failed:', error))
     }
 
-    return { views, refOf, refresh, prepareCommit, finishCommit, push, openPage }
+    return { views, refOf, refresh, prepareCommit, finishCommit, finishSwitch, push, openPage }
 }

@@ -315,7 +315,7 @@ function isHistoryEntry(data: unknown): data is HistoryEntry {
             return (
                 [data.id, data.folder, data.branch].every(isText) &&
                 isOneOf(typeof data.at, 'undefined', 'number') &&
-                ((data.did === 'committed' && [data.commit, data.subject].every(isText) && isOptionalTrue(data.newBranch)) || (data.did === 'pushed' && isText(data.site)) || (data.did === 'pull_request' && [data.url, data.into].every(isText)))
+                ((data.did === 'committed' && [data.commit, data.subject].every(isText) && isOptionalTrue(data.newBranch)) || (data.did === 'pushed' && isText(data.site)) || ((data.did === 'pull_request' || data.did === 'merged') && [data.url, data.into].every(isText)) || (data.did === 'switched' && isText(data.into) && [data.updated, data.deleted].every(isOptionalTrue)))
             )
         case 'git_told':
             return Array.isArray(data.ids) && data.ids.every(isText)

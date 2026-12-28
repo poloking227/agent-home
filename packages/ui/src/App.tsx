@@ -12,7 +12,7 @@ import { EmptyState } from './components/EmptyState'
 import { MemoryPage } from './components/MemoryPage'
 import { ProjectDialog } from './components/ProjectDialog'
 import { ProjectMenu } from './components/ProjectMenu'
-import type { PaneItem, PullChat } from './components/PullRequestPane'
+import type { Merging, PaneItem, PullChat } from './components/PullRequestPane'
 import { PullRequestsPage } from './components/PullRequestsPage'
 import { Sidebar, type Asset } from './components/Sidebar'
 import { SkillsPage } from './components/SkillsPage'
@@ -81,6 +81,14 @@ export function App() {
         page: asset === 'pulls',
         opened: asset === 'pulls' ? (openPull ?? undefined) : undefined,
     })
+
+    const merging: Merging = {
+        projectId: project?.id ?? '',
+        progress: pulls.merges,
+        onMerge: pulls.merge,
+        onCheck: (key) => pulls.refresh({ keys: [key] }, true),
+        onForget: pulls.forgetFailure,
+    }
 
     // 打开 App 时读一次项目。开发模式下 React 会故意执行两遍，isCurrent 让第一遍的结果作废，否则会启动两个 agent
     useEffect(() => {
@@ -370,6 +378,7 @@ export function App() {
                     opened={openPull}
                     onOpen={setOpenPull}
                     itemOf={pullItemOf}
+                    merging={merging}
                 />
             ) : asset === 'docs' && project ? (
                 <DocsPage
@@ -429,6 +438,7 @@ export function App() {
                         onRefresh: () => session.sessionId !== undefined && void pulls.refresh({ chat: session.sessionId }, true),
                         onPushed: () => session.sessionId !== undefined && pulls.refreshAfterPush(session.sessionId),
                         isTaken: (folder) => isTaken(folder, session.sessionId),
+                        merging,
                         otherChats: (key) => toPullChats(sessionsOfPull(key).filter(({ id }) => id !== session.id)),
                     }}
                 />

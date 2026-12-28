@@ -80,6 +80,11 @@ const api: AgentHomeApi = {
     readPullRequests: (projectId) => ipcRenderer.invoke('agent-home:read-pull-requests', projectId),
     refreshPullRequests: (projectId, target) => ipcRenderer.invoke('agent-home:refresh-pull-requests', projectId, target),
 
+    /** 合并 PR 和合并以后整理，主进程那边在 main/merging.ts 里登记 */
+    mergePullRequest: (projectId, draft) => ipcRenderer.invoke('agent-home:merge-pull-request', projectId, draft),
+    readPullRequestFolder: (projectId, key) => ipcRenderer.invoke('agent-home:read-pull-request-folder', projectId, key),
+    leavePullRequestBranch: (projectId, key, folder) => ipcRenderer.invoke('agent-home:leave-pull-request-branch', projectId, key, folder),
+
     respondPermission: (sessionId, requestId, optionId) => ipcRenderer.invoke('agent-home:respond-permission', sessionId, requestId, optionId),
     setPermissionMode: (sessionId, mode) => ipcRenderer.invoke('agent-home:set-permission-mode', sessionId, mode),
     setModel: (sessionId, modelId) => ipcRenderer.invoke('agent-home:set-model', sessionId, modelId),
