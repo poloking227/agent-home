@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { codexConfig, globalAgentsMdNote } from '../src/codex.ts'
+import { codexConfig, explainGone, globalAgentsMdNote } from '../src/codex.ts'
 import { matchesCommand } from '../src/commands.ts'
 import { createWorkspace } from './helpers.ts'
 
@@ -70,4 +70,14 @@ test('only the commands the agent reported count, whatever their case', () => {
 test('while the commands are unknown, one word after the slash may be any of them', () => {
     for (const text of ['/compact', '/login 页面打不开']) assert.equal(matchesCommand(text), true, text)
     for (const text of ['/Users/me/app/index.ts is broken', '/login，页面打不开', 'Run /compact', '/', 'hi']) assert.equal(matchesCommand(text), false, text)
+})
+
+test('a chat from another model provider says which one it needs', () => {
+    // 0.172.0 的原文，codex-acp 会在前后加上别的话
+    const details = "failed to load configuration: Cannot change this thread's model provider from `openai` to `custom` on resume.\n\nCheck /home/me/.codex and project .codex directories."
+    assert.match(explainGone(details) ?? '', /provider `openai`, and Codex now uses `custom`.*switch Codex back to `openai`/)
+    // 别的原因可能重试就好，不能让用户放弃这个会话
+    assert.equal(explainGone('failed to load configuration: invalid TOML'), undefined)
+    assert.equal(explainGone('Timed out switching the model provider from `openai` to `custom`'), undefined)
+    assert.equal(explainGone(''), undefined)
 })
