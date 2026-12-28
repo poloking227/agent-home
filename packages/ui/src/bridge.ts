@@ -1,4 +1,4 @@
-import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CommitDraft, CommitResult, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectSkills, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
+import type { AgentHomeApi, AgentId, AgentInfo, AgentModel, Bot, BotDraft, CommitDraft, CommitResult, CreateSessionResult, DeletedDoc, DiffLine, Doc, DocHistory, DocInfo, DocRef, FoundDoc, HistoryEntry, Memory, MemorySavedEvent, MoveMemoryResult, Project, ProjectDocs, ProjectDraft, ProjectMemory, ProjectPullRequests, ProjectSkills, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PullRequestTarget, PushResult, RepositoryRef, RepositoryState, SaveBotResult, SaveDocResult, SavedSession, SaveMemoryResult, SaveProjectResult, SaveSkillsResult, SessionChoice, UndoChangesResult, UndoMemoryResult, WrittenCommit, WrittenPullRequest } from '@agent-home/core'
 import { isSameDoc, refOf } from './docs/docRef.ts'
 import { moveAt } from './memory/memoryEdit.ts'
 
@@ -270,6 +270,16 @@ export async function listSkills(projectId: string): Promise<ProjectSkills> {
 /** 换成选用这些 skill。在浏览器里预览时不真的保存，直接当作成功 */
 export async function saveSkills(projectId: string, names: string[]): Promise<SaveSkillsResult> {
     return window.agentHome?.saveSkills(projectId, names) ?? { ok: true, chosen: [...names].sort() }
+}
+
+/** 项目里能看到的 PR，上次读到的。在浏览器里预览时没有 */
+export async function readPullRequests(projectId: string): Promise<ProjectPullRequests> {
+    return window.agentHome?.readPullRequests(projectId) ?? { items: [], listed: [], more: [], hidden: [], chats: [], onGithub: false, several: false }
+}
+
+/** 向 GitHub 重新读一部分，返回全部。在浏览器里预览时读不到 */
+export async function refreshPullRequests(projectId: string, target: PullRequestTarget): Promise<ProjectPullRequests> {
+    return window.agentHome?.refreshPullRequests(projectId, target) ?? readPullRequests(projectId)
 }
 
 /** 取路径的最后一段作为文件夹名，同时兼容 macOS 的 / 和 Windows 的 \ */

@@ -453,6 +453,51 @@ textarea.input { min-height: 96px; resize: vertical; }
 .file-body .none { padding: 12px 14px 12px 36px; font-size: 13px; line-height: 20px; color: var(--color-ink-3); }
 .diff.code .diff-line { line-height: 20px; }
 .diff.code .diff-line > :last-child { font-family: var(--mono); font-size: 12.5px; line-height: 20px; }
+/* ---------- 看 PR 的检查和审查 ---------- */
+/* 聊天顶栏右边的入口。打开以后右边已经写着状态，这里只留编号 */
+.pr-btn { display: flex; align-items: center; gap: 6px; margin-left: auto; padding: 0 10px; }
+.pr-btn[aria-expanded=true] { background: var(--color-selected); }
+/* 列表里的一个 PR：上面是标题，下面是检查、审查这些。放不下就换行，不能藏起来 */
+.pr-item { position: relative; }
+.pr-item > button:first-child { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 14px; text-align: left; transition: background-color .15s; }
+.pr-item > button:first-child > svg { margin-top: 2px; }
+.pr-item:is(:hover, .is-hover) > button:first-child { background: var(--color-hover); }
+.pr-item.sel > button:first-child { background: var(--color-selected); }
+.pr-item.sel .t3 { color: var(--color-ink-2); }
+.pr-item > button:first-child:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.pr-item .facts { display: flex; flex-wrap: wrap; column-gap: 12px; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.pr-item.linked .facts { padding-right: 84px; }
+.pr-item .facts > span, .pr-state { display: inline-flex; align-items: center; gap: 4px; }
+.pr-item .go { position: absolute; right: 6px; bottom: 8px; }
+.pr-list { container-type: inline-size; }
+/* 右边打开时列表很窄。那一栏里也能去会话，所以先让出 Open chat */
+@container (max-width: 400px) {
+    .pr-item.linked .facts { padding-right: 0; }
+    .pr-item .go { display: none; }
+}
+/* 右边那一栏里的一个 PR，外框是上面的 review */
+.review .pull { padding: 20px 20px 28px; }
+.pull > * + * { margin-top: 20px; }
+.pull-title { display: flex; align-items: flex-start; gap: 16px; }
+.pull-title h2 { font-size: 16px; line-height: 24px; font-weight: 500; overflow-wrap: anywhere; user-select: text; }
+.pull-title h2 + .about { margin-top: 4px; }
+.pull-title .about { font-size: 13px; line-height: 20px; color: var(--color-ink-3); overflow-wrap: anywhere; }
+.pull-title .btn { display: flex; flex: none; align-items: center; gap: 6px; }
+.pull-say { font-size: 13px; line-height: 20px; color: var(--color-ink-2); }
+.pull-part > header { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-bottom: 6px; }
+.pull-part h3 { flex: none; font-weight: 500; }
+.pull-part > header .btn { max-width: 60%; flex: none; margin-left: auto; }
+.pull-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 14px; text-align: left; font-size: 13px; line-height: 20px; transition: background-color .15s; }
+button.pull-row:is(:hover, .is-hover) { background: var(--color-hover); }
+button.pull-row:focus-visible { outline-offset: -2px; border-radius: 12px; }
+.pull-row .end { flex: none; margin-left: auto; font-size: 12px; line-height: 16px; }
+.pull-row .end:not(.ok, .warn) { color: var(--color-ink-3); }
+.pull-row.tall { display: block; padding: 8px 14px; }
+.pull-row.tall > :first-child { display: flex; align-items: center; gap: 10px; }
+.pull-row .words { display: -webkit-box; overflow: hidden; margin-top: 2px; color: var(--color-ink-2); -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+/* 一个会话有几个 PR 时，一个接一个，用的是 file-head */
+.file-head .pr-state { flex: none; margin-left: auto; font-size: 12px; line-height: 16px; }
+.pull-fold { border-bottom: 1px solid var(--color-line); }
 @container (max-width: 1099px) {
     .main:has(+ .review) { display: none; }
     .review { flex: 1; width: auto; border-left: 0; }
@@ -610,6 +655,13 @@ const ICON = {
     people: '<circle cx="6" cy="5.3" r="2.5"/><path d="M1.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2M10.7 3a2.5 2.5 0 0 1 0 4.6M12.2 9.7c1.5.6 2.3 1.9 2.3 3.8"/>',
     person: '<circle cx="8" cy="5.3" r="2.5"/><path d="M3.5 13.5c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2"/>',
     branch: '<circle cx="4.7" cy="3.4" r="1.7"/><circle cx="4.7" cy="12.6" r="1.7"/><circle cx="11.6" cy="4.7" r="1.7"/><path d="M4.7 5.1v5.8M11.6 6.4c0 2.4-2 2.6-3.9 2.9-1.6.2-2.6.6-3 1.5"/>',
+    pull: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 6v8M8.7 4h2A1.3 1.3 0 0 1 12 5.3V10"/>',
+    pullDraft: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 6v8M12 4v-.7M12 7.4v-.7"/>',
+    pullMerged: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 14V6a6 6 0 0 0 6 6"/>',
+    pullClosed: '<circle cx="4" cy="4" r="2"/><circle cx="12" cy="12" r="2"/><path d="M4 6v8M12 10V7.8M14 2l-4 4M14 6l-4-4"/>',
+    pullConflict: '<circle cx="4" cy="4" r="2"/><circle cx="4" cy="12" r="2"/><path d="M4 6v4M11.5 2.5v6.7M11.5 13.2v.1"/>',
+    refresh: '<path d="M14 8a6 6 0 1 1-6-6c1.7 0 3.3.7 4.5 1.8L14 5.3M14 2v3.3h-3.3"/>',
+    out: '<path d="M4.7 4.7h6.6v6.6M4.7 11.3l6.6-6.6"/>',
     updown: '<path d="m4.7 10 3.3 3.3 3.3-3.3M4.7 6 8 2.7 11.3 6"/>',
     settings: '<path d="M13.3 4.7h-6M9.3 11.3h-6"/><circle cx="11.3" cy="11.3" r="2"/><circle cx="4.7" cy="4.7" r="2"/>',
 }
@@ -739,7 +791,7 @@ const chatRow = (chat, { at = '0,0', selected = false, cls = '' } = {}) =>
 /** 每个 bot 默认只列最近这么多个会话。正在运行、等用户处理和正打开着的不受限制 */
 const RECENT = 5
 function botGroup(bot, b, s) {
-    const here = b === s.b && !s.memory && !s.docs && !s.skills
+    const here = b === s.b && !s.memory && !s.docs && !s.skills && !s.pulls
     const shown = bot.chats.map((chat, c) => ({ chat, c })).filter(({ chat, c }) => bot.all || c < RECENT || chat.running || (here && c === s.c))
     const more = bot.all ? bot.chats.length > RECENT : shown.length < bot.chats.length
     // 收起时看不到会话，把最要紧的状态提到 bot 这一行
@@ -750,8 +802,9 @@ function botGroup(bot, b, s) {
 }
 
 /** 项目共用的东西，在侧栏底部，每样一行 */
-const ASSETS = { doc: 'Docs', memory: 'Memory', skill: 'Skills' }
-const assetRow = (name, { selected = false, cls = '' } = {}) => `<button class="asset-row ${selected ? 'sel' : ''} ${cls}" ${{ doc: act('openDocs'), memory: act('openMemory'), skill: act('openSkills') }[name]}>${icon(name)}${ASSETS[name]}</button>`
+const ASSETS = { pull: 'Pull requests', doc: 'Docs', memory: 'Memory', skill: 'Skills' }
+/** end 是右边的字，只有 Pull requests 有：你的 PR 里有几个要处理 */
+const assetRow = (name, { selected = false, cls = '', end = '' } = {}) => `<button class="asset-row ${selected ? 'sel' : ''} ${cls}" ${{ pull: act('openPulls'), doc: act('openDocs'), memory: act('openMemory'), skill: act('openSkills') }[name]}>${icon(name)}${end ? `<span class="grow">${ASSETS[name]}</span>${end}` : ASSETS[name]}</button>`
 
 function sidebar(s) {
     const project = s.projects[s.p]
@@ -762,7 +815,7 @@ function sidebar(s) {
         <div class="side-project">${projectButton(project.name, { dot: waiting.some((x, p) => x && p !== s.p), open: s.menu === 'project' })}${s.menu === 'project' ? projectMenu(s, waiting) : ''}</div>
         <div class="side-label">Bots${failed ? '' : `<button class="icon-btn" title="New bot" ${act('newBot')}>${icon('plus', 's14')}</button>`}</div>
         <nav class="side-list">${failed ? '' : project.bots.map((bot, b) => botGroup(bot, b, s)).join('')}</nav>
-        ${s.assets.length && !failed ? `<div class="side-foot">${s.assets.map((name) => assetRow(name, { selected: Boolean({ doc: s.docs, memory: s.memory, skill: s.skills }[name]) })).join('')}</div>` : ''}</aside>`
+        ${s.assets.length && !failed ? `<div class="side-foot">${s.assets.map((name) => assetRow(name, { selected: Boolean({ pull: s.pulls, doc: s.docs, memory: s.memory, skill: s.skills }[name]), end: name === 'pull' ? toFix(project.prs) : '' })).join('')}</div>` : ''}</aside>`
 }
 
 /* ---------- 菜单 ---------- */
@@ -953,6 +1006,7 @@ function chatItems(chat, bot, agent = 'Codex') {
         if (item.kind === 'docs') html += DOCS_LINE
         if (item.kind === 'skills') html += SKILLS_LINE
         if (item.kind === 'not-recorded') html += NOT_RECORDED
+        if (item.kind === 'sent') html += `<div class="notice t3">${esc(item.text)}</div>`
         if (item.kind === 'changes') {
             const group = [item]
             while (chat.items[i + group.length]?.kind === 'changes') group.push(chat.items[i + group.length])
@@ -1289,6 +1343,163 @@ function skillDialog({ picked, find = '', failure, none }) {
         <div class="foot"><span class="count" role="status">${picked.length} selected</span><button class="btn" ${act('close')}>Cancel</button><button class="btn primary" ${act('saveSkills')}>Save</button></div></div>`
 }
 
+/* ---------- 看 PR 的检查和审查 ---------- */
+/**
+ * 一个 PR 现在的样子，从 GitHub 读来，放在项目的 prs 里。会话的 prs 只记是哪几个，写成 shop-web#42。
+ * state 不写就是还开着，另外有 merged、closed；draft 是草稿；by 是谁开的，没写就是你；
+ * checks 每项是 { name, result, took }，result 见 CHECK，一个也没有就是没有跑过检查；
+ * reviews 每项是 { who, said, text }，said 见 REVIEW，每个人只留最后一次，who 是 you 表示请了你；comments 是还没解决的评论，每项是 { who, path, line, text }；
+ * conflict 表示和要合并到的分支有冲突；away 是仓库的文件夹现在在哪个别的分支上，taken 是别的会话的 Bot 正在那里干活。
+ */
+const prKey = ({ repo, n }) => `${repo}#${n}`
+const prsOf = (project, item) => (item.prs ?? []).map((key) => project.prs.find((pr) => prKey(pr) === key)).filter(Boolean).toSorted((a, b) => Boolean(a.state) - Boolean(b.state))
+/** 开了这个 PR，或者往它的分支上提交过的会话，最近聊过的在前 */
+const chatsOf = (project, pr) => project.bots.flatMap((bot, b) => bot.chats.map((item, c) => ({ bot, item, at: `${b},${c}` }))).filter(({ item }) => item.prs?.includes(prKey(pr)))
+/** 项目里只有一个仓库时不写仓库的名字，和改动的卡片一样 */
+const prName = ({ repo, n }, project) => (project.folders.length > 1 ? `${repo} #${n}` : `#${n}`)
+const CHECK = { failed: ['x', 'bad', 'Failed', 'Failed after'], cancelled: ['x', 't2', 'Cancelled'], running: ['spinner', 't2 spin', 'Running'], waiting: ['circle', 't3', 'Waiting to start'], passed: ['check', 'ok', 'Passed', 'Passed in'], skipped: ['circle', 't3', 'Skipped'] }
+const REVIEW = { approved: ['Approved', 'ok'], changes: ['Requested changes', 'warn'], commented: ['Commented', 't3'], asked: ['Asked to review', 't3'] }
+const countOf = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+const checkCount = ({ checks }, ...results) => checks.filter(({ result }) => results.includes(result)).length
+const reviewed = ({ reviews }, said) => reviews.some((review) => review.said === said)
+
+/** 检查、审查各用一句话说。没有就是 undefined。取消的不算过，单独写 */
+const checksSay = (pr) => (checkCount(pr, 'failed') ? ['Checks failed', 'bad', 'x'] : checkCount(pr, 'running', 'waiting') ? ['Checks running', 't2', 'spinner'] : checkCount(pr, 'cancelled') ? ['Checks cancelled', 'bad', 'x'] : checkCount(pr, 'passed') ? ['Checks passed', 'ok', 'check'] : undefined)
+const reviewSay = (pr) => (pr.reviews.some(({ who, said }) => who === 'you' && said === 'asked') ? ['Your review requested', 'warn'] : reviewed(pr, 'changes') ? ['Changes requested', pr.by ? 't2' : 'warn'] : reviewed(pr, 'approved') ? ['Approved', 'ok', 'check'] : reviewed(pr, 'asked') ? ['Waiting for review', 't2'] : undefined)
+/** 只能写一句时写最要紧的：先是要处理的，再是在等的，最后是好了的 */
+function prStatus(pr) {
+    const checks = checksSay(pr), review = reviewSay(pr)
+    if (pr.state) return pr.state === 'merged' ? ['Merged', 'ok'] : ['Closed', 't2']
+    if (pr.conflict) return ['Conflicts', 'bad', 'x']
+    if (checks?.[1] === 'bad') return checks
+    if (reviewed(pr, 'changes')) return review
+    if (checks?.[2] === 'spinner') return checks
+    if (pr.comments.length) return [countOf(pr.comments.length, 'comment'), 't2']
+    if (pr.draft) return ['Draft', 't3']
+    return review ?? checks ?? ['Open', 't2']
+}
+const prState = ([text, cls, name], plain = false) => `<span class="pr-state ${plain ? 't3' : cls}">${name ? icon(name, name === 'spinner' ? 's14 spin' : 's14') : ''}${esc(text)}</span>`
+/** 要你处理的：你自己开的，检查没过、有冲突，或者有人要求改。草稿还没写完，不算；检查只是被取消了的没有什么可以修，也不算 */
+const needsFix = (pr) => !pr.by && !pr.state && !pr.draft && (pr.conflict || checkCount(pr, 'failed') > 0 || reviewed(pr, 'changes'))
+const toFix = (prs = []) => { const n = prs.filter(needsFix).length; return n ? `<span class="status warn">${n} to fix</span>` : '' }
+/**
+ * PR 的图标。形状说它是哪一种，颜色跟着最要紧的那个状态：红是有冲突或者检查没过，橙是等你处理，绿是合并了、批准了或者检查过了，别的都是灰的。
+ * 没合并就关掉的也是灰的：不是出错，只是不用管了。plain 表示说不准现在怎样，不用颜色
+ */
+const prIcon = (pr, cls = '', plain = false) => icon({ merged: 'pullMerged', closed: 'pullClosed' }[pr.state] ?? (pr.conflict ? 'pullConflict' : pr.draft ? 'pullDraft' : 'pull'), `${cls} ${plain || pr.unread ? 't3' : prStatus(pr)[1]}`)
+
+/** 聊天顶栏右边的入口。有几个时写几个，状态写最要紧的那个。old 表示读不到新的，这时不用颜色，免得让人以为是现在的 */
+function prButton(prs, { open = false, old = '', cls = '' } = {}) {
+    const live = prs.filter(({ state }) => !state), shown = live.length ? live : prs.slice(0, 1)
+    if (!shown.length) return ''
+    const rank = ['bad', 'warn', 't2', 't3', 'ok'], worst = shown.toSorted((a, b) => rank.indexOf(prStatus(a)[1]) - rank.indexOf(prStatus(b)[1]))[0]
+    const name = shown.length > 1 ? `${shown.length} PRs` : `PR ${shown[0].n}`
+    return `<button class="btn s13 keep pr-btn ${cls}" aria-expanded="${open}" title="${open ? 'Close' : 'Show checks and reviews'}" ${act('showPrs')}>${prIcon(worst, 's14', Boolean(old))}${name}${open || worst.unread ? '' : `<span class="t3">·</span>${prState(prStatus(worst).slice(0, 2), Boolean(old))}`}</button>`
+}
+
+/** 列表里的一个。右边能直接跳到会话，有几个会话时去最近聊过的那个 */
+function prRow(pr, project, { selected = false, cls = '' } = {}) {
+    const chats = chatsOf(project, pr), checks = checksSay(pr), review = reviewSay(pr)
+    const facts = [`<span class="t3">${esc(prName(pr, project))}${pr.by ? ` by ${esc(pr.by)}` : ''}</span>`, pr.draft ? '<span class="t3">Draft</span>' : '', checks ? prState(checks) : '<span class="t3">No checks</span>', review ? prState(review) : '', pr.comments.length ? `<span>${countOf(pr.comments.length, 'unresolved comment')}</span>` : '', pr.conflict ? prState([`Conflicts with ${pr.into}`, 'bad', 'x']) : '']
+    return `<div class="pr-item ${selected ? 'sel' : ''} ${chats.length ? 'linked' : ''} ${cls}"><button aria-expanded="${selected}" ${act('openPull', prKey(pr))}>${prIcon(pr)}<span class="grow"><span style="display:flex;align-items:baseline;gap:16px"><span class="grow cut" title="${esc(pr.title)}">${esc(pr.title)}</span><span class="keep xs t3">${pr.when}</span></span><span class="facts">${facts.join('')}</span></span></button>
+        ${chats.length ? `<button class="text-btn go" title="${esc(`${chats[0].bot.name}: ${chats[0].item.title}`)}" ${act('chat', chats[0].at)}>Open chat</button>` : ''}</div>`
+}
+
+/** 右边一栏里的一部分：小标题、一句话、按钮，下面是一行行的 */
+const pullPart = (title, say, cls, rows, button = '') => `<section class="pull-part"><header><h3>${title}</h3><span class="s13 cut ${cls}">${say}</span>${button}</header>${rows ? `<div class="saves">${rows}</div>` : ''}</section>`
+const OUT = 'title="Opens GitHub in your browser"'
+/** 都过了的超过这么多个就收成一行。还有没过的或者正在跑的，过了的一律收起来，免得把下面的审查和评论挤出去 */
+const PASSED_SHOWN = 5
+function checksPart(pr, button, all) {
+    const { checks } = pr, count = (...results) => checkCount(pr, ...results), total = checks.length
+    if (!total) return pullPart('Checks', 'No checks have run', 't3', '')
+    const [say, cls] = count('failed') ? [total === 1 ? 'Failed' : `${count('failed')} of ${total} failed`, 'bad'] : count('running', 'waiting') ? [`${total - count('running', 'waiting')} of ${total} finished`, 't2'] : count('cancelled') ? [`${count('cancelled')} of ${total} cancelled`, 'bad'] : count('skipped') === total ? [total === 1 ? 'Skipped' : `All ${total} skipped`, 't3'] : count('skipped') ? [`${total - count('skipped')} passed, ${count('skipped')} skipped`, 'ok'] : [total === 1 ? 'Passed' : `All ${total} passed`, 'ok']
+    const order = Object.keys(CHECK), sorted = checks.toSorted((a, b) => order.indexOf(a.result) - order.indexOf(b.result)), done = sorted.filter(({ result }) => ['passed', 'skipped'].includes(result))
+    const fold = !all && done.length > (done.length < total ? 1 : PASSED_SHOWN), shown = fold ? sorted.filter((check) => !done.includes(check)) : sorted
+    const row = ({ name, result, took }) => { const [iconName, color, text, after] = CHECK[result]; return `<button class="pull-row" ${OUT} ${act('viewPr')}>${icon(iconName, color)}<span class="cut">${esc(name)}</span><span class="end">${took && after ? `${after} ${took}` : text}</span></button>` }
+    return pullPart('Checks', say, cls, `${shown.map(row).join('')}${fold ? `<button class="turn-more" ${act('allChecks', prKey(pr))}>Show ${done.length} ${done.some(({ result }) => result === 'skipped') ? 'that passed or were skipped' : 'that passed'}</button>` : ''}`, button)
+}
+/** 要求改了，但是没有留下没解决的评论的，按钮放在这里 */
+function reviewsPart(pr, button = '') {
+    const { reviews } = pr, [say, cls] = reviewSay(pr) ?? [reviews.length ? '' : pr.draft ? 'Not ready for review yet' : 'No one has been asked to review it', 't3']
+    return pullPart('Reviews', say, cls, reviews.map(({ who, said, text }) => { const [word, color] = REVIEW[said]; return `<div class="pull-row ${text ? 'tall' : ''}">${text ? '<span>' : ''}<span class="cut">${who === 'you' ? 'You' : esc(who)}</span><span class="end ${color === 't3' ? '' : color}">${word}</span>${text ? `</span><span class="words">${esc(text)}</span>` : ''}</div>` }).join(''), button)
+}
+const COMMENTS_SHOWN = 5
+function commentsPart(pr, button, all) {
+    const { comments } = pr, shown = all ? comments : comments.slice(0, COMMENTS_SHOWN), rest = comments.length - shown.length
+    if (!comments.length) return ''
+    return pullPart('Comments', `${comments.length} unresolved`, 't2', `${shown.map(({ who, path, line, text }) => `<button class="pull-row tall" ${OUT} ${act('viewPr')}><span><span class="keep">${esc(who)}</span><span class="end" style="flex:0 1 auto;min-width:0">${pathText(`${path}:${line}`)}</span></span><span class="words">${esc(text)}</span></button>`).join('')}${rest ? `<button class="turn-more" ${act('allComments', prKey(pr))}>Show ${rest} more</button>` : ''}`, button)
+}
+
+/**
+ * 一个 PR 的全部内容，项目级和会话级是同一个。
+ * item 是交给它去修的那个会话，bot 是它的 Bot；没有对应的会话就没有按钮。titled 是 false 时不写标题，上面已经有了。others 是另外列出来的会话，here 表示现在就在一个会话里
+ */
+function pullDetails(pr, project, { bot, item, others, here = false, titled = true, all = {} }) {
+    const { state, draft, conflict, by, branch, into, repo, away, closedBy, closedOn } = pr, key = prKey(pr), git = item?.git?.[project.folders.length > 1 ? repo : '']
+    const busy = Boolean(item?.running), wait = Boolean(away && pr.taken), fix = (what) => (item && !by && !state ? `<button class="btn s13 cut" ${busy || wait ? 'disabled' : ''} ${act('askFix', `${key},${what}`)}>Ask ${esc(bot.name)} to fix</button>` : '')
+    const trouble = conflict || checkCount(pr, 'failed') || pr.comments.length || reviewed(pr, 'changes'), left = git?.branch === branch ? git.files.filter(({ mine }) => mine).length : 0, ahead = git?.branch === branch ? git.ahead : 0
+    // 改好了但还没推上去时，上面写的仍然是原来的结果，要说清楚
+    const waitingFor = left ? `${countOf(left, 'file')} changed here ${left === 1 ? 'is' : 'are'} not in this pull request yet. Commit and push to run the checks again.` : ahead ? `${countCommits(ahead)} made here ${ahead === 1 ? 'is' : 'are'} not in this pull request yet. Push to run the checks again.` : ''
+    const says = [busy && trouble && !by ? `${bot.name} is working. You can ask it to fix things here when it finishes.` : waitingFor,
+        item && away && trouble && !by && !busy ? (pr.taken ? `Another chat is working in ${repo} on ${away}. ${bot.name} can switch it to ${branch} when that finishes.` : `${repo} is on ${away} now, so ${bot.name} switches it to ${branch} first.`) : ''].filter(Boolean)
+    const chats = others.length ? `<div class="saves">${others.map(({ bot: owner, item: other, at }) => `<button class="pull-row" ${act('chat', at)}>${character(owner.icon)}<span class="cut">${esc(other.title)}</span><span class="end">${esc(owner.name)}</span></button>`).join('')}</div>` : ''
+    return `<div class="pull"><div class="pull-title"><div class="grow">${titled ? `<h2>${esc(pr.title)}</h2>` : ''}
+            <p class="about">${state ? `${state === 'merged' ? `Merged into ${esc(into)}` : 'Closed without merging'} by ${esc(closedBy ?? 'you')} on ${closedOn}` : `${esc(branch)} into ${esc(into)}${conflict ? '' : ', no conflicts'}`}</p><p class="about">${draft && !state ? 'Draft opened' : 'Opened'} by ${esc(by ?? 'you')} on ${pr.opened}</p></div>
+            <button class="btn s13" ${OUT} ${act('viewPr')}>Open on GitHub${icon('out', 's14 t3')}</button></div>
+        ${says.map((text) => `<p class="pull-say" role="status">${esc(text)}</p>`).join('')}
+        ${state ? '' : `${conflict ? pullPart('Conflicts', `with ${esc(into)}`, 'bad', '<div class="pull-row t2">GitHub cannot merge this until the conflicts are resolved.</div>', fix('conflict')) : ''}
+        ${checksPart(pr, checkCount(pr, 'failed') ? fix('checks') : '', all[`${key} checks`])}${reviewsPart(pr, !pr.comments.length && reviewed(pr, 'changes') ? fix('comments') : '')}${commentsPart(pr, fix('comments'), all[`${key} comments`])}`}
+        ${here ? (chats ? `<section class="pull-part"><header><h3>Other chats</h3><span class="s13 cut t3">Also worked on this pull request</span></header>${chats}</section>` : '')
+        : `<section class="pull-part"><header><h3>Chats</h3>${chats ? '' : '<span class="s13 cut t3">No chat in this project worked on it</span>'}</header>${chats}</section>`}</div>`
+}
+
+/** 读不到新的时，写明现在看到的是什么时候的 */
+const prOld = (old) => `GitHub could not be reached, so this may be out of date. It was read at ${old}. <button class="text-btn" ${act('refreshPrs')}>Try again</button>`
+/** 什么时候读的，和重新读的按钮。放在顶栏右边，列表和右边那一栏都有 */
+const prTime = ({ prOld: old, prBusy: busy }) => `<span class="keep xs t3">${busy ? 'Updating' : old ? `Read at ${old}` : 'Updated 3:42 PM'}</span><button class="icon-btn" title="Update now" aria-label="Update now" ${act('refreshPrs')}>${icon(busy ? 'spinner' : 'refresh', busy ? 's14 spin' : 's14')}</button>`
+/** 右边的一栏，和看改动的是同一个位置。prs 是这个会话的全部 PR；在项目的列表里点开的只有一个 */
+function pullPane(s, prs, chat) {
+    const project = s.projects[s.p], bot = project.bots[s.b], one = prs.length === 1
+    const details = (pr) => {
+        const all = chatsOf(project, pr), owner = chat ? { bot, item: chat } : all[0]
+        return pullDetails(pr, project, { bot: owner?.bot, item: owner?.item, others: chat ? all.filter(({ item }) => item !== chat) : all, here: Boolean(chat), titled: one, all: s.prAll })
+    }
+    const isOpen = (pr, i) => s.prOpen[prKey(pr)] ?? (i === 0 && !pr.state)
+    return `<aside class="review" aria-label="Pull requests"><header class="top">${one ? prIcon(prs[0], '', Boolean(s.prOld)) : ''}<span class="title keep">${one ? (project.folders.length > 1 ? esc(prName(prs[0], project)) : `Pull request #${prs[0].n}`) : `${prs.length} pull requests`}</span>${one && !prs[0].unread ? `<span class="s13">${prState(prStatus(prs[0]).slice(0, 2), Boolean(s.prOld))}</span>` : ''}<span class="grow"></span>${s.prSetup ? '' : prTime(s)}<button class="icon-btn" title="Close" ${act('closePrs')}>${icon('x', 's14')}</button></header>
+        ${s.prOld ? `<p class="turn-note pane-note" role="status">${prOld(s.prOld)}</p>` : ''}
+        <div class="files">${s.prSetup ? `<div class="fill">${prSetup(s.prSetup)}</div>` : prs[0].unread ? `<div class="pull"><div class="wait">${icon('spinner', 'spin')}Reading from GitHub</div></div>` : one ? details(prs[0]) : prs.map((pr, i) => `<section class="${isOpen(pr, i) ? 'pull-fold' : ''}"><button class="file-head" aria-expanded="${isOpen(pr, i)}" ${act('foldPr', prKey(pr))}>${icon('right', isOpen(pr, i) ? 's14 turn' : 's14')}${prIcon(pr, 's14', Boolean(s.prOld))}<span class="keep">${esc(prName(pr, project))}</span><span class="cut" style="color:var(--color-ink)" title="${esc(pr.title)}">${esc(pr.title)}</span>${prState(prStatus(pr).slice(0, 2), Boolean(s.prOld))}</button>${isOpen(pr, i) ? details(pr) : ''}</section>`).join('')}</div></aside>`
+}
+
+/** 看不了的原因，整页说明。登录由 gh 自己处理，App 碰不到密码 */
+const PR_SETUP = {
+    'no-gh': { title: 'Install the GitHub CLI first', error: 'Agent Home reads pull requests with gh, GitHub’s own command line tool. Install it with `brew install gh`, then run `gh auth login` in a terminal.' },
+    'signed-out': { title: 'Sign in to GitHub first', error: 'Run `gh auth login` in a terminal and sign in there, then try again. Agent Home never sees your password.' },
+    failed: { title: 'Pull requests could not be loaded', text: 'GitHub could not be reached. Check your connection, then try again.' },
+}
+const prSetup = (why) => empty({ ...PR_SETUP[why], button: 'Try again', action: act('reloadPulls') })
+/** 别人开的先列这么多个 */
+const PRS_SHOWN = 10
+/** 项目的 PR。pulls 是 list、loading、elsewhere（没有一个仓库在 GitHub 上），或者 PR_SETUP 里的一种 */
+function pullsPage(s) {
+    const project = s.projects[s.p], prs = (project.prs ?? []).filter(({ state }) => !state).toSorted((a, b) => Date.parse(b.when) - Date.parse(a.when)), mine = prs.filter(({ by }) => !by), rest = prs.filter(({ by }) => by), shown = s.pullsAll ? rest : rest.slice(0, PRS_SHOWN), left = rest.length - shown.length
+    const rows = (list) => `<div class="mem-list pr-list">${list.map((pr) => prRow(pr, project, { selected: prKey(pr) === s.pull, cls: s.hover === `pr,${prKey(pr)}` ? 'is-hover' : '' })).join('')}</div>`
+    const group = (title, html) => `<div class="skill-group"><p class="xs">${title}</p>${html}</div>`
+    // 几个仓库里有读不到的，别的照常列，在下面写明
+    const notes = [...(s.prMore ? [`<p class="s13 t3" style="padding:0 14px">${esc(s.prMore)} <a class="link">See all on GitHub</a></p>`] : []), ...(s.prNotes ?? []).map((text) => `<p class="s13 t3" style="padding:0 14px">${esc(text)}</p>`)].join('')
+    const open = prs.find((pr) => prKey(pr) === s.pull)
+    let body
+    if (PR_SETUP[s.pulls]) body = `<div class="fill">${prSetup(s.pulls)}</div>`
+    else if (s.pulls === 'elsewhere') body = `<div class="fill">${empty({ title: 'No repositories on GitHub', text: 'Pull requests from other sites cannot be shown here yet. The folders in this project are not in a repository on GitHub.' })}</div>`
+    else if (s.pulls === 'loading') body = `<div class="col"><div class="wait">${icon('spinner', 'spin')}Reading pull requests from GitHub</div></div>`
+    else if (!prs.length && !notes && !s.prOld) body = `<div class="fill">${empty({ title: 'No open pull requests', text: 'When you create one from a chat, its checks and reviews show up here. So do the ones other people open.' })}</div>`
+    else body = `<div class="col"><p class="t2">Open pull requests in this project’s repositories on GitHub, with their checks and reviews.</p>
+        ${s.prOld ? `<div class="mem-tip" role="status">${prOld(s.prOld)}</div>` : ''}
+        ${prs.length ? '' : '<p class="s13 t2">No open pull requests.</p>'}${mine.length ? group('Opened by you', rows(mine)) : ''}${rest.length ? group('Opened by others', `${rows(shown)}${left ? `<button class="add-btn" style="align-self:flex-start;margin:0" ${act('allPulls')}>Show ${left} more</button>` : ''}`) : ''}${notes}</div>`
+    const ready = !PR_SETUP[s.pulls] && !['elsewhere', 'loading'].includes(s.pulls)
+    return `<main class="main"><header class="top"><span class="title keep">Pull requests</span><span class="where cut">${esc(project.name)}</span>${ready ? `<span class="right">${prTime(s)}</span>` : ''}</header><div class="scroll">${body}</div></main>${open ? pullPane(s, [open]) : ''}`
+}
+
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
@@ -1299,16 +1510,18 @@ function content(s) {
     if (s.memory) return memoryPage(s)
     if (s.docs) return docsPage(s)
     if (s.skills) return skillsPage(s)
+    if (s.pulls) return pullsPage(s)
 
     const bot = project.bots[s.b], chat = currentChat(s), page = s.c < 0, agent = agentOf(bot)
+    const prs = page ? [] : prsOf(project, chat)
     const head = page
         ? `<span class="title cut">${esc(bot.name)}</span><span class="where cut">${esc(project.folders.map(base).join(', '))}</span>${bot.builtIn ? '' : `<button class="btn s13 keep" style="margin-left:auto" ${act('editBot')}>Edit bot</button>`}`
-        : `<span class="title cut">${esc(chat.title)}</span><span class="where cut">${esc(bot.name)}</span>`
+        : `<span class="title cut">${esc(chat.title)}</span><span class="where cut">${esc(bot.name)}</span>${prButton(prs, { open: s.prPane, old: s.prOld })}`
     let body = `<div class="col">${page ? '' : chatItems(chat, bot.name, agent)}</div>`
     if (page) body = `<div class="fill">${chat.status === 'failed' ? empty({ title: `${agent} could not start`, error: chat.error, button: 'Try again', action: act('retry') }) : empty({ top: character(bot.icon, 'large'), title: bot.name, text: bot.does || 'No instructions yet.', small: `Runs on ${agent}` })}</div>`
     if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
     return `<main class="main"><header class="top">${head}</header><div class="scroll">${body}</div>
-        ${composer({ ...chat, bot: bot.name, agent, disabled: chat.status === 'failed' || chat.unread, menu: s.menu })}</main>${!page && s.review !== null && chat.items[s.review]?.kind === 'changes' ? reviewPane(s, chat.items[s.review]) : ''}`
+        ${composer({ ...chat, bot: bot.name, agent, disabled: chat.status === 'failed' || chat.unread, menu: s.menu })}</main>${!page && s.review !== null && chat.items[s.review]?.kind === 'changes' ? reviewPane(s, chat.items[s.review]) : s.prPane && prs.length ? pullPane(s, prs, chat) : ''}`
 }
 
 /* ---------- 对话框 ---------- */
@@ -1594,10 +1807,12 @@ const samples = () => [
  * docOutside 是这一篇在别处被改成了什么，saved 表示刚按 ⌘S 存好。没保存的内容在项目的 drafts 里。
  * skills 是 list 表示停在 Skills 页面，failed 表示查不出来。项目里的 skills 是选用的名字，repoSkills 是文件夹自带的。
  * review 是右边正在看第几项的改动，null 表示没有打开；reviewed 是点开了哪几个文件；reviewFailed 表示读不出来。
+ * pulls 是停在 Pull requests 页面，见 pullsPage；pull 是在那里点开的是哪一个；prPane 表示会话里打开了右边那一栏；prOpen 是展开、收起过的，prAll 是点过 Show more 的；
+ * prOld 是读不到新的时，现在这份是什么时候读的；prSetup 是会话里看不了的原因；prNotes 是读不到的仓库；prMore 是没有全列出来的；prBusy 是正在重新读。
  * menu 是打开的菜单：project、mode、model，以及新建和编辑 bot 的窗口里的 icon。load 是没读出来的东西：projects、project。
  */
 function state(more = {}, change) {
-    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['doc', 'memory', 'skill'], skills: '', memory: false, edit: null, deleted: null, moved: null, docMoved: null, docTaken: null, sharedFailed: false, dropProblem: '', outside: null, saveFails: false, docs: '', doc: '', docOutside: null, saved: false, gone: 0, opened: {}, problem: '', review: null, reviewed: {}, reviewFailed: false, ...more }
+    const s = { projects: samples(), p: 0, b: 1, c: 0, menu: '', dialog: null, load: '', agent: 'found', hover: '', assets: ['pull', 'doc', 'memory', 'skill'], skills: '', memory: false, edit: null, deleted: null, moved: null, docMoved: null, docTaken: null, sharedFailed: false, dropProblem: '', outside: null, saveFails: false, docs: '', doc: '', docOutside: null, saved: false, gone: 0, opened: {}, problem: '', review: null, reviewed: {}, reviewFailed: false, pulls: '', pull: '', pullsAll: false, prPane: false, prOpen: {}, prAll: {}, prOld: '', prSetup: '', prBusy: false, ...more }
     change?.(s)
     // 有些示例数据是几个画面共用的，复制一份，在一个画面里点了什么才不会影响别的
     return structuredClone(s)
@@ -1791,6 +2006,10 @@ const onMain = () => ({ 'shop-web': { site: 'GitHub', branch: 'main', shared: tr
 const committing = (web = {}, { dialog, ...view } = {}, change) => changedTurn([webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })], view, (s, item) => {
     item.git = onMain()
     Object.assign(item.git['shop-web'], web)
+    if (web.pr) {
+        s.projects[0].prs = [pull('shop-web', web.pr.n, 'Show an error when a coupon has expired', web.branch, { checks: checked({ 'test (macos)': 'running', 'test (windows)': 'running', build: 'waiting' }) })]
+        item.prs = [`shop-web#${web.pr.n}`]
+    }
     if (dialog) s.dialog = { ...(dialog.kind === 'pr' ? newPr : newCommit)('shop-web', item.git['shop-web']), ...dialog }
     change?.(s, item)
 })
@@ -1799,6 +2018,55 @@ const newCommit = (key, { shared, files }) => ({ kind: 'commit', key, target: sh
 const newPr = (key) => ({ kind: 'pr', key, into: 'main', title: '', body: '', draft: false, step: '', failure: '' })
 const OWN_BRANCH = { branch: 'coupon-page', shared: false }
 const HOOK_OUTPUT = "src/pages/coupon.tsx\n  12:12  error  'error' is assigned a value but never used\n\n1 problem (1 error, 0 warnings)"
+
+/* 示例：Shop 的 PR。两个仓库这里都在 GitHub 上 */
+const CHECKS = [{ name: 'lint', took: '24 sec' }, { name: 'typecheck', took: '41 sec' }, { name: 'test (macos)', took: '2 min' }, { name: 'test (windows)', took: '3 min' }, { name: 'build', took: '1 min' }, { name: 'preview', took: '52 sec' }]
+/** 检查的结果，没写的都过了 */
+const checked = (results = {}) => CHECKS.map((check) => ({ ...check, result: results[check.name] ?? 'passed' }))
+const pull = (repo, n, title, branch, more) => ({ repo, n, title, branch, into: 'main', opened: 'Dec 23, 2026', when: 'Dec 24, 2026', checks: checked(), reviews: [], comments: [], ...more })
+const COUPON_COMMENTS = [
+    { who: 'anacosta', path: 'src/pages/coupon.tsx', line: 16, text: 'People paste codes with a space at the end. Trim it before sending, otherwise a valid code is rejected.' },
+    { who: 'anacosta', path: 'test/coupon.test.tsx', line: 4, text: 'Please also test a code that does not exist.' },
+]
+const COUPON_PR = pull('shop-web', 42, 'Show an error when a coupon has expired', 'coupon-page', {
+    checks: checked({ lint: 'failed', 'test (windows)': 'failed' }), comments: COUPON_COMMENTS,
+    reviews: [{ who: 'anacosta', said: 'changes', text: 'Looks good overall. Two small things before this goes in.' }, { who: 'liwei', said: 'asked' }],
+})
+const EXPIRY_PR = pull('shop-api', 18, 'Reject expired coupons', 'coupon-expiry', { checks: checked({ 'test (windows)': 'running', build: 'waiting', preview: 'waiting' }), reviews: [{ who: 'liwei', said: 'asked' }] })
+const ROUNDING_PR = pull('shop-web', 39, 'Round the cart total once', 'cart-rounding', { opened: 'Dec 21, 2026', when: 'Dec 22, 2026', reviews: [{ who: 'liwei', said: 'approved' }] })
+const DRAFT_PR = pull('shop-web', 36, 'Upgrade the date picker', 'date-picker', { opened: 'Dec 18, 2026', when: 'Dec 19, 2026', draft: true, conflict: true })
+const OTHERS_PRS = [
+    pull('shop-web', 41, 'Load product photos only when they are visible', 'lazy-photos', { by: 'liwei', reviews: [{ who: 'you', said: 'asked' }] }),
+    pull('shop-api', 17, 'Add the tax rate for Quebec', 'tax-quebec', { by: 'anacosta', when: 'Dec 23, 2026', opened: 'Dec 20, 2026', checks: checked({ 'test (macos)': 'failed' }), reviews: [{ who: 'liwei', said: 'changes' }], comments: COUPON_COMMENTS.slice(0, 1) }),
+    pull('shop-api', 15, 'Bump express from 5.1.0 to 5.2.1', 'dependabot/express-5.2.1', { by: 'dependabot', opened: 'Dec 14, 2026', when: 'Dec 14, 2026' }),
+]
+const SHOP_PRS = [COUPON_PR, EXPIRY_PR, ROUNDING_PR, DRAFT_PR, ...OTHERS_PRS]
+/** 别人开的有很多 */
+const MANY_PRS = ['Search by product code', 'Remember the last delivery address', 'Show stock on the product page', 'Fix the footer links', 'Use one date format everywhere', 'Add a store finder', 'Shorten the sign-up form', 'Sort reviews by date', 'Speed up the category page', 'Move images to the new bucket', 'Remove the old checkout', 'Add gift wrapping', 'Translate the help pages into French', 'Show the delivery date in the cart', 'Clean up unused styles', 'Log out after 30 days', 'Print the order from the order page', 'Bump typescript from 6.1.2 to 6.1.4']
+    .map((title, i) => pull(i % 3 ? 'shop-web' : 'shop-api', 34 - i, title, `branch-${i}`, { by: ['liwei', 'anacosta', 'samkim'][i % 3], when: `Dec ${20 - i}, 2026`, checks: i % 5 === 3 ? checked({ build: 'failed' }) : i % 7 === 5 ? [] : checked(), reviews: i % 4 === 1 ? [{ who: 'anacosta', said: 'approved' }] : [], comments: i % 6 === 2 ? COUPON_COMMENTS : [] }))
+/** Frontend 的前两个会话各开过 PR，第三个会话也往 42 的分支上提交过 */
+const withPrs = (more = {}, change) => state(more, (s) => {
+    const [first, second, third] = shop(s)[1].chats
+    s.projects[0].prs = SHOP_PRS
+    first.prs = ['shop-web#42', 'shop-api#18']
+    second.prs = ['shop-web#39']
+    third.prs = ['shop-web#42']
+    change?.(s, first)
+})
+/** 停在 Pull requests 页面 */
+const pulls = (more = {}, change) => withPrs({ c: -1, pulls: 'list', ...more }, change)
+/** 停在第一个会话，它只有 42 这一个 PR，改成 pr 里写的样子。git 是 shop-web 现在的样子 */
+const prChat = (pr = {}, view = {}, { git, items = [], running = false } = {}) => withPrs(view, (s, item) => {
+    const now = { ...COUPON_PR, ...pr }
+    s.projects[0].prs = [now, ...SHOP_PRS.slice(1)]
+    item.items.push(webChanges(WEB_FILES), ...items)
+    if (running) run(item)
+    item.prs = ['shop-web#42']
+    item.git = { 'shop-web': { site: 'GitHub', ...OWN_BRANCH, pushed: true, ahead: 0, pr: { n: 42, into: 'main', merged: now.state === 'merged' }, files: WEB_LEFT.slice(3), ...git } }
+})
+/** 都没问题的样子 */
+const GOOD = { checks: checked(), comments: [], reviews: [{ who: 'anacosta', said: 'approved', text: 'Thanks, this is much clearer now.' }, { who: 'liwei', said: 'commented' }] }
+const QUIET = { checks: [], comments: [], reviews: [] }
 
 const PLAN_THOUGHT = '<p>The checkout page already has a form component. I can reuse it for the code field, and add one endpoint that checks the code.</p>'
 const INSTALL = ask('pnpm add zod')
@@ -1810,6 +2078,7 @@ const GROUPS = [
     ['chat', '对话', '一轮对话从开始到结束：思考、步骤、批准、回复，以及中途切换模型和权限。'],
     ['change', '看改动', '每一轮改了哪些文件，点开看具体改了什么，不对的话撤销。只有文件夹是 git 仓库时才有，几个仓库分开看、分开撤销。'],
     ['commit', '提交和开 PR', '看完改动以后，直接在 App 里提交、推送、开 PR，不用切到终端。每一步都由你点，几个仓库各做各的。'],
+    ['pr', '看 PR 的检查和审查', '开完 PR 以后，不用去网页上看检查过了没有、有没有人提意见。项目里一处，列全部的 PR；会话里一处，只看这个会话的。两处点开以后是同一个样子。只有 GitHub 上的仓库有，用的是你自己装的、登录过的 gh。'],
     ['memory', '记忆', '项目的记忆：在哪里写，怎么改，出错时怎么办，以及聊天时怎么看出它变了。'],
     ['doc', '文档', '项目的文档：在哪里写，怎么看和改，每次改了什么，怎么找回来，以及聊天时怎么看出 Bot 用到了它。'],
     ['skill', 'Skill', '项目选用哪些 Skill：从这台电脑上已有的里面选，加上代码仓库自带的。没选的，Bot 不知道。'],
@@ -1916,7 +2185,32 @@ const SCREENS = [
     { id: 'commit-push-failed', title: '没推上去', code: ['ChangesCards'], note: '提交还在，只是没推上去，写明为什么、怎么办。远程仓库里有更新的提交时，App 不会强行盖掉。', make: () => committing({ ...OWN_BRANCH, pushed: true, ahead: 1, problem: 'behind', files: WEB_LEFT.slice(3) }) },
     { id: 'commit-pr', title: '开 PR', code: ['PullRequestDialog'], note: '上面写着和要合并到的分支差几个提交、几个文件，选错了分支一眼看得出来，可以换一个试试。第一次默认是仓库的默认分支，以后记住你上次选的。标题和说明可以空着，由 agent 照着提交来写，仓库里有 PR 模板的照模板写。还没推送的会先推送。这个窗口现在只有 GitHub 的仓库有，要装了 GitHub 的命令行工具（gh）并且登录过，别的见下一个画面。', make: () => committing({ ...OWN_BRANCH, ahead: 1, files: WEB_LEFT.slice(3) }, { dialog: { kind: 'pr' } }) },
     { id: 'commit-other-site', title: '不在 GitHub 上的仓库', code: ['ChangesCards'], note: '仓库在 GitLab、Gitee 或者公司自己搭的网站上，提交和推送都一样，写的是那个网站的名字，认不出来的写网址。推送以后点 Create MR（别的网站叫 Create PR），在浏览器里打开那个网站新建 MR 的页面，分支已经选好，标题和说明在那边写。GitLab 这类网站在推送时会给出这个页面的地址，照着打开就行，不用每家单独接，也不用装别的东西；没给地址的，打开仓库的首页。GitHub 的仓库没装或者没登录命令行工具时，也这样开。', make: () => committing({}, {}, (s, item) => Object.assign(item.git['shop-api'], { branch: 'coupon-expiry', shared: false, pushed: true, files: [] })) },
-    { id: 'commit-pr-done', title: '开好以后', code: ['ChangesCards'], note: '写着 PR 的编号和合并到哪个分支，点 Open PR 在浏览器里打开。以后再改了东西，提交并推送，PR 会自己更新。这一版不在 App 里看检查的结果，也不合并。', make: () => committing({ ...OWN_BRANCH, pushed: true, pr: { n: 42, into: 'main' }, files: WEB_LEFT.slice(3) }) },
+    { id: 'commit-pr-done', title: '开好以后', code: ['ChangesCards'], note: '写着 PR 的编号和合并到哪个分支，点 Open PR 在浏览器里打开。以后再改了东西，提交并推送，PR 会自己更新。检查和审查从聊天顶栏右边的按钮看，见“会话里的入口”，这里不重复写。不在 App 里合并。', make: () => committing({ ...OWN_BRANCH, pushed: true, pr: { n: 42, into: 'main' }, files: WEB_LEFT.slice(3) }) },
+
+    /* ---------- 看 PR 的检查和审查 ---------- */
+    { id: 'pr-list', title: '项目的 PR', code: ['PullRequestsPage', 'PullRequestStatus', 'Sidebar'], note: '从侧栏底部的 Pull requests 进来，列这个项目各个仓库里还开着的 PR：你开的在前，别人开的在后，各自按最近有动静的排。有几个仓库时，编号前面写着是哪个。每个都写着检查、审查、几条评论没解决、有没有冲突，颜色之外都有字。左边图标的颜色跟着最要紧的那个状态，扫一眼就知道哪个要处理。别人请你审的，写着 Your review requested。点一个，右边打开详细的；点 Open chat，直接到做它的那个会话。侧栏上的 1 to fix 是说你开的里面有几个要处理：检查没过、有冲突，或者有人要求改，草稿不算。', make: () => pulls() },
+    { id: 'pr-open', title: '点开一个', code: ['PullRequestsPage', 'PullRequestPane'], note: '和看改动是同一个位置，列表还在左边，可以一个个点过去。从上到下是检查、审查、没解决的评论，没过的排在最前面，点一项在浏览器里打开它。最下面是做过这个 PR 的会话，点了就过去。Ask Frontend to fix 写着是交给哪个 Bot，有几个会话时交给最近聊过的那个，点了会先跳到那个会话。窗口不到 1100 宽时盖住列表，点右上角的叉回来。', make: () => pulls({ pull: 'shop-web#42' }) },
+    { id: 'pr-no-chat', title: '没有对应的会话', code: ['PullRequestPane'], note: '在网页上或者终端里开的，别人开的，都没有对应的会话。照样能点开看，最下面写明没有会话做过它，没有交给 Bot 修的按钮。加这个功能之前的会话，Bot 自己用命令开的 PR 认不出来，也是这个样子。', make: () => pulls({ pull: 'shop-web#36' }) },
+    { id: 'pr-chat', title: '会话里的入口', code: ['ChatView', 'PullRequestButton'], note: '聊天顶栏右边多一个按钮，写着编号和最要紧的一个状态。没有 PR 的会话就没有这个按钮。算这个会话的有两种：在这里开的，还有它提交过的分支上的。几个会话共用一个文件夹，所以同一个 PR 可能在两个会话里都有。下面的卡片不变，只管提交、推送和开 PR。', make: () => prChat() },
+    { id: 'pr-chat-open', title: '在会话里点开', code: ['ChatView', 'PullRequestPane'], note: '和项目里点开的是同一个样子，聊天还在左边。可以真的点 Ask Frontend to fix：它以你的名字发一条消息，带上没过的检查的输出，或者那几条评论，你能看到它在做什么。它不会自己提交和推送，改完照旧由你在卡片上点。推上去以后检查会重新跑。它也不在 GitHub 上回复评论，不会标成已解决。', make: () => prChat({}, { prPane: true }) },
+    { id: 'pr-fixing', title: '交给 Bot 去修', code: ['ChatView', 'PullRequestPane'], note: '发出去的那句话下面写着一起带了什么。它干活的时候按钮是灰的，写明要等它做完。没发出去的字还在输入框里，不受影响。', make: () => prChat({}, { prPane: true }, { running: true, items: [user('Fix the failing checks on pull request #42.'), { kind: 'sent', text: 'Sent with the output of 2 failed checks' }, step('Read', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm lint', 'in_progress')] }) },
+    { id: 'pr-not-pushed', title: '修好了，还没推上去', code: ['PullRequestPane'], note: '这时 GitHub 上还是旧的，所以检查仍然写着没过。右边写明改好的还不在 PR 里，要提交并推送。在左边的卡片上点 Commit，勾上推送，检查就会重新跑，过几秒都通过。', make: () => prChat({}, { prPane: true }, { git: { files: WEB_LEFT.slice(0, 1).concat(WEB_LEFT.slice(3)) } }) },
+    { id: 'pr-running', title: '检查正在跑', code: ['PullRequestPane'], note: '写着跑完了几项。右边打开着的时候每半分钟自己更新一次，不用一直点。平时在一轮结束、推送以后、切回窗口时更新，也可以点右上角的箭头。', make: () => prChat({ comments: [], checks: checked({ 'test (macos)': 'running', 'test (windows)': 'running', build: 'waiting' }), reviews: [{ who: 'anacosta', said: 'asked' }, { who: 'liwei', said: 'asked' }] }, { prPane: true }) },
+    { id: 'pr-ready', title: '都过了，也批准了', code: ['PullRequestPane'], note: '都过了的超过 5 项就收成一行，点了再展开。这一版不能在 App 里合并，点 Open on GitHub 去网页上合。', make: () => prChat(GOOD, { prPane: true }) },
+    { id: 'pr-conflict', title: '有冲突', code: ['PullRequestPane'], note: '写在最上面，因为不解决就合不了，有的仓库连检查都不会跑。也可以交给 Bot 去修。文件夹现在在别的分支上时，写明 Bot 会先切换过去，免得改到别的分支上。', make: () => prChat({ ...GOOD, conflict: true, away: 'main' }, { prPane: true }, { git: { branch: 'main', shared: true, pr: null } }) },
+    { id: 'pr-draft', title: '草稿，没有检查，没人审', code: ['PullRequestPane'], note: '仓库没有设检查，或者刚推上去还没开始跑，都写成 No checks have run，不能写成通过。一个人写的项目常常没有人审，也只写明没有请人，不催。', make: () => prChat({ ...QUIET, draft: true }, { prPane: true }) },
+    { id: 'pr-several', title: '一个会话有几个 PR', code: ['PullRequestButton', 'PullRequestPane'], note: '改了两个仓库，各开了一个。顶栏写着几个，状态是最要紧的那个的。右边一个接一个，点名字展开和收起，和看改动时的文件一样。先展开第一个。已经合并的排在后面。', make: () => withPrs({ prPane: true }, (s, item) => { item.items.push(webChanges(WEB_FILES), repoChanges(API_FILES, { repo: 'shop-api' })) }) },
+    { id: 'pr-merged', title: '合并以后', code: ['PullRequestPane'], note: '会话里一直留着，以后翻回来看得到结果。项目的列表里只列还开着的，合并或者关掉以后就不再出现。检查和审查不再列，要看去网页上。没合并就关掉的，写成 Closed without merging。', make: () => prChat({ ...GOOD, state: 'merged', closedBy: 'liwei', closedOn: 'Dec 24, 2026' }, { prPane: true }) },
+    { id: 'pr-many', title: '有很多 PR', code: ['PullRequestsPage'], note: '你开的全部列出来，别人开的先列 10 个，点了再列其余的。一个仓库最多读 100 个，再多的写明还有几个，去网页上看。大仓库读一次要十几秒到半分钟，这期间先显示上次的，读完再换。', make: () => pulls({ pullsAll: true, prMore: 'acme/shop-web has 115 more open pull requests.' }, (s) => { s.projects[0].prs = [...SHOP_PRS, ...MANY_PRS] }) },
+    { id: 'pr-loading', title: '正在读', code: ['PullRequestsPage'], note: '第一次打开时才有。以后先显示上次读到的，顶上写着是什么时候的，在后台读新的。', make: () => pulls({ pulls: 'loading' }, (s) => { s.projects[0].prs = [] }) },
+    { id: 'pr-partly', title: '只读到了一部分', code: ['PullRequestsPage'], note: '几个仓库里有不在 GitHub 上的，或者你的账号打不开的，别的照常列，在下面写明少了哪个、为什么。你 fork 出来的仓库也写在这里：它的 PR 都在原来的仓库里。', make: () => pulls({ prNotes: ['shop-api is on git.example.com. Only pull requests on GitHub are shown here.'] }, (s, item) => { s.projects[0].prs = SHOP_PRS.filter(({ repo }) => repo === 'shop-web'); item.prs = ['shop-web#42'] }) },
+    { id: 'pr-none', title: '一个 PR 也没有', code: ['PullRequestsPage', 'EmptyState'], note: '侧栏的入口一直都在。会话里没有 PR 时，顶栏就没有按钮。', make: () => pulls({}, (s) => { s.projects[0].prs = [] }) },
+    { id: 'pr-no-gh', title: '没装 gh', code: ['PullRequestSetup'], note: '写明装什么、在终端里运行什么。装好以后点 Try again。Windows 上没有 Homebrew，写 winget install --id GitHub.cli，装好以后要重启 App 才找得到。', make: () => pulls({ pulls: 'no-gh' }, (s) => { s.projects[0].prs = [] }) },
+    { id: 'pr-signed-out', title: '没登录 gh', code: ['PullRequestSetup'], note: '登录由 gh 自己处理，App 碰不到密码和 token。会话里点开的话，右边那一栏写的也是这些。', make: () => pulls({ pulls: 'signed-out' }, (s) => { s.projects[0].prs = [] }) },
+    { id: 'pr-elsewhere', title: '仓库不在 GitHub 上', code: ['PullRequestsPage', 'EmptyState'], note: '一个仓库都不在 GitHub 上，或者文件夹不是 git 仓库。别的网站以后一个个单独接。这样的会话里，顶栏也没有按钮。', make: () => pulls({ pulls: 'elsewhere' }, (s) => { s.projects[0].prs = [] }) },
+    { id: 'pr-old', title: '连不上，留着上次的', code: ['PullRequestsPage', 'PullRequestStatus'], note: '写明这是什么时候读的，不能让人以为是现在的。点 Try again 再读一次，读到了就换成新的。App 关掉再打开，也先显示上次的。', make: () => pulls({ prOld: '3:12 PM' }) },
+    { id: 'pr-chat-old', title: '会话里连不上', code: ['PullRequestButton', 'PullRequestPane'], note: '顶栏和右边的状态都变成灰色，因为已经说不准了，原因写在右边那一栏的最上面。', make: () => prChat({}, { prPane: true, prOld: '3:12 PM' }) },
+    { id: 'pr-failed', title: '第一次就读不出来', code: ['PullRequestSetup'], note: '没有上次的可以显示。要写明是没读出来，不能写成没有 PR。', make: () => pulls({ pulls: 'failed' }, (s) => { s.projects[0].prs = [] }) },
 
     /* ---------- 记忆 ---------- */
     { id: 'memory-list', title: '记忆页面', code: ['MemoryPage', 'Sidebar'], note: '从侧栏底部的 Memory 进来，整个项目共用。一条占一行，太长就换行显示。右边是最后一次修改的日期，几条互相冲突时，以时间最新的为准。点一条就能改，鼠标移上去，日期换成删除按钮。可以真的试：改完以后打开一个以前的会话，发一条消息，就会看到 Memory updated。', make: () => memory({ hover: 'memory,1' }) },
@@ -2074,7 +2368,7 @@ function begin(item) {
 /** 离开 Memory 或文档的页面，没保存的文字留到下次 */
 function leavePage() {
     if (s.memory) project().unsaved = s.edit
-    Object.assign(s, { memory: false, edit: null, deleted: null, moved: null, docMoved: null, docTaken: null, dropProblem: '', docs: '', skills: '', review: null, reviewFailed: false })
+    Object.assign(s, { memory: false, edit: null, deleted: null, moved: null, docMoved: null, docTaken: null, dropProblem: '', docs: '', skills: '', review: null, reviewFailed: false, pulls: '', pull: '', prPane: false })
 }
 /** 开始写一条。上一条改了还没保存的话，不换，光标回到那里 */
 function startEdit(at, text, shared = false) {
@@ -2123,6 +2417,21 @@ function keep(doc, title, text, more = {}) {
 }
 /** 文件在别处被改过的话，先把那边的存进历史，再盖上去 */
 const keepOutside = (doc) => (s.docOutside ? keep(doc, doc.title, s.docOutside, { when: 'Dec 24, 2026, 3:47 PM', by: 'Outside Agent Home' }) : doc)
+
+/** 刚开好的 PR，记在项目和这个会话上，检查跟着开始跑 */
+function opened({ key, into, title, draft }, git) {
+    const pr = { repo: key, n: 42, title: title.trim() || 'Show an error when a coupon has expired', branch: git.branch, into, draft, opened: 'Dec 24, 2026', when: 'Dec 24, 2026', checks: [], reviews: [], comments: [] }
+    project().prs = [pr, ...(project().prs ?? []).filter((item) => prKey(item) !== prKey(pr))]
+    currentChat(s).prs = [prKey(pr)]
+    recheck(key, git)
+}
+/** 推送以后检查重新跑一遍，过几秒都过了。假装的，真实的要等几分钟 */
+function recheck(key, git) {
+    const pr = git.pr && project().prs?.find((item) => prKey(item) === `${key}#${git.pr.n}`)
+    if (!pr) return
+    pr.checks = (pr.checks.length ? pr.checks : CHECKS).map(({ name, took }) => ({ name, took, result: 'running' }))
+    later(4000, () => { for (const check of pr.checks) check.result = 'passed' })
+}
 
 const DO = {
     menu: (name) => { s.menu = s.menu === name ? '' : name },
@@ -2191,7 +2500,7 @@ const DO = {
     /** 打开右边那一栏。第二个数是点了哪个文件，-1 是点了 Review */
     review: (at) => {
         const [i, file] = pair(at), { files } = currentChat(s).items[i], few = files.length <= 10
-        Object.assign(s, { review: i, reviewFailed: false, reviewed: Object.fromEntries(files.map((_, n) => [n, few || n === Math.max(file, 0) ? { shown: [] } : null])), jump: Math.max(file, 0) })
+        Object.assign(s, { review: i, prPane: false, reviewFailed: false, reviewed: Object.fromEntries(files.map((_, n) => [n, few || n === Math.max(file, 0) ? { shown: [] } : null])), jump: Math.max(file, 0) })
     },
     reviewFile: (i) => { s.reviewed[i] = s.reviewed[i] ? null : { shown: [] } },
     unfoldFile: (at) => { const [n, i] = pair(at); s.reviewed[n].shown.push(i) },
@@ -2231,18 +2540,42 @@ const DO = {
     push: (key) => {
         const git = gitOf(key)
         Object.assign(git, { pushing: true, problem: '' })
-        later(1200, () => Object.assign(git, { pushing: false, pushed: true, ahead: 0, said: git.shared ? `Pushed to ${git.branch}` : '' }))
+        later(1200, () => { Object.assign(git, { pushing: false, pushed: true, ahead: 0, said: git.shared ? `Pushed to ${git.branch}` : '' }); recheck(key, git) })
     },
     openPr: (key) => { s.dialog = newPr(key) },
     createPr: () => {
         const d = s.dialog, git = gitOf(d.key), next = (ms, change) => later(ms, () => { if (s.dialog === d) change() })
-        const create = () => { d.step = 'create'; next(900, () => { Object.assign(git, { ahead: 0, pushed: true, problem: '', pr: { n: 42, into: d.into } }); s.dialog = null }) }
+        const create = () => { d.step = 'create'; next(900, () => { Object.assign(git, { ahead: 0, pushed: true, problem: '', pr: { n: 42, into: d.into } }); opened(d, git); s.dialog = null }) }
         d.step = 'text'
         if (d.title.trim() && d.body.trim()) create()
         else next(1800, create)
     },
     /** 真实的会在浏览器里打开 */
     viewPr: () => {},
+
+    openPulls: () => { leavePage(); Object.assign(s, { pulls: 'list', c: -1 }) },
+    /** 再点一次就关掉 */
+    openPull: (key) => { s.pull = s.pull === key ? '' : key; s.fromTop = true },
+    allPulls: () => { s.pullsAll = true },
+    reloadPulls: () => { s.prSetup = ''; if (s.pulls) s.pulls = 'list' },
+    showPrs: () => { Object.assign(s, { prPane: !s.prPane, review: null }) },
+    closePrs: () => { Object.assign(s, { prPane: false, pull: '' }) },
+    foldPr: (key) => { const prs = prsOf(project(), currentChat(s)), i = prs.findIndex((pr) => prKey(pr) === key); s.prOpen[key] = !(s.prOpen[key] ?? (i === 0 && !prs[i].state)) },
+    allChecks: (key) => { s.prAll[`${key} checks`] = true },
+    allComments: (key) => { s.prAll[`${key} comments`] = true },
+    refreshPrs: () => { s.prBusy = true; later(900, () => Object.assign(s, { prBusy: false, prOld: '' })) },
+    /** 交给 Bot 去修：以你的名字发一条消息，带上检查的输出或者评论。在项目的列表里点的，先去那个会话。没发出去的字还在输入框里 */
+    askFix: (arg) => {
+        const [key, what] = arg.split(','), pr = project().prs.find((item) => prKey(item) === key)
+        if (s.pulls) { DO.chat(chatsOf(project(), pr)[0].at); Object.assign(s, { prPane: true, prOpen: { ...s.prOpen, [key]: true } }) }
+        // 窗口窄时右边那一栏盖住了聊天，先关掉，看得到 Bot 在做什么
+        if (size[0] < 1100) s.prPane = false
+        const item = currentChat(s), draft = item.text, failed = checkCount(pr, 'failed'), n = pr.comments.length
+        item.text = { checks: `Fix the failing checks on pull request #${pr.n}.`, comments: `Address the review comments on pull request #${pr.n}.`, conflict: `Resolve the conflicts between ${pr.branch} and ${pr.into}.` }[what]
+        DO.send()
+        item.text = draft
+        if (what !== 'conflict') item.items.push({ kind: 'sent', text: what === 'checks' ? `Sent with the output of ${countOf(failed, 'failed check')}` : `Sent with ${countOf(n, 'comment')}` })
+    },
 
     openDocs: () => { leavePage(); Object.assign(s, { docs: 'list', c: -1 }) },
     openDoc: (key) => { if (hasDraft(project(), key)) editDoc(key); else Object.assign(s, { docs: 'open', doc: key, docMoved: null, docTaken: null }) },
@@ -2297,7 +2630,7 @@ const DO = {
     saveSkills: () => { const { picked } = s.dialog; changeSkills(() => [...picked].sort()); s.dialog = null },
     dropSkill: (name) => changeSkills((list) => list.filter((item) => item !== name)),
 
-    openMemory: () => Object.assign(s, { memory: true, docs: '', skills: '', c: -1, edit: project().unsaved ?? null }),
+    openMemory: () => Object.assign(s, { memory: true, docs: '', skills: '', pulls: '', pull: '', prPane: false, c: -1, edit: project().unsaved ?? null }),
     addMemory: (place) => startEdit(project().memory.length, '', place === 'shared'),
     /** 挪到团队的或者自己的那一边。Bot 知道的内容没有变，所以不用再告诉它 */
     moveMemory: (i) => { const item = project().memory[i]; item.shared = !item.shared; Object.assign(s, { deleted: null, dropProblem: '', moved: { at: Number(i), shared: item.shared, text: item.text } }) },
@@ -2430,9 +2763,9 @@ const PAGES = [
     { id: 'shape', group: '基础', title: '形状和间距', note: '间距用 4 的倍数，同一类东西用同样的高度和间距。不用胶囊形按钮。靠细线和深浅区分层次，只有浮在内容上面的东西才有很淡的阴影。', body: () => `
         <section class="doc-group"><h2>圆角</h2><div class="app doc-panel"><div class="doc-specs">${shape(4, '4', '行内代码、打勾的方框')}${shape(6, '6', '图标按钮、文字按钮')}${shape(8, '8', '按钮、列表行、菜单项')}${shape(12, '12', '卡片、代码块、菜单、对话框')}${shape(14, '14', '输入框')}</div></div></section>
         <section class="doc-group"><h2>阴影</h2><div class="app doc-panel"><div class="doc-specs">${shadow('#0000000f', '输入框')}${shadow('#00000018', '菜单')}${shadow('#00000024', '对话框')}</div></div></section>
-        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400，选 Skill 的高 640'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['Docs、Memory 和 Skills 入口', '高 34'], ['Docs、Memory 和 Skills 页面', '内容最宽 720，和聊天内容一样'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
+        <section class="doc-group"><h2>尺寸</h2>${table(['部分', '尺寸'], [['窗口', '默认 1200 × 800，最小 800 × 500'], ['侧栏', '宽 264'], ['顶栏', '高 52'], ['聊天内容、输入框', '最宽 720'], ['用户的消息', '最宽 560'], ['对话框', '宽 520，删除确认宽 400，选 Skill 的高 640'], ['项目名', '高 36'], ['Bot、会话', '高 34、30'], ['Pull requests、Docs、Memory 和 Skills 入口', '高 34'], ['Pull requests、Docs、Memory 和 Skills 页面', '内容最宽 720，和聊天内容一样'], ['右边看改动和 PR 的一栏', '占侧栏以外的 56%'], ['按钮', '高 32，空白页正中的高 36'], ['输入框里的按钮', '权限和模型高 28，发送 30 × 30']])}</section>` },
     { id: 'icon', group: '基础', title: '图标和动效', code: ['icons'], note: '线条图标，画在 16 × 16 里，线宽 1.5，颜色跟随旁边的文字。小按钮里的缩到 14。不用 emoji。Bot 用的小机器人见“Bot 的图标”。', body: () => `
-        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['doc', '文档'], ['memory', '记忆'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
+        <section class="app doc-panel"><div class="doc-specs">${[['up', '发送'], ['stop', '停止'], ['plus', '新建、添加'], ['x', '去掉、步骤失败'], ['circle', '步骤还没开始'], ['spinner', '正在进行'], ['shield', '权限'], ['right', '展开、收起'], ['check', '完成、选中'], ['folder', '文件夹'], ['doc', '文档'], ['memory', '记忆'], ['trash', '删除'], ['updown', '点开可以换'], ['settings', '设置'], ['pull', 'PR'], ['pullDraft', '草稿 PR'], ['pullMerged', '合并了的 PR'], ['pullClosed', '关掉的 PR'], ['pullConflict', '有冲突的 PR'], ['refresh', '重新读'], ['out', '在浏览器里打开']].map(([name, use]) => `<figure class="doc-icon">${icon(name)}<figcaption class="doc-meta">${use}</figcaption></figure>`).join('')}</div></section>
         <section class="doc-group"><h2>动效</h2><p>只用来说明变化。系统开启“减弱动态效果”时，菜单直接出现，加载图标转得更慢。</p>${table(['什么时候', '怎么动'], [['悬停', '底色在 150ms 内变化'], ['菜单出现', '180ms，从下方 4px 处移上来并淡入'], ['正在进行', '加载图标一直转，这是唯一的循环动画']])}</section>` },
 
     { id: 'button', group: '组件', title: '按钮', code: ['Dialog', 'EmptyState', 'Composer'], note: '每个窗口里最多一个主按钮。按钮上写清楚做什么，比如 Create project、Delete bot。', body: () => [
@@ -2502,6 +2835,24 @@ const PAGES = [
             specs('没提交成', '填好的都还在。', Object.keys(COMMIT_PROBLEM).map((problem) => spec({ hook: '仓库自己的检查没通过', message: 'agent 没写出来，比如没有登录、用量用完了', name: 'git 里没有设名字和邮箱', taken: '分支重名', badName: '不能用作分支的名字', changed: '窗口开着的时候文件或者分支又变了，列表会换成新的', failed: '别的原因，下面是 git 的原话' }[problem], commit(problem === 'taken' || problem === 'badName' ? web : { ...own, files: mine(WEB_FILES) }, { problem, name: problem === 'taken' ? 'coupon-page' : problem === 'badName' ? 'coupon page' : '', output: problem === 'hook' ? HOOK_OUTPUT : problem === 'failed' ? 'error: gpg failed to sign the data\nfatal: failed to write commit object' : '' }), 'wide'))),
             specs('提交的窗口，别的样子', '', [spec('没有远程仓库', commit({ ...own, local: true, files: mine(WEB_FILES) }), 'wide'), spec('已经有 PR，要推送', commit({ ...own, pr: { n: 42, into: 'main' }, files: mine(WEB_FILES) }, { push: true }), 'wide'), spec('在公司自己搭的网站上', commit({ ...own, ...COMPANY, files: mine(WEB_FILES) }, { push: true }), 'wide')]),
             specs('开 PR 的窗口', '只有 GitHub 的仓库有，别的在浏览器里开。', [spec('草稿，自己写的标题', pr({ draft: true, title: 'Add a coupon page', into: 'dev' }), 'wide'), spec('正在写说明，还有文件没提交', pr({ step: 'text' }, { ahead: 1, files: mine(WEB_FILES.slice(0, 1)) }), 'wide'), spec('正在开，停不下来，可以先关掉窗口', pr({ step: 'create' }), 'wide'), spec('没开成，写 GitHub 的原话', pr({ failure: 'GitHub could not create it: You do not have permission to create pull requests in this repository.' }), 'wide')]),
+        ].join('')
+    } },
+    { id: 'pr-parts', group: '组件', title: '看 PR 的检查和审查', code: ['PullRequestButton', 'PullRequestStatus', 'PullRequestPane', 'PullRequestsPage', 'PullRequestSetup', 'Sidebar'], note: '绿是过了，红是没过或者有冲突，橙是等你处理：有人要你改，或者请你审。别人开的 PR 上，要求改不用橙色，因为不用你处理。每一种都有字，不只靠颜色。', body: () => {
+        const demo = { name: 'Shop', folders: ['shop-web', 'shop-api'], prs: SHOP_PRS, bots: [demoBot({ chats: [demoChat({ prs: ['shop-web#42'] })] })] }, one = { ...demo, folders: ['shop-web'] }
+        const top = (label, more, opts, extra = []) => spec(label, prButton([{ ...COUPON_PR, ...QUIET, ...more }, ...extra], opts))
+        const row = (label, pr, opts, project = demo) => spec(label, `<div class="mem-list">${prRow(pr, project, opts)}</div>`, 'wide')
+        const says = (results) => ({ ...COUPON_PR, checks: checked(results) }), wide = (label, html) => spec(label, html, 'wide')
+        const look = (label, more) => { const pr = { ...COUPON_PR, ...QUIET, ...more }; return spec(label, `<span class="pr-state s13">${prIcon(pr)}${prState(prStatus(pr).slice(0, 2))}</span>`) }
+        return [
+            specs('PR 的图标', '形状说它是哪一种，颜色跟着最要紧的那个状态：红是有问题，橙是等你处理，绿是好了，灰是在等或者不用管。列表、会话顶上和右边那一栏都用它，旁边一定有字。', [['有冲突', { conflict: true }], ['检查没过', { checks: checked({ lint: 'failed' }) }], ['有人要求改', { reviews: [{ who: 'anacosta', said: 'changes' }] }], ['请你审', { by: 'liwei', reviews: [{ who: 'you', said: 'asked' }] }], ['批准了', GOOD], ['检查过了', { checks: checked() }], ['合并了', { state: 'merged' }], ['正在跑', { checks: checked({ lint: 'running' }) }], ['等别人审', { reviews: [{ who: 'liwei', said: 'asked' }] }], ['草稿', { draft: true }], ['没合并就关掉了', { state: 'closed' }]].map((args) => look(...args))),
+            specs('会话顶上的入口', '只写最要紧的一个状态，先后顺序是：有冲突、检查没过、要求改、正在跑、有评论、草稿、等人审、批准了、检查过了。', [['有冲突', { conflict: true }], ['检查没过', { checks: checked({ lint: 'failed' }) }], ['检查被取消了', { checks: checked({ lint: 'cancelled' }) }], ['有人要求改', { reviews: [{ who: 'anacosta', said: 'changes' }] }], ['正在跑', { checks: checked({ lint: 'running' }) }], ['有评论没解决', { comments: COUPON_COMMENTS }], ['草稿', { draft: true }], ['等人审', { reviews: [{ who: 'liwei', said: 'asked' }] }], ['批准了', GOOD], ['检查过了，没请人审', { checks: checked() }], ['没有检查，没请人审', {}], ['合并了', { state: 'merged' }], ['没合并就关掉了', { state: 'closed' }], ['有两个，写最要紧的', { checks: checked() }, {}, [{ ...EXPIRY_PR, conflict: true }]], ['右边打开以后', { checks: checked({ lint: 'failed' }) }, { open: true }], ['悬停', { checks: checked({ lint: 'failed' }) }, { cls: 'is-hover' }], ['连不上，还是上次的', { checks: checked({ lint: 'failed' }) }, { old: '3:12 PM' }], ['还没读到', { unread: true }]].map((args) => top(...args))),
+            specs('侧栏底部的入口', '放在 Docs 上面，原来三个的位置不变。右边只数你自己开的里面要处理的，没有就不写。侧栏的会话上不标。', [['默认', {}], ['有一个要处理', { end: toFix(SHOP_PRS) }], ['悬停', { cls: 'is-hover', end: toFix(SHOP_PRS) }], ['停在这个页面', { selected: true, end: toFix(SHOP_PRS) }]].map(([label, opts]) => spec(label, inSide(assetRow('pull', opts) + assetRow('doc')), 'side-wide'))),
+            specs('列表里的一行', '放不下就换行，不藏起来。能跳到会话的，右边有 Open chat。', [row('你开的，有会话', COUPON_PR), row('悬停', COUPON_PR, { cls: 'is-hover' }), row('正点开着', COUPON_PR, { selected: true }), row('没有会话', DRAFT_PR), row('别人开的，请你审', OTHERS_PRS[0]), row('别人开的，要求改不用橙色', OTHERS_PRS[1]), row('没有检查，没人审', { ...ROUNDING_PR, ...QUIET }), row('项目里只有一个仓库', ROUNDING_PR, {}, one)]),
+            specs('检查', '没过的在最前面，然后是取消的、正在跑的，过了的在最后。取消了不算过。', [['有没过的', { lint: 'failed', 'test (windows)': 'failed' }], ['正在跑', { 'test (macos)': 'running', build: 'waiting' }], ['有取消的和跳过的', { 'test (windows)': 'cancelled', preview: 'skipped' }], ['都过了', {}], ['过了，有跳过的', { preview: 'skipped' }]].map(([label, results]) => wide(label, checksPart(says(results), ''))).concat(wide('收起来的点开以后', checksPart(says({}), '', true)), wide('没有检查', checksPart({ checks: [] }, '')))),
+            specs('审查和评论', '每个人只写最后一次的结果，写了话的也列出来。评论先列 5 条，字多的只显示前三行。', [wide('有人要求改', reviewsPart(COUPON_PR)), wide('批准了', reviewsPart({ ...COUPON_PR, ...GOOD })), wide('没有请人审', reviewsPart({ reviews: [] })), wide('没解决的评论', commentsPart(COUPON_PR, '<button class="btn s13 cut">Ask Frontend to fix</button>')), wide('还没读到写了什么', pullPart('Comments', '2 unresolved', 't2', `<div class="pull-row t3">${icon('spinner', 'spin')}Reading 2 comments from GitHub</div>`)), wide('连不上，不知道写了什么', pullPart('Comments', '2 unresolved', 't2', '<div class="pull-row t3">What they say could not be read. Try again, or open them on GitHub.</div>')), wide('要求改了，没有留下评论', reviewsPart({ ...COUPON_PR, comments: [] }, '<button class="btn s13 cut">Ask Frontend to fix</button>')), wide('有很多条', commentsPart({ ...COUPON_PR, comments: Array.from({ length: 8 }, (_, i) => COUPON_COMMENTS[i % 2]) }, ''))]),
+            specs('交给 Bot 以后', '发出去的那句话下面的一行小字。读不到输出或者评论时照样发，写明没有带上，Bot 会自己去看。', ['Sent with the output of 2 failed checks', 'Sent with 2 comments', 'Sent without the output of the failed checks, which could not be read', 'Sent without the comments, which could not be read'].map((text) => spec('', `<div class="notice t3">${text}</div>`))),
+            specs('右边那一栏上面的话', '', [['Bot 正在干活，按钮不能点', {}, { running: true }], ['改好了，还没提交', {}, { git: { 'shop-web': { branch: 'coupon-page', ahead: 0, files: WEB_LEFT } } }], ['提交了，还没推送', {}, { git: { 'shop-web': { branch: 'coupon-page', ahead: 1, files: [] } } }], ['文件夹在别的分支上', { away: 'main' }, {}], ['要换分支，但是别的会话正在那里干活', { away: 'main', taken: true }, {}], ['草稿，还没请人审', { draft: true, ...QUIET }, {}], ['没合并就关掉了', { state: 'closed', closedOn: 'Dec 24, 2026' }, {}]].map(([label, pr, more]) => wide(label, `<div style="margin:-20px -20px -28px">${pullDetails({ ...COUPON_PR, comments: [], reviews: [], checks: checked({ lint: 'failed' }).slice(0, 1), ...pr }, demo, { bot: demoBot(), item: demoChat(more), others: [], here: true }).replace('class="pull"', 'class="pull" style="padding:20px 20px 28px"')}</div>`))),
+            specs('看不了的时候', '在会话里点开时，右边那一栏也是这些。', Object.keys(PR_SETUP).map((why) => wide({ 'no-gh': '没装 gh', 'signed-out': '没登录 gh', failed: '第一次就读不出来' }[why], prSetup(why)))),
         ].join('')
     } },
     { id: 'memory-parts', group: '组件', title: '记忆', code: ['MemoryPage', 'Sidebar', 'ChatView'], note: '一条记忆就是一行字，所以不用对话框，在列表里直接改。', body: () => [
@@ -2597,16 +2948,17 @@ function draw() {
     // 只有能打字的才有光标位置，按钮和下拉框没有
     const caret = held?.matches('input, textarea') ? [held.selectionStart, held.selectionEnd] : null
     const wasOpen = Boolean(win.querySelector('.dialog')), listAt = win.querySelector('.dialog.pick .list')?.scrollTop ?? 0, dialogAt = ['.dialog', '.choose'].map((name) => win.querySelector(name)?.scrollTop ?? 0), before = win.querySelector('.mem-list')?.closest('.scroll').scrollTop ?? 0
-    const place = [s.p, s.memory, s.docs, s.skills, s.doc, s.gone].join(), samePage = win.dataset.place === place
+    const place = [s.p, s.memory, s.docs, s.skills, s.pulls, s.doc, s.gone].join(), samePage = win.dataset.place === place
     win.dataset.place = place
     const filesAt = win.querySelector('.review .files')?.scrollTop ?? 0
     win.innerHTML = windowHtml(s)
     // 右边那一栏停在原处；从卡片里点了一个文件的话，滚到它那里
     const files = win.querySelector('.review .files')
-    if (files) files.scrollTop = s.jump === undefined ? filesAt : files.children[s.jump]?.offsetTop - files.offsetTop
+    if (files) files.scrollTop = s.fromTop ? 0 : s.jump === undefined ? filesAt : files.children[s.jump]?.offsetTop - files.offsetTop
     delete s.jump
+    delete s.fromTop
     const scroll = win.querySelector('.scroll')
-    if ((s.memory || s.docs || s.skills) && scroll && samePage) scroll.scrollTop = before
+    if ((s.memory || s.docs || s.skills || s.pulls) && scroll && samePage) scroll.scrollTop = before
     // 打勾以后列表停在原处；搜索的字变了就从头看起，见 input 里的处理
     const picking = win.querySelector('.dialog.pick .list')
     if (picking) picking.scrollTop = listAt

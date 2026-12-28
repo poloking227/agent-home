@@ -1,10 +1,12 @@
-import type { Bot, DiffLine, PermissionMode, PermissionOption, RepositoryState } from '@agent-home/core'
+import type { Bot, DiffLine, PermissionMode, PermissionOption, ProjectPullRequests, PullRequestFix, RepositoryState } from '@agent-home/core'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AGENTS } from '../agents'
 import { folderName } from '../bridge'
 import { isWaitingForUser, type ChatItem, type SessionView } from '../chat/chatState'
 import { BLOCKED, canCommit, changedInChat, isChangedInChat } from '../chat/repositoryView'
 import { useRepositories } from '../chat/useRepositories'
+import { describeSent, fixMessage, pullsOfChat, type ChatPull } from '../pulls/pullRequestView'
+import { describePlace, mustWait, NARROW_WIDTH } from '../pulls/pullRequestPlace'
 import { BotAvatar } from './BotAvatar'
 import { ChangesCards, type ChangesItem } from './ChangesCards'
 import { ChangesPane } from './ChangesPane'
@@ -15,7 +17,9 @@ import { ErrorText } from './ErrorText'
 import { SpinnerIcon } from './icons'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
+import { PullRequestButton } from './PullRequestButton'
 import { PullRequestDialog } from './PullRequestDialog'
+import { PullRequestPane, type PullChat } from './PullRequestPane'
 import { SavedRows } from './SavedRows'
 import { ThoughtBlock } from './ThoughtBlock'
 import { ToolCallGroup } from './ToolCallRow'
@@ -29,7 +33,8 @@ type ChatViewProps = {
     /** 上次离开时没发出去的文字，和它变化时的通知。只在打开时读一次 */
     initialText: string
     onTextChange: (text: string) => void
-    onSend: (text: string) => void
+    /** fix 是点了按钮让 bot 去修一个 PR */
+    onSend: (text: string, fix?: PullRequestFix) => void
     onStop: () => void
     /** 启动失败后再试一次 */
     onRetry: () => void
@@ -51,13 +56,31 @@ type ChatViewProps = {
     onChangePermissionMode: (mode: PermissionMode) => void
     onChangeModel: (modelId: string) => void
     onChangeEffort: (effortId: string) => void
+    pulls: ChatPulls
+}
+
+/** 看这个会话的 PR 要用的 */
+export type ChatPulls = {
+    /** 还没读出上次存着的时没有 */
+    data: ProjectPullRequests | undefined
+    busy: boolean
+    /** 右边那一栏开着。由 App 记着：从项目的列表里点过来时，一开始就是打开的。expand 是先展开哪一个 */
+    open: { expand?: string } | null
+    onToggle: (open: boolean) => void
+    onRefresh: () => void
+    /** 推送完了，或者开好了 PR */
+    onPushed: () => void
+    /** 别的会话也做过它 */
+    otherChats: (key: string) => PullChat[]
+    /** 别的会话正在这个文件夹里干活 */
+    isTaken: (folder: string) => boolean
 }
 
 /** 离底部不超过这么多像素，就算用户"在底部"，新内容来了自动跟着滚 */
 const NEAR_BOTTOM_PX = 80
 
 /** 右侧聊天区：顶栏 + 聊天记录 + 输入框。还没发过消息时，中间显示的是 bot 的介绍，也就是 bot 的页面。显示的全部内容都来自 props 里的 session */
-export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onMoveMemory, onOpenDoc, onLoadChange, onUndoChanges, onChangePermissionMode, onChangeModel, onChangeEffort }: ChatViewProps) {
+export function ChatView({ session, bot, onEditBot, initialText, onTextChange, onSend, onStop, onRetry, onStartOver, onReload, onChoosePermission, onUndoMemory, onMoveMemory, onOpenDoc, onLoadChange, onUndoChanges, onChangePermissionMode, onChangeModel, onChangeEffort, pulls }: ChatViewProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
     // 是否跟着新内容滚动。用户往上翻就停下，翻回底部再继续。它不影响显示，所以用 ref 而不是 state
     // bot 的页面要从头看起，职责可能很长，所以一开始不跟；发出消息后下面会改成 true
@@ -73,6 +96,10 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     const [publishing, setPublishing] = useState<{ kind: 'commit' | 'pull-request'; folder: string; repo?: string; state: RepositoryState } | null>(null)
     /** 第几次点 Commit。要先读一下仓库，读的时候又点了另一个仓库的，前一次不算 */
     const startingRef = useRef(0)
+    const ownPulls = pulls.data && !session.draft ? pullsOfChat(pulls.data, session.sessionId) : []
+    /** 右边只有一栏，看改动的时候先不看它 */
+    const isPullsOpen = pulls.open !== null && ownPulls.length > 0 && !review
+    const isPaneOpen = review !== null || isPullsOpen
 
     const last = session.items.at(-1)
 
@@ -106,10 +133,28 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
 
     // 窗口窄时，关掉以后聊天才重新显示出来，这时焦点才放得回去
     useEffect(() => {
-        if (review) return
+        if (isPaneOpen) return
         if (openerRef.current instanceof HTMLElement) openerRef.current.focus({ preventScroll: true })
         openerRef.current = null
-    }, [review])
+    }, [isPaneOpen])
+
+    function togglePulls() {
+        openerRef.current = document.activeElement
+        setReview(null)
+        pulls.onToggle(!isPullsOpen)
+    }
+
+    /** 交给这个会话的 bot 去修 */
+    function askFix({ pr }: ChatPull, what: PullRequestFix['what']) {
+        onSend(fixMessage(pr, what), { key: pr.key, what })
+        // 窗口窄时这一栏盖住了聊天，先关掉，看得到 bot 在做什么
+        if (window.innerWidth < NARROW_WIDTH) pulls.onToggle(false)
+    }
+
+    /** branch 是用户看到的，或者刚提交到的分支 */
+    async function push(folder: string, branch: string) {
+        if (await repositories.push(folder, branch)) pulls.onPushed()
+    }
 
     /** 每个仓库最新的那张卡片，只有它写着现在的样子，也只能从那里提交。键是仓库的文件夹 */
     const newestCards = new Map(session.items.flatMap((item) => (item.kind === 'changes' ? [[item.change.folder, item.id]] : [])))
@@ -130,7 +175,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
     const agentName = AGENTS[session.agentId].name
 
     const chat = (
-        <main className={`flex min-w-0 flex-1 flex-col ${review ? 'max-[1100px]:hidden' : ''}`}>
+        <main className={`flex min-w-0 flex-1 flex-col ${isPaneOpen ? 'max-[1100px]:hidden' : ''}`}>
             <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-6 [-webkit-app-region:drag]">
                 <span className="min-w-0 truncate font-medium">{session.draft ? bot.name : session.title}</span>
                 <span title={session.folders.join('\n')} className="max-w-2/5 shrink-0 truncate text-ink-3">
@@ -146,6 +191,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         Edit bot
                     </button>
                 )}
+                {pulls.data && <PullRequestButton prs={ownPulls.map(({ pr }) => pr)} open={isPullsOpen} old={pulls.data.problem !== undefined} onToggle={togglePulls} />}
             </header>
 
             {/* scrollbar-gutter：两边都给滚动条留位置，出现滚动条时内容不会左移，始终和输入框对齐 */}
@@ -171,6 +217,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                     items={group.items}
                                     onReview={({ id }, file) => {
                                         openerRef.current = document.activeElement
+                                        pulls.onToggle(false)
                                         setReview({ changeId: id, file })
                                     }}
                                     onUndo={({ id, undone }) => onUndoChanges(id, Boolean(undone))}
@@ -178,7 +225,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                     onCommit={(item) => void startCommit(item)}
                                     onPush={({ change }) => {
                                         const branch = repositories.views.get(change.folder)?.state?.branch
-                                        if (branch !== undefined) void repositories.push(change.folder, branch)
+                                        if (branch !== undefined) void push(change.folder, branch)
                                     }}
                                     onCreatePullRequest={({ change: { folder, repo } }) => {
                                         const { pr, state } = repositories.views.get(folder) ?? {}
@@ -265,6 +312,38 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     blocked={reviewedRepository?.view.blocked && BLOCKED[reviewedRepository.view.blocked]}
                 />
             )}
+            {pulls.data && isPullsOpen && (
+                <PullRequestPane
+                    data={pulls.data}
+                    items={ownPulls.map((item) => {
+                        const { pr, place } = item
+                        const state = repositories.views.get(place.folder)?.state
+                        const canFix = pr.by === undefined && session.status !== 'failed' && session.history === undefined
+                        const isHere = state?.branch === pr.branch
+                        const changed = isHere ? changedInChat(session.items, place.folder) : new Set<string>()
+                        const where = { branch: state?.branch ?? place.branch, taken: pulls.isTaken(place.folder) }
+                        return {
+                            pr,
+                            fixer: canFix ? { name: bot.name, busy: session.running, wait: mustWait(pr, where), onFix: (what) => askFix(item, what) } : undefined,
+                            notes: session.running
+                                ? []
+                                : describePlace(pr, {
+                                      folder: folderName(place.folder),
+                                      ...where,
+                                      bot: canFix ? bot.name : undefined,
+                                      uncommitted: isHere ? state.files.filter((file) => isChangedInChat(file, changed)).length : 0,
+                                      ahead: isHere ? state.ahead : 0,
+                                  }),
+                            chats: pulls.otherChats(pr.key),
+                        }
+                    })}
+                    inChat
+                    expand={pulls.open?.expand}
+                    busy={pulls.busy}
+                    onRefresh={pulls.onRefresh}
+                    onClose={() => pulls.onToggle(false)}
+                />
+            )}
             {publishing?.kind === 'commit' && publishedState && (
                 <CommitDialog
                     key={publishing.folder}
@@ -275,9 +354,9 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     agentName={agentName}
                     onRefresh={() => repositories.refresh(publishing.folder)}
                     pullRequest={publishedView?.pr?.how === 'app' && !publishedView.pr.pr?.merged ? publishedView.pr.pr?.number : undefined}
-                    onCommitted={(push, branch) => {
+                    onCommitted={(isPushing, branch) => {
                         setPublishing(null)
-                        void (push && branch !== undefined ? repositories.push(publishing.folder, branch) : repositories.finishCommit(publishing.folder))
+                        void (isPushing && branch !== undefined ? push(publishing.folder, branch) : repositories.finishCommit(publishing.folder))
                     }}
                     onClose={() => setPublishing(null)}
                 />
@@ -295,6 +374,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                     onCreated={() => {
                         setPublishing(null)
                         void repositories.refresh(publishing.folder)
+                        pulls.onPushed()
                     }}
                     onClose={() => {
                         setPublishing(null)
@@ -388,6 +468,8 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
             return <div className="text-center text-xs text-ink-3">Docs updated</div>
         case 'skills':
             return <div className="text-center text-xs text-ink-3">Skills updated</div>
+        case 'fix-sent':
+            return <div className="text-center text-xs text-ink-3">{describeSent(item)}</div>
         case 'not-recorded':
             return <div className="text-center text-xs text-ink-3">The changes {item.repo !== undefined && `to ${item.repo} `}in this turn could not be recorded</div>
         default: {

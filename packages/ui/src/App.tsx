@@ -1,7 +1,7 @@
-import type { Bot, FoundDoc, Project } from '@agent-home/core'
+import type { Bot, FoundDoc, Project, PullRequestFix, PullRequestInfo } from '@agent-home/core'
 import { useEffect, useRef, useState } from 'react'
 import { AGENTS } from './agents'
-import { diffChange, findDoc, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
+import { diffChange, findDoc, folderName, listBots, listDeletedDocs, listProjects, listSessions } from './bridge'
 import { isWaitingForUser, type SessionView } from './chat/chatState'
 import { useSessions } from './chat/useSessions'
 import { BotDialog } from './components/BotDialog'
@@ -12,12 +12,17 @@ import { EmptyState } from './components/EmptyState'
 import { MemoryPage } from './components/MemoryPage'
 import { ProjectDialog } from './components/ProjectDialog'
 import { ProjectMenu } from './components/ProjectMenu'
+import type { PaneItem, PullChat } from './components/PullRequestPane'
+import { PullRequestsPage } from './components/PullRequestsPage'
 import { Sidebar, type Asset } from './components/Sidebar'
 import { SkillsPage } from './components/SkillsPage'
 import { DocDrafts } from './docs/docDraft'
 import { refOf } from './docs/docRef'
 import { readLastPlace, saveLastPlace } from './lastPlace'
 import type { MemoryEdit } from './memory/memoryEdit'
+import { describePlace, mustWait, NARROW_WIDTH, overlaps } from './pulls/pullRequestPlace'
+import { countToFix, fixMessage } from './pulls/pullRequestView'
+import { usePullRequests } from './pulls/usePullRequests'
 
 /** 聊天里点了团队的一篇文档，历史还留着，但是现在打不开的原因 */
 const HIDDEN_DOC: Record<NonNullable<FoundDoc['hidden']>, string> = {
@@ -26,7 +31,7 @@ const HIDDEN_DOC: Record<NonNullable<FoundDoc['hidden']>, string> = {
 }
 
 /**
- * 整个界面的根组件：管项目，以及当前显示哪个项目、哪个 bot、哪个会话，还是项目的 Docs、Memory 或 Skills 页面。会话的数据和操作在 useSessions 里。
+ * 整个界面的根组件：管项目，以及当前显示哪个项目、哪个 bot、哪个会话，还是项目的 Pull requests、Docs、Memory 或 Skills 页面。会话的数据和操作在 useSessions 里。
  * 子组件只负责显示，用户的操作通过 onXxx 回调传回这里。
  */
 export function App() {
@@ -44,8 +49,12 @@ export function App() {
     const unsentRef = useRef(new Map<string, string>())
     /** 打开的会话（SessionView.id）；null 表示停在 bot 自己的页面，那里用的是草稿会话 */
     const [openSessionId, setOpenSessionId] = useState<string | null>(null)
-    /** 正在看项目的 Docs、Memory 或 Skills 页面；null 表示都不是，在看 bot 或会话 */
+    /** 正在看项目的 Pull requests、Docs、Memory 或 Skills 页面；null 表示都不是，在看 bot 或会话 */
     const [asset, setAsset] = useState<Asset | null>(null)
+    /** 在 Pull requests 页面上点开的是哪一个，PullRequestInfo.key */
+    const [openPull, setOpenPull] = useState<string | null>(null)
+    /** 哪个会话（SessionView.id）的右边打开着它的 PR，expand 是先展开哪一个 */
+    const [chatPulls, setChatPulls] = useState<{ id: string; expand?: string } | null>(null)
     /** 第几次点侧栏的 Docs（或者聊天里的文档），用作页面的 key：每点一次都重新开始，就算正在看某一篇。start 是从哪一页开始，没有就是列表 */
     const [docsVisit, setDocsVisit] = useState<{ count: number; start?: DocsStart }>({ count: 0 })
     /** 每个项目没保存的文档，键是项目的 id。和 unsentRef 一样，关掉 App 就没了 */
@@ -63,6 +72,15 @@ export function App() {
     const bot = bots.find((item) => item.id === botId)
     const ownSessions = chat.sessions.filter((session) => session.projectId === projectId)
     const session = ownSessions.find((item) => (openSessionId === null ? item.draft && item.botId === botId : item.id === openSessionId))
+
+    const isChatShown = asset === null && session !== undefined && !session.draft
+    const pulls = usePullRequests(project, {
+        chat: isChatShown ? session.sessionId : undefined,
+        running: isChatShown && session.running,
+        chatOpen: isChatShown && chatPulls?.id === session.id,
+        page: asset === 'pulls',
+        opened: asset === 'pulls' ? (openPull ?? undefined) : undefined,
+    })
 
     // 打开 App 时读一次项目。开发模式下 React 会故意执行两遍，isCurrent 让第一遍的结果作废，否则会启动两个 agent
     useEffect(() => {
@@ -138,13 +156,66 @@ export function App() {
         chat.openDraft(next, nextBot)
     }
 
-    /** 打开项目的 Docs、Memory 或 Skills 页面。草稿不留着：回到 bot 的页面时会重新启动，那时带上的就是新的记忆、文档和 skill */
+    /** 打开项目的 Pull requests、Docs、Memory 或 Skills 页面。草稿不留着：回到 bot 的页面时会重新启动，那时带上的就是新的记忆、文档和 skill */
     function openAsset(next: Asset, start?: DocsStart) {
         cancelOpening()
         chat.remove((item) => item.draft)
         setOpenSessionId(null)
         setAsset(next)
+        setOpenPull(null)
         if (next === 'docs') setDocsVisit(({ count }) => ({ count: count + 1, start }))
+    }
+
+    /** 打开一个会话，返回它的聊天记录什么时候读完 */
+    function openSession(item: SessionView): Promise<void> {
+        cancelOpening()
+        chat.remove((item) => item.draft)
+        setBotId(item.botId)
+        setOpenSessionId(item.id)
+        setAsset(null)
+        saveLastPlace({ projectId: item.projectId, botId: item.botId })
+        return chat.loadHistory(item.id)
+    }
+
+    /** 做过一个 PR 的会话，最近聊过的在前 */
+    function sessionsOfPull(key: string): SessionView[] {
+        const ids = pulls.data?.chats.filter((item) => item.key === key).map(({ sessionId }) => sessionId) ?? []
+        return ownSessions.filter(({ sessionId }) => sessionId !== undefined && ids.includes(sessionId)).sort((a, b) => b.updatedAt - a.updatedAt)
+    }
+
+    function toPullChats(sessions: SessionView[]): PullChat[] {
+        return sessions.flatMap((item) => {
+            const owner = bots.find(({ id }) => id === item.botId)
+            return owner ? [{ id: item.id, title: item.title, bot: owner, onOpen: () => void openSession(item) }] : []
+        })
+    }
+
+    /** 除了这个会话，还有别的会话正在这个文件夹里干活。别的项目也可能用着同一个文件夹 */
+    function isTaken(folder: string, sessionId: string | undefined): boolean {
+        return chat.sessions.some((item) => item.running && item.sessionId !== sessionId && item.folders.some((own) => overlaps(own, folder)))
+    }
+
+    /** 在项目的列表里点了让 bot 去修：先到那个会话，再发出去 */
+    async function askFixIn(item: SessionView, pr: PullRequestInfo, what: PullRequestFix['what']) {
+        // 窗口窄时右边那一栏会盖住聊天，看不到 bot 在做什么
+        setChatPulls(window.innerWidth < NARROW_WIDTH ? null : { id: item.id, expand: pr.key })
+        await openSession(item)
+        chat.send(item.id, fixMessage(pr, what), { key: pr.key, what })
+    }
+
+    /** 项目的列表里点开的一个。交给最近聊过的那个会话去修 */
+    function pullItemOf(pr: PullRequestInfo): PaneItem {
+        const sessions = sessionsOfPull(pr.key)
+        const [latest] = sessions
+        const owner = bots.find(({ id }) => id === latest?.botId)
+        const place = pulls.data?.chats.find((item) => item.key === pr.key && item.sessionId === latest?.sessionId)
+        const where = { branch: place?.branch, taken: place !== undefined && isTaken(place.folder, latest?.sessionId) }
+        return {
+            pr,
+            fixer: pr.by === undefined && latest && owner && latest.status !== 'failed' ? { name: owner.name, busy: latest.running, wait: mustWait(pr, where), onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
+            notes: place && !latest?.running ? describePlace(pr, { folder: folderName(place.folder), ...where, bot: owner?.name, uncommitted: 0, ahead: 0 }) : [],
+            chats: toPullChats(sessions),
+        }
     }
 
     /**
@@ -192,6 +263,7 @@ export function App() {
         setProjects((prev) => (prev ?? []).map((item) => (item.id === changed.id ? changed : item)))
         // 草稿是用原来的文件夹、按原来有没有共享启动的，变了就换一个新的；已经聊过的会话不受影响
         if (sharingChanged) setSharingChanges((count) => count + 1)
+        setOpenPull(null)
         // Docs 页面要是跟着重新开始，从列表开始：原来从聊天里点过来的那一篇，这时可能打不开了
         setDocsVisit(({ count }) => ({ count }))
         chat.remove((item) => item.draft && item.projectId === changed.id && (sharingChanged || !sameFolders(item.folders, changed.folders)))
@@ -273,21 +345,14 @@ export function App() {
                 botId={botId}
                 sessionId={openSessionId}
                 asset={asset}
+                pullsToFix={pulls.data ? countToFix(pulls.data) : 0}
                 onNewBot={() => openDialog('new-bot')}
                 onOpenBot={(id) => {
                     cancelOpening()
                     const next = bots.find((item) => item.id === id)
                     if (project && next) showBot(project, next)
                 }}
-                onOpenSession={(item) => {
-                    cancelOpening()
-                    chat.remove((item) => item.draft)
-                    setBotId(item.botId)
-                    setOpenSessionId(item.id)
-                    setAsset(null)
-                    saveLastPlace({ projectId: item.projectId, botId: item.botId })
-                    void chat.loadHistory(item.id)
-                }}
+                onOpenSession={(item) => void openSession(item)}
                 onDeleteSession={(item) => {
                     setDeletingId(item.id)
                     openDialog('delete-chat')
@@ -295,7 +360,18 @@ export function App() {
                 onOpenAsset={openAsset}
             />
 
-            {asset === 'docs' && project ? (
+            {asset === 'pulls' && project ? (
+                <PullRequestsPage
+                    key={project.id}
+                    projectName={project.name}
+                    data={pulls.data}
+                    busy={pulls.busy}
+                    onRefresh={() => void pulls.refresh({ list: true, ...(openPull !== null && { keys: [openPull] }) }, true)}
+                    opened={openPull}
+                    onOpen={setOpenPull}
+                    itemOf={pullItemOf}
+                />
+            ) : asset === 'docs' && project ? (
                 <DocsPage
                     key={`${project.id}:${teamKey}:${docsVisit.count}`}
                     projectId={project.id}
@@ -327,8 +403,8 @@ export function App() {
                     onEditBot={() => openDialog('edit-bot')}
                     initialText={unsentRef.current.get(textKey(session)) ?? ''}
                     onTextChange={(text) => unsentRef.current.set(textKey(session), text)}
-                    onSend={(text) => {
-                        chat.send(session.id, text)
+                    onSend={(text, fix) => {
+                        chat.send(session.id, text, fix)
                         // 草稿发了第一条消息，就成了正式的会话，画面从 bot 的页面变成这个会话
                         setOpenSessionId(session.id)
                     }}
@@ -345,6 +421,16 @@ export function App() {
                     onChangePermissionMode={(mode) => void chat.changeMode(session, mode)}
                     onChangeModel={(modelId) => void chat.changeModel(session, modelId)}
                     onChangeEffort={(effortId) => void chat.changeEffort(session, effortId)}
+                    pulls={{
+                        data: pulls.data,
+                        busy: pulls.busy,
+                        open: chatPulls?.id === session.id ? chatPulls : null,
+                        onToggle: (open) => setChatPulls(open ? { id: session.id } : null),
+                        onRefresh: () => session.sessionId !== undefined && void pulls.refresh({ chat: session.sessionId }, true),
+                        onPushed: () => session.sessionId !== undefined && pulls.refreshAfterPush(session.sessionId),
+                        isTaken: (folder) => isTaken(folder, session.sessionId),
+                        otherChats: (key) => toPullChats(sessionsOfPull(key).filter(({ id }) => id !== session.id)),
+                    }}
                 />
             ) : (
                 <main className="flex min-w-0 flex-1 flex-col">

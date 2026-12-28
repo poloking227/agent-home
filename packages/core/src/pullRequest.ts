@@ -71,10 +71,11 @@ export async function createPullRequest(repository: Repository, { branch, into, 
 /** gh 的报错前后有它自己加的字，只留原因 */
 const cleanError = (text: string): string => withoutPassword(text).trim().replace(/^((pull request create failed|GraphQL): )+/gm, '').replace(/ \(createPullRequest\)$/gm, '')
 
-const githubRepository = ({ remote }: BranchInfo): string | undefined => (remote?.host === 'github.com' && remote.path?.split('/').length === 2 ? remote.path : undefined)
+/** 比如 poloking227/agent-home。不在 GitHub 上的是 undefined */
+export const githubRepository = ({ remote }: BranchInfo): string | undefined => (remote?.host === 'github.com' && remote.path?.split('/').length === 2 ? remote.path : undefined)
 
 /** 没有装 gh 时是 undefined */
-async function gh(args: string[], searchPath: string, timeout: number, input?: string): Promise<Finished | undefined> {
+export async function gh(args: string[], searchPath: string, timeout: number, input?: string): Promise<Finished | undefined> {
     const { command } = await findProgram({ command: 'gh', override: 'GH_PATH' }, searchPath)
     if (!command) return undefined
     return runCommand(command, args, { env: { ...process.env, PATH: searchPath, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', NO_COLOR: '1' }, timeout, input })

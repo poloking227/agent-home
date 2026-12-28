@@ -164,6 +164,76 @@ export function BranchIcon(props: IconProps) {
     )
 }
 
+/** PR 的几种样子，颜色由调用方按状态给，见 PullRequestIcon */
+export function PullIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="4" cy="4" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="M4 6v8M8.7 4h2A1.3 1.3 0 0 1 12 5.3V10" />
+        </Svg>
+    )
+}
+
+export function PullDraftIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="4" cy="4" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="M4 6v8M12 4v-.7M12 7.4v-.7" />
+        </Svg>
+    )
+}
+
+export function PullMergedIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="4" cy="4" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="M4 14V6a6 6 0 0 0 6 6" />
+        </Svg>
+    )
+}
+
+export function PullClosedIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="4" cy="4" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="M4 6v8M12 10V7.8M14 2l-4 4M14 6l-4-4" />
+        </Svg>
+    )
+}
+
+/** 有冲突 */
+export function PullConflictIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <circle cx="4" cy="4" r="2" />
+            <circle cx="4" cy="12" r="2" />
+            <path d="M4 6v4M11.5 2.5v6.7M11.5 13.2v.1" />
+        </Svg>
+    )
+}
+
+/** 重新读 */
+export function RefreshIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M14 8a6 6 0 1 1-6-6c1.7 0 3.3.7 4.5 1.8L14 5.3M14 2v3.3h-3.3" />
+        </Svg>
+    )
+}
+
+/** 在浏览器里打开 */
+export function OutIcon(props: IconProps) {
+    return (
+        <Svg {...props}>
+            <path d="M4.7 4.7h6.6v6.6M4.7 11.3l6.6-6.6" />
+        </Svg>
+    )
+}
+
 /** 上下两个小箭头，表示点开可以换成别的 */
 export function UpDownIcon(props: IconProps) {
     return (

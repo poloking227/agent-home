@@ -87,9 +87,9 @@ export function useRepositories(session: SessionView) {
         if (branch !== undefined) change(folder, { done: { did: 'Committed', branch } })
     }
 
-    /** branch 是用户看到的，或者刚提交到的分支 */
-    async function push(folder: string, branch: string): Promise<void> {
-        if (views.get(folder)?.pushing) return
+    /** branch 是用户看到的，或者刚提交到的分支。返回推上去了没有 */
+    async function push(folder: string, branch: string): Promise<boolean> {
+        if (views.get(folder)?.pushing) return false
         change(folder, { pushing: true, problem: undefined, done: undefined })
         const result = await pushBranch(refOf(folder), branch).catch((error: unknown): PushResult => {
             console.error('[repositories] pushing failed:', error)
@@ -98,6 +98,7 @@ export function useRepositories(session: SessionView) {
         // 先读完再去掉"正在推送"，不会先闪一下原来的样子
         await refresh(folder)
         change(folder, { pushing: undefined, ...(result.ok ? { done: { did: 'Pushed', branch } } : { problem: result }) })
+        return result.ok
     }
 
     async function openPage(folder: string): Promise<void> {

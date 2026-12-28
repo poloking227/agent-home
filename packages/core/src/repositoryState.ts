@@ -10,7 +10,7 @@ import { TEMPORARY } from './turnChanges.ts'
 /** 仓库现在的样子：在哪个分支、哪些文件没提交、有几个提交没推送。只读，不联网，不改用户的仓库 */
 
 /** 大家共用的分支常用的名字。远程仓库的默认分支另外算 */
-const SHARED_BRANCHES = new Set(['main', 'master', 'trunk', 'dev', 'develop', 'development'])
+export const SHARED_BRANCHES: ReadonlySet<string> = new Set(['main', 'master', 'trunk', 'dev', 'develop', 'development'])
 
 /** 这些文件里常常写着密钥。.env.example 这样的是给别人看的样子，不算 */
 const SECRET = /^(\.env(\..+)?|.+\.(pem|key|p12|pfx|keystore|jks)|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|\.npmrc|\.netrc|\.pgpass)$/i

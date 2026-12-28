@@ -7,6 +7,7 @@ import type { Memory, MoveMemoryResult, ProjectMemory, SaveMemoryResult, UndoMem
 import type { AgentModel, ModelSettings } from './model.ts'
 import type { PermissionMode } from './permission.ts'
 import type { Project, ProjectDraft, SaveProjectResult } from './project.ts'
+import type { ProjectPullRequests, PullRequestFix, PullRequestTarget } from './pullRequests.ts'
 import type { CommitDraft, CommitResult, PullRequestBase, PullRequestDraft, PullRequestResult, PullRequestState, PushResult, RepositoryRef, RepositoryState, WrittenCommit, WrittenPullRequest } from './repository.ts'
 import type { HistoryEntry, SavedSession, SessionChoice } from './savedSession.ts'
 import type { ProjectSkills, SaveSkillsResult } from './skill.ts'
@@ -185,9 +186,11 @@ export type AgentHomeApi = {
      * 这一轮的进展和结束都通过 onSessionEvent 收到，最后一定有一个 turn_end；收到之前不要再发。
      * 记忆在上次告诉 agent 以后变过，或者说不准它收到没有的话，最新的会跟着这条消息一起发给它，先收到一个 memory_updated。
      * 文档和 skill 的列表也一样，收到的是 docs_updated 和 skills_updated。
+     * fix 是用户点了按钮让 bot 去修一个 PR：没过的检查的输出，或者没解决的评论，会跟着一起发给它，先收到一个 fix_sent。读这些要几秒。
+     * 解决冲突的，和这个会话里没有这个 PR 的，没有 fix_sent。
      * sessionId 不存在时会抛出错误。
      */
-    sendPrompt: (sessionId: string, text: string) => Promise<void>
+    sendPrompt: (sessionId: string, text: string, fix?: PullRequestFix) => Promise<void>
     /** 回答一个权限请求：requestId 和 optionId 都来自 permission_request 事件。会话或请求已不存在时忽略 */
     respondPermission: (sessionId: string, requestId: string, optionId: string) => Promise<void>
     /**
@@ -240,6 +243,14 @@ export type AgentHomeApi = {
     createPullRequest: (ref: RepositoryRef, draft: PullRequestDraft) => Promise<PullRequestResult>
     /** 在浏览器里打开：findPullRequest 找到过的就是那个 PR，没有就是新建 PR 的页面 */
     openPullRequest: (ref: RepositoryRef) => Promise<void>
+
+    /** 项目里能看到的 PR，上次读到的样子。不联网，关掉 App 再打开也还在 */
+    readPullRequests: (projectId: string) => Promise<ProjectPullRequests>
+    /**
+     * 向 GitHub 重新读一部分，返回全部。小仓库一两秒，开着上百个 PR 的大仓库，读列表要十几秒到半分钟。
+     * 没读到时不抛出错误，返回的还是以前的，原因在 ProjectPullRequests.problem 里
+     */
+    refreshPullRequests: (projectId: string, target: PullRequestTarget) => Promise<ProjectPullRequests>
 
     /** 停止这一轮。结果仍以 turn_end（reason 为 'cancelled'）事件告知。会话不存在时忽略 */
     cancelTurn: (sessionId: string) => Promise<void>
