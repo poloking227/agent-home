@@ -35,7 +35,11 @@ export async function openToolServer(handle: ToolRequestHandler): Promise<ToolSe
         })
     })
     await new Promise<void>((resolve, reject) => {
-        server.once('error', reject)
+        // 打开以后也要一直监听：系统可能接连报错（比如打开的文件太多），没人监听的 error 事件会让整个主进程崩溃
+        server.on('error', (error) => {
+            console.error('[tool-server] error:', error)
+            reject(error)
+        })
         server.listen(0, '127.0.0.1', resolve)
     })
     // 不让它单独拖住整个程序，退不出去

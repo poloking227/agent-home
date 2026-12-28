@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { Server } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import type { ToolRequestHandler } from '../src/agentTools.ts'
 import { openToolServer } from '../src/toolServer.ts'
+import { muteConsole } from './helpers.ts'
 
 type Opened = { post: (body: unknown, headers?: Record<string, string>) => Promise<Response>; asked: string[]; url: string; headers: Record<string, string> }
 
@@ -53,4 +55,15 @@ test('broken requests are refused', async (t) => {
     const status = await post('x'.repeat(6_000_000)).then((response) => response.status, () => 413)
     assert.equal(status, 413)
     assert.deepEqual(asked, [])
+})
+
+test('errors of the system, however many, do not bring down the app', async (t) => {
+    const errors = muteConsole(t, 'error')
+    const listen = t.mock.method(Server.prototype, 'listen')
+    const { post } = await open(t)
+    const server = listen.mock.calls[0]?.this as Server
+    // 没有人监听的话，emit 会直接抛出错误
+    for (let count = 0; count < 3; count++) server.emit('error', new Error('accept EMFILE'))
+    assert.equal(errors(), 3)
+    assert.equal((await post({ jsonrpc: '2.0', id: 1, method: 'ping' })).status, 200)
 })
