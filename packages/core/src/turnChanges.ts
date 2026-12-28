@@ -5,7 +5,7 @@ import path from 'node:path'
 import { applyChanges, describeFile, diffFile, keepContent, openChangesFolder, readChanges, readState, saveChanges, type FileState, type StoredFile } from './changeFiles.ts'
 import type { ChangedFile, UndoChangesResult } from './changes.ts'
 import type { DiffLine } from './doc.ts'
-import { describeWork, readTips, type Tips } from './branchWork.ts'
+import { describeWork, openedIn, readTips, type Tips } from './branchWork.ts'
 import type { BranchesWorkedEvent, ChangesNotRecordedEvent, FilesChangedEvent } from './event.ts'
 import { compareSnapshots, findRepositories, inBatches, MAX_FILE_BYTES, takeSnapshot, writeOldFiles, type Repository, type Snapshot, type SnapshotChange } from './gitSnapshot.ts'
 import type { HistoryEntry } from './savedSession.ts'
@@ -115,12 +115,13 @@ export class TurnChanges {
         }
     }
 
-    /** 这一轮往哪些分支上提交过，一个仓库一个，和 finish 一起调用。openedPullRequest 是 bot 用命令开过 PR。不会失败，没读出来就当作没有 */
-    async findWork(turn: RunningTurn, openedPullRequest: boolean): Promise<BranchesWorkedEvent[]> {
+    /** 这一轮往哪些分支上提交过，一个仓库一个，和 finish 一起调用。openCommands 是 bot 这一轮用来开 PR 的命令。不会失败，没读出来就当作没有 */
+    async findWork(turn: RunningTurn, openCommands: string[]): Promise<BranchesWorkedEvent[]> {
         const signal = AbortSignal.timeout(this.limits.finish)
+        const opened = openedIn([...turn.snapshots.keys()], openCommands)
         const found = await Promise.all(
             [...turn.tips].map(([repository, before]) =>
-                describeWork(repository, before, openedPullRequest, signal).catch((error: unknown) => {
+                describeWork(repository, before, opened.has(repository.root), signal).catch((error: unknown) => {
                     console.warn(`[changes] could not read the branches of ${repository.root}:`, error)
                     return undefined
                 }),

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { findPullRequestOf, type BranchWork } from './branchWork.ts'
 import { GithubError, listOpenPullRequests, readPullRequests, type RunGh, type Wanted } from './githubPullRequests.ts'
-import { findRepositories } from './gitSnapshot.ts'
+import { findRepositories, inBatches, type Repository } from './gitSnapshot.ts'
 import type { ProjectStore } from './projectStore.ts'
 import { githubRepository } from './pullRequest.ts'
 import type { ChatPullRequest, HiddenRepository, ProjectPullRequests, PullRequestInfo, PullRequestTarget } from './pullRequests.ts'
@@ -20,8 +20,8 @@ const FILE = 'pull-requests.json'
 /** 存的格式变了就加一，以前存的不要了 */
 const VERSION = 1
 const LOCAL_LIMIT_MS = 15_000
-/** 会话做过的分支里，还没有找到 PR 的最多问这么多个，先问新的 */
-const MAX_BRANCHES = 20
+/** 一个会话里还没有找到 PR 的分支、列表里不见了的 PR，一次最多问这么多个，先问新的 */
+const MAX_ASKED = 20
 
 /** 一个文件夹是哪个仓库 */
 type Folder = {
@@ -41,14 +41,21 @@ type State = {
     hidden: Map<string, HiddenRepository>
     /** 以前看过的文件夹。文件夹后来没有了（比如 worktree 删掉了），会话的 PR 还要找得到 */
     folders: Map<string, Folder>
-    problem?: ProjectPullRequests['problem']
+    problem?: Problem
+    listProblem?: Problem
 }
+
+type Problem = ProjectPullRequests['problem']
+/** skipped 是没有什么要问的，这时不知道 GitHub 连不连得上 */
+type Outcome = 'skipped' | 'ok' | NonNullable<Problem>
 
 type Options = { projects: ProjectStore; sessions: Pick<SessionStore, 'listWork'>; gh: RunGh }
 
 export class PullRequestReader {
     private readonly options: Options
     private readonly states = new Map<string, Promise<State>>()
+    /** 正在读的列表，键是项目和它的仓库。大仓库要读十来秒，这期间又要读的话等同一次 */
+    private readonly listing = new Map<string, Promise<Outcome>>()
 
     constructor(options: Options) {
         this.options = options
@@ -65,11 +72,12 @@ export class PullRequestReader {
         const state = await this.load(projectId)
         const asked = await this.look(projectId, state)
         const before = snapshot(state)
-        const problems = await Promise.all([
-            ...(list ? [this.refreshList(state, asked)] : []),
+        const outcomes = await Promise.all([
+            ...(list ? [this.refreshListOnce(projectId, state, asked)] : []),
             ...(chat !== undefined || keys.length > 0 ? [attempt(() => this.refreshSome(state, asked, chat, keys))] : []),
         ])
-        state.problem = problems.find((problem) => problem !== undefined)
+        const answered = outcomes.filter((outcome) => outcome !== 'skipped')
+        if (answered.length > 0) state.problem = answered.find((outcome) => outcome !== 'ok')
         // 可能等了好几秒，这期间会换分支，也会有新的会话
         const local = await this.look(projectId, state)
         if (list) forgetUnused(state, local, keys)
@@ -82,27 +90,39 @@ export class PullRequestReader {
         return (await this.load(projectId)).items.get(key)
     }
 
-    private async refreshSome(state: State, local: Local, chat: string | undefined, keys: string[]): Promise<void> {
+    /** 返回有没有要问的 */
+    private async refreshSome(state: State, local: Local, chat: string | undefined, keys: string[]): Promise<boolean> {
         const { gh } = this.options
-        const items = await readPullRequests(gh, wantedFrom(state, local, chat, keys))
+        const wanted = wantedFrom(state, local, chat, keys)
+        if (wanted.length === 0) return false
+        const items = await readPullRequests(gh, wanted)
         merge(state, items)
         // 刚按分支找到的，还没有评论的内容。别的会话的不用
         const known = new Set(matchChats(state, local).filter(({ sessionId }) => sessionId === chat).map(({ key }) => key))
         const missing = items.filter(({ key, state: closed, unresolved }) => known.has(key) && !closed && unresolved > 0 && !state.items.get(key)?.comments).map(({ key }) => key)
         if (missing.length > 0) merge(state, await readPullRequests(gh, wantedFrom(state, local, undefined, missing)))
+        return true
+    }
+
+    private refreshListOnce(projectId: string, state: State, local: Local): Promise<Outcome> {
+        const key = [projectId, ...repositoriesOf(local.own)].join('\n')
+        const listing = this.listing.get(key) ?? this.refreshList(state, local).finally(() => this.listing.delete(key))
+        this.listing.set(key, listing)
+        return listing
     }
 
     /** 项目还开着的，一个仓库问一次。有的没问到时，别的照样更新 */
-    private async refreshList(state: State, { own }: Local): Promise<ProjectPullRequests['problem']> {
+    private async refreshList(state: State, local: Local): Promise<Outcome> {
         const { gh } = this.options
-        const repositories = repositoriesOf(own)
-        const problems = await Promise.all(
+        const startedAt = Date.now()
+        const repositories = repositoriesOf(local.own)
+        // 项目里去掉了的仓库
+        state.listed = state.listed.filter((key) => repositories.some((repository) => sameRepository(repository, state.items.get(key)?.repository)))
+        const outcomes = await Promise.all(
             repositories.map((repository) =>
                 attempt(async () => {
                     const { items, more, parent, denied } = await listOpenPullRequests(gh, repository)
                     const isHere = (key: string): boolean => sameRepository(state.items.get(key)?.repository, repository)
-                    // 以前还开着、现在不在里面了的，多半是合并了，单独再问一次，会话里才看得到结果
-                    const gone = state.listed.filter((key) => isHere(key) && !items.some((item) => item.key === key)).flatMap((key) => state.items.get(key)?.number ?? [])
                     state.listed = [...state.listed.filter((key) => !isHere(key)), ...items.map(({ key }) => key)]
                     state.more = [...state.more.filter((item) => !sameRepository(item.repository, repository)), ...(more > 0 ? [{ repository, count: more }] : [])]
                     state.hidden.delete(repository.toLowerCase())
@@ -110,18 +130,27 @@ export class PullRequestReader {
                     if (denied) state.hidden.set(repository.toLowerCase(), { repo, why: 'denied' })
                     else if (parent !== undefined) state.hidden.set(repository.toLowerCase(), { repo, why: 'fork', where: parent })
                     merge(state, items)
-                    if (gone.length > 0) merge(state, await readPullRequests(gh, [{ repository, numbers: gone.slice(0, MAX_BRANCHES), branches: [] }]))
+                    // 会话里还开着、列表里却没有的，多半是合并了，单独再问一次才知道。没问到的话，下次读列表时还会再问
+                    const gone = new Set(matchChats(state, local).filter(({ key }) => isHere(key) && !items.some((item) => item.key === key)).map(({ key }) => key))
+                    const numbers = [...gone].flatMap((key) => state.items.get(key) ?? []).filter((item) => !item.state).map(({ number }) => number).slice(0, MAX_ASKED)
+                    if (numbers.length > 0) merge(state, await readPullRequests(gh, [{ repository, numbers, branches: [] }]))
+                    return true
                 }),
             ),
         )
-        const problem = problems.find((item) => item !== undefined)
-        if (!problem) state.listedAt = Date.now()
-        return problem
+        const problem = outcomes.find((outcome) => outcome !== 'ok' && outcome !== 'skipped') as Problem
+        state.listProblem = problem
+        if (!problem) state.listedAt = startedAt
+        return problem ?? (repositories.length === 0 ? 'skipped' : 'ok')
     }
 
     /** 看看项目的文件夹、会话用过的文件夹现在是什么样 */
     private async look(projectId: string, state: State): Promise<Local> {
-        const [project, sessions] = await Promise.all([this.options.projects.get(projectId), this.options.sessions.listWork(projectId)])
+        const [project, sessions] = await Promise.all([this.options.projects.get(projectId), this.options.sessions.listWork(projectId).catch((error: unknown) => {
+            // 列表和会话没有关系，照样能看
+            console.warn('[pull-requests] could not read the chats:', error)
+            return []
+        })])
         const own = await lookAt(project?.folders ?? [])
         const others = [...new Set(sessions.flatMap(({ work }) => work.map(({ folder }) => folder)))].filter((folder) => !own.some(({ root }) => root === folder))
         const found = [...own, ...(await lookAt(others))]
@@ -150,7 +179,7 @@ export class PullRequestReader {
 
     /** 存不了也不影响看，只是下次打开 App 时要等 */
     private async save(projectId: string, state: State): Promise<void> {
-        const { problem: _, items, hidden, folders, ...rest } = state
+        const { problem: _, listProblem: __, items, hidden, folders, ...rest } = state
         const data = { version: VERSION, ...rest, items: [...items.values()], hidden: [...hidden], folders: [...folders] }
         await this.options.projects.withProject(projectId, (folder) => writeJson(path.join(folder, FILE), data)).catch((error: unknown) => console.warn('[pull-requests] could not save the pull requests:', error))
     }
@@ -168,44 +197,50 @@ const sameRepository = (a: string | undefined, b: string | undefined): boolean =
 /** 几个文件夹可能是同一个仓库，比如几个 worktree */
 const repositoriesOf = (folders: Folder[]): string[] => [...new Map(folders.flatMap(({ repository }) => (repository === undefined ? [] : [[repository.toLowerCase(), repository]]))).values()]
 
-/** 不是仓库的、读不出来的不在结果里 */
+/** 不是仓库的、读不出来的不在结果里。几个文件夹在同一个仓库里的只有一个 */
 async function lookAt(folders: string[]): Promise<LocalFolder[]> {
-    const signal = AbortSignal.timeout(LOCAL_LIMIT_MS)
-    try {
-        return await Promise.all(
-            (await findRepositories(folders, signal)).map(async (repository) => {
-                const info = await readBranch(repository, signal)
-                const name = githubRepository(info)
-                return {
-                    root: repository.root,
-                    ...(name !== undefined && { repository: name }),
-                    ...(info.remote && { site: siteName(info.remote) }),
-                    ...(info.branch !== undefined && { branch: info.branch }),
-                    ...(info.defaultBranch !== undefined && { defaultBranch: info.defaultBranch }),
-                }
-            }),
-        )
-    } catch (error) {
-        console.warn('[pull-requests] could not look at the folders:', error)
-        return []
+    const found: LocalFolder[][] = folders.map(() => [])
+    await inBatches([...folders.entries()], async ([index, folder]) => {
+        const signal = AbortSignal.timeout(LOCAL_LIMIT_MS)
+        try {
+            found[index] = await Promise.all((await findRepositories([folder], signal)).map((repository) => describeFolder(repository, signal)))
+        } catch (error) {
+            // 不影响别的文件夹
+            console.warn(`[pull-requests] could not look at ${folder}:`, error)
+        }
+    })
+    return [...new Map(found.flat().map((folder) => [folder.root, folder])).values()]
+}
+
+async function describeFolder(repository: Repository, signal: AbortSignal): Promise<LocalFolder> {
+    const info = await readBranch(repository, signal)
+    const name = githubRepository(info)
+    return {
+        root: repository.root,
+        ...(name !== undefined && { repository: name }),
+        ...(info.remote && { site: siteName(info.remote) }),
+        ...(info.branch !== undefined && { branch: info.branch }),
+        ...(info.defaultBranch !== undefined && { defaultBranch: info.defaultBranch }),
     }
 }
 
-/** 做一次，返回没做成的原因 */
-async function attempt(work: () => Promise<void>): Promise<ProjectPullRequests['problem']> {
+/** 做一次，返回做成了没有。work 返回 false 是没有什么要问的 */
+async function attempt(work: () => Promise<boolean>): Promise<Outcome> {
     try {
-        await work()
-        return undefined
+        return (await work()) ? 'ok' : 'skipped'
     } catch (error) {
         console.warn('[pull-requests] could not ask GitHub:', error)
         return error instanceof GithubError ? error.problem : 'failed'
     }
 }
 
-/** 列表里的没有评论的内容，条数没变的话接着用以前的 */
+/** 列表里的没有评论和审查写了什么，没变的话接着用以前的 */
 function merge(state: State, items: PullRequestInfo[]): void {
     for (const item of items) {
         const old = state.items.get(item.key)
+        // 同时在读的，先问的可能后到
+        if (old && old.readAt > item.readAt) continue
+        if (item.comments === undefined) item.reviews = item.reviews.map((review) => ({ ...old?.reviews.find(({ who, said }) => who === review.who && said === review.said), ...review }))
         state.items.set(item.key, { ...item, ...(item.comments === undefined && old?.comments?.length === item.unresolved && { comments: old.comments }), ...(item.state && item.closedBy === undefined && old?.closedBy !== undefined && { closedBy: old.closedBy }) })
     }
 }
@@ -215,12 +250,13 @@ const snapshot = ({ items, listed, more, hidden, folders, listedAt }: State): st
 
 /** 大家共用的分支上的提交不算：从 dev 合并到 main 的 PR 里什么都有 */
 function matchWork(state: State, { folders }: Local, work: BranchWork): { repository: string; pr?: PullRequestInfo } | undefined {
-    const { repository, defaultBranch } = folders.get(work.folder) ?? state.folders.get(work.folder) ?? {}
-    if (repository === undefined || (work.number === undefined && (SHARED_BRANCHES.has(work.branch) || work.branch === defaultBranch))) return undefined
+    const folder: Folder = folders.get(work.folder) ?? state.folders.get(work.folder) ?? {}
+    const repository = work.opened?.repository ?? folder.repository
+    if (repository === undefined || (!work.opened && (SHARED_BRANCHES.has(work.branch) || work.branch === folder.defaultBranch))) return undefined
     return { repository, pr: findPullRequestOf(work, [...state.items.values()].filter((item) => sameRepository(item.repository, repository))) }
 }
 
-/** 要问哪几个。已经合并或者关掉的不用再问；还没有找到 PR 的分支要问，可能刚开 */
+/** 要问哪几个。已经合并了的不用再问；关掉了的可能又打开，或者重新开了一个；还没有找到 PR 的分支要问，可能刚开 */
 function wantedFrom(state: State, local: Local, chat: string | undefined, keys: string[]): Wanted[] {
     const wanted = new Map<string, Wanted>()
     const of = (repository: string): Wanted => {
@@ -237,12 +273,12 @@ function wantedFrom(state: State, local: Local, chat: string | undefined, keys: 
     for (const item of [...work].reverse()) {
         const match = matchWork(state, local, item)
         if (!match) continue
-        if (match.pr?.state) continue
+        if (match.pr?.state === 'merged') continue
         if (match.pr) add(of(match.repository).numbers, match.pr.number)
-        else if (item.number !== undefined) add(of(match.repository).numbers, item.number)
-        else if (!of(match.repository).branches.includes(item.branch) && asked++ < MAX_BRANCHES) add(of(match.repository).branches, item.branch)
+        if (item.opened) add(of(match.repository).numbers, item.opened.number)
+        else if ((!match.pr || match.pr.state) && !of(match.repository).branches.includes(item.branch) && asked++ < MAX_ASKED) add(of(match.repository).branches, item.branch)
     }
-    return [...wanted.values()]
+    return [...wanted.values()].filter(({ numbers, branches }) => numbers.length + branches.length > 0)
 }
 
 /** 关掉了的，除了会话要用的，都不留 */
@@ -269,6 +305,7 @@ function describe(state: State, local: Local): ProjectPullRequests {
     const items = [...state.items.values()]
     const github = repositoriesOf(own)
     const isOwn = (repository: string): boolean => github.some((name) => sameRepository(name, repository))
+    const seen = new Set([...github, ...items.filter(({ key }) => chats.some((chat) => chat.key === key)).map(({ repository }) => repository)].map((name) => name.toLowerCase()))
     return {
         items,
         // 项目换了文件夹以后，以前那些仓库的不再列出来
@@ -281,18 +318,22 @@ function describe(state: State, local: Local): ProjectPullRequests {
         ],
         chats,
         onGithub: github.length > 0,
-        several: own.length > 1 || new Set(items.map(({ repository }) => repository.toLowerCase())).size > 1,
+        several: own.length > 1 || seen.size > 1,
         ...(state.problem && { problem: state.problem }),
+        ...(state.listProblem && { listProblem: state.listProblem }),
     }
 }
 
 type Fields = Record<string, unknown>
-type Stored = Omit<State, 'items' | 'hidden' | 'folders' | 'problem'> & { items: PullRequestInfo[]; hidden: [string, HiddenRepository][]; folders: [string, Folder][] }
+type Stored = Omit<State, 'items' | 'hidden' | 'folders' | 'problem' | 'listProblem'> & { items: PullRequestInfo[]; hidden: [string, HiddenRepository][]; folders: [string, Folder][] }
 
 const isObject = (value: unknown): value is Fields => typeof value === 'object' && value !== null
 const isText = (value: unknown): value is string => typeof value === 'string'
 const isListOf = (value: unknown, isItem: (item: Fields) => boolean): boolean => Array.isArray(value) && value.every((item) => isObject(item) && isItem(item))
-const isPairs = (value: unknown): boolean => Array.isArray(value) && value.every((item) => Array.isArray(item) && isText(item[0]) && isObject(item[1]))
+const isPairsOf = (value: unknown, isItem: (item: Fields) => boolean): boolean => Array.isArray(value) && value.every((item) => Array.isArray(item) && isText(item[0]) && isObject(item[1]) && isItem(item[1]))
+const isOptionalText = (value: unknown): boolean => value === undefined || isText(value)
+const isOptionalNumber = (value: unknown): boolean => value === undefined || typeof value === 'number'
+const isOneOf = (value: unknown, ...allowed: unknown[]): boolean => allowed.includes(value)
 
 /** 界面要用到的每一项都检查，坏了一处就全部重新读 */
 function isStored(data: unknown): data is Stored {
@@ -304,14 +345,17 @@ function isStored(data: unknown): data is Stored {
         listed.every(isText) &&
         (listedAt === undefined || typeof listedAt === 'number') &&
         isListOf(more, (item) => isText(item.repository) && typeof item.count === 'number') &&
-        isPairs(hidden) &&
-        isPairs(folders)
+        isPairsOf(hidden, ({ repo, why, where }) => isText(repo) && isOneOf(why, 'elsewhere', 'fork', 'denied') && isOptionalText(where)) &&
+        isPairsOf(folders, ({ repository, defaultBranch }) => isOptionalText(repository) && isOptionalText(defaultBranch))
     )
 }
 
-const isStoredItem = ({ key, repository, number, title, url, branch, into, createdAt, updatedAt, readAt, unresolved, checks, reviews, comments }: Fields): boolean =>
+const isStoredItem = ({ key, repository, number, title, url, branch, into, by, createdAt, updatedAt, readAt, state, closedAt, closedBy, unresolved, checks, reviews, comments }: Fields): boolean =>
     [key, repository, title, url, branch, into].every(isText) &&
     [number, createdAt, updatedAt, readAt, unresolved].every((item) => typeof item === 'number') &&
-    isListOf(checks, (item) => isText(item.name) && isText(item.result)) &&
-    isListOf(reviews, (item) => isText(item.who) && isText(item.said)) &&
-    (comments === undefined || isListOf(comments, (item) => [item.who, item.path, item.text].every(isText)))
+    [by, closedBy].every(isOptionalText) &&
+    isOneOf(state, undefined, 'merged', 'closed') &&
+    isOptionalNumber(closedAt) &&
+    isListOf(checks, (item) => isText(item.name) && isOneOf(item.result, 'failed', 'cancelled', 'running', 'waiting', 'passed', 'skipped') && isOptionalNumber(item.seconds) && isOptionalText(item.url)) &&
+    isListOf(reviews, (item) => isText(item.who) && isOneOf(item.said, 'approved', 'changes', 'commented', 'asked') && isOptionalText(item.text)) &&
+    (comments === undefined || isListOf(comments, (item) => [item.who, item.path, item.text].every(isText) && isOptionalNumber(item.line) && isOptionalText(item.url)))

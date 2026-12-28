@@ -20,7 +20,8 @@ export const checkRun = (name: string, conclusion: string | null, more: object =
 })
 
 /** GitHub 回答的一个 PR，没写的都是最普通的样子 */
-export function node(number: number, { checks = [], threads = [], ...more }: { checks?: object[]; threads?: object[]; [name: string]: unknown } = {}): Record<string, unknown> {
+/** checkCount 比 checks 多的话，就是没有全给出来，rollup 是 GitHub 算好的总的结果 */
+export function node(number: number, { checks = [], checkCount = checks.length, rollup = 'SUCCESS', threads = [], ...more }: { checks?: (object | null)[]; checkCount?: number; rollup?: string; threads?: (object | null)[]; [name: string]: unknown } = {}): Record<string, unknown> {
     return {
         number,
         title: `Change ${number}`,
@@ -36,7 +37,7 @@ export function node(number: number, { checks = [], threads = [], ...more }: { c
         baseRefName: 'main',
         isCrossRepository: false,
         author: { login: YOU },
-        commits: { nodes: [{ commit: { statusCheckRollup: checks.length > 0 ? { contexts: { nodes: checks } } : null } }] },
+        commits: { nodes: [{ commit: { statusCheckRollup: checks.length > 0 ? { state: rollup, contexts: { totalCount: checkCount, nodes: checks } } : null } }] },
         latestOpinionatedReviews: { nodes: [] },
         latestReviews: { nodes: [] },
         reviewRequests: { nodes: [] },
@@ -45,12 +46,14 @@ export function node(number: number, { checks = [], threads = [], ...more }: { c
     }
 }
 
-type Repository = { nodes: Record<string, unknown>[]; total?: number; parent?: string; denied?: boolean }
+/** broken 是 GitHub 自己出了错，没有给出结果，但是不是没有权限 */
+type Repository = { nodes: Record<string, unknown>[]; total?: number; parent?: string; denied?: boolean; broken?: boolean }
+const PAGE = 25
 
 /** 照着 gh 的参数回答。repositories 可以随时改；down 是现在连不上，或者没有登录、没有装 */
 export function fakeGithub(repositories: Record<string, Repository>) {
     const state = { repositories, down: undefined as 'offline' | 'signed-out' | 'no-gh' | undefined, asked: [] as string[][] }
-    const reply = (data: object, code = 0) => ({ code, stdout: JSON.stringify({ data }), stderr: '', output: '' })
+    const reply = (data: object, errors?: { type?: string }[]) => ({ code: errors ? 1 : 0, stdout: JSON.stringify({ data, ...(errors && { errors }) }), stderr: '', output: '' })
     const gh: RunGh = async (args) => {
         state.asked.push(args)
         if (state.down === 'no-gh') return undefined
@@ -60,13 +63,14 @@ export function fakeGithub(repositories: Record<string, Repository>) {
         const query = given.query ?? ''
         const viewer = { login: YOU }
         if (given.owner !== undefined) {
-            const { nodes = [], total, parent, denied } = state.repositories[`${given.owner}/${given.name}`] ?? { denied: true }
-            if (denied) return reply({ viewer, repository: null }, 1)
+            const { nodes = [], total, parent, denied, broken } = state.repositories[`${given.owner}/${given.name}`] ?? { denied: true }
+            if (denied || broken) return reply({ viewer, repository: null }, [broken ? {} : { type: 'NOT_FOUND' }])
             const open = nodes.filter((item) => item.state === 'OPEN')
+            const start = Number(given.after ?? 0), end = start + PAGE
             return reply({
                 viewer,
-                repository: { isFork: parent !== undefined, parent: parent === undefined ? null : { nameWithOwner: parent }, pullRequests: { totalCount: total ?? open.length, pageInfo: { hasNextPage: false, endCursor: null }, nodes: open } },
-                mine: { nodes: open.filter((item) => (item.author as { login: string } | null)?.login === YOU) },
+                repository: { isFork: parent !== undefined, parent: parent === undefined ? null : { nameWithOwner: parent }, pullRequests: { totalCount: total ?? open.length, pageInfo: { hasNextPage: end < open.length, endCursor: String(end) }, nodes: open.slice(start, end) } },
+                ...(given.first === 'true' && { mine: { nodes: open.filter((item) => (item.author as { login: string } | null)?.login === YOU).slice(0, 50) } }),
             })
         }
         const answer: Record<string, unknown> = { viewer }

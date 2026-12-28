@@ -1,5 +1,6 @@
-import { git, type Repository } from './gitSnapshot.ts'
+import path from 'node:path'
 import type { BranchesWorkedEvent } from './event.ts'
+import { git, type Repository } from './gitSnapshot.ts'
 import type { PullRequestInfo } from './pullRequests.ts'
 import type { HistoryEntry } from './savedSession.ts'
 
@@ -51,7 +52,20 @@ export function findWorked(before: Tips, after: Tips): string[] {
     })
 }
 
-/** 一轮结束以后，从一个仓库里找。opened 是 bot 这一轮用命令开过 PR，那就算上现在的分支。没有的是 undefined */
+/**
+ * 有几个仓库时，bot 是在哪个里面开的 PR。命令里写了名字的（比如 cd shop-api && gh pr create）就是那个，都没写的是主文件夹，命令默认在那里运行。
+ * commands 是这一轮里开 PR 的命令
+ */
+export function openedIn(roots: string[], commands: string[]): Set<string> {
+    if (commands.length === 0) return new Set()
+    if (roots.length === 1) return new Set(roots)
+    return new Set(commands.flatMap((command) => {
+        const named = roots.filter((root) => command.includes(path.basename(root)))
+        return named.length > 0 ? named : roots.slice(0, 1)
+    }))
+}
+
+/** 一轮结束以后，从一个仓库里找。opened 是 bot 这一轮在这里用命令开过 PR，那就算上现在的分支。没有的是 undefined */
 export async function describeWork(repository: Repository, before: Tips, opened: boolean, signal: AbortSignal): Promise<BranchesWorkedEvent | undefined> {
     const branches = new Set(findWorked(before, await readTips(repository, signal)))
     const current = opened ? (await git(repository.root, ['symbolic-ref', '--quiet', 'HEAD'], { signal }).catch(() => '')).trim() : ''
@@ -63,23 +77,26 @@ export async function describeWork(repository: Repository, before: Tips, opened:
 /** bot 用命令开了 PR。分支可能早就推送好了，这时上面的办法看不出来，要看它运行了什么 */
 export const opensPullRequest = (command: string): boolean => /\bgh(\.exe)?\s+pr\s+create\b/.test(command)
 
-/** 会话做过的一件事。number 是在 App 里开的 PR，编号已经知道了 */
-export type BranchWork = { folder: string; branch: string; at?: number; number?: number }
+/** 会话做过的一件事。opened 是在 App 里开的 PR，已经知道是哪个仓库的第几个：文件夹的远程仓库以后可能会换 */
+export type BranchWork = { folder: string; branch: string; at?: number; opened?: { repository: string; number: number } }
 
 /** 从聊天记录里的一条找出来，不相干的是空的 */
 export function toBranchWork(entry: HistoryEntry): BranchWork[] {
     if (entry.type === 'branches_worked') return entry.branches.map((branch) => ({ folder: entry.folder, branch, at: entry.at }))
     if (entry.type !== 'git_done') return []
-    const number = entry.did === 'pull_request' ? /\/pull\/(\d+)/.exec(entry.url)?.[1] : undefined
-    return [{ folder: entry.folder, branch: entry.branch, ...(entry.at !== undefined && { at: entry.at }), ...(number !== undefined && { number: Number(number) }) }]
+    const [, repository, number] = (entry.did === 'pull_request' && /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(entry.url)) || []
+    return [{ folder: entry.folder, branch: entry.branch, ...(entry.at !== undefined && { at: entry.at }), ...(repository !== undefined && { opened: { repository, number: Number(number) } }) }]
 }
 
 /**
  * 这件事在哪个 PR 里。known 是这个仓库的 PR。
- * 同一个分支可能先后开过几个：那时还开着的，或者之后开的第一个，里面才有它。不知道是什么时候的，用最新的
+ * 同一个分支可能先后开过几个：那时还开着的，或者之后开的第一个，里面才有它。没合并就关掉、又重新开了一个的，算后来那个。
+ * 不知道是什么时候的，用最新的
  */
-export function findPullRequestOf({ branch, at, number }: BranchWork, known: PullRequestInfo[]): PullRequestInfo | undefined {
-    if (number !== undefined) return known.find((item) => item.number === number)
+export function findPullRequestOf({ branch, at, opened }: BranchWork, known: PullRequestInfo[]): PullRequestInfo | undefined {
+    if (opened) return known.find((item) => item.number === opened.number)
     const own = known.filter((item) => !item.fork && item.branch === branch).sort((a, b) => a.createdAt - b.createdAt)
-    return at === undefined ? own.at(-1) : own.find((item) => item.closedAt === undefined || item.closedAt >= at)
+    if (at === undefined) return own.at(-1)
+    const later = own.filter((item) => item.closedAt === undefined || item.closedAt >= at)
+    return later.find(({ state }) => state !== 'closed') ?? later.at(-1)
 }

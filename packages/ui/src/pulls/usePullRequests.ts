@@ -5,8 +5,9 @@ import { isChecking, listOpen, pullsOfChat } from './pullRequestView'
 
 /** 正看着的时候，每隔这么久重新读一次 */
 const WATCH_INTERVAL_MS = 30_000
-/** 切回窗口时重新读，但是不要太频繁。列表要读很久，也更费额度 */
+/** 切回窗口时重新读，但是不要太频繁。列表要读很久，也更费额度，停在那个页面上时也只是每两分钟读一次 */
 const LIST_INTERVAL_MS = 60_000
+const LIST_WATCH_MS = 120_000
 const CHAT_INTERVAL_MS = 10_000
 /** 刚推送完，GitHub 过几秒才开始跑检查，所以过一会儿再读两次 */
 const AFTER_PUSH_MS = [0, 6_000, 20_000]
@@ -41,28 +42,34 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
     /** 定时器和等了几秒以后的代码要用最新的 */
     const latest = useRef({ projectId, data, watching })
     latest.current = { projectId, data, watching }
+    /** 换了项目，或者换了它的文件夹，就加一。之前问的还没回来的，结果不要 */
+    const generationRef = useRef(0)
     const listedRef = useRef(0)
     const chatRef = useRef(0)
 
     async function refresh(target: PullRequestTarget, shown = false): Promise<void> {
         const id = latest.current.projectId
         if (id === undefined) return
+        const generation = generationRef.current
+        const isCurrent = (): boolean => generationRef.current === generation
         if (target.list) listedRef.current = Date.now()
         if (target.chat !== undefined) chatRef.current = Date.now()
         if (shown) setBusy((count) => count + 1)
         try {
             const next = await refreshPullRequests(id, target)
-            if (latest.current.projectId === id) setData(next)
+            if (isCurrent()) setData(next)
         } catch (error) {
             console.error('[pull-requests] refreshing failed:', error)
         } finally {
-            if (shown) setBusy((count) => count - 1)
+            if (shown && isCurrent()) setBusy((count) => count - 1)
         }
     }
 
     const folders = project?.folders.join('\n')
     useEffect(() => {
+        generationRef.current += 1
         setData(undefined)
+        setBusy(0)
         if (projectId === undefined) return
         let ignore = false
         void readPullRequests(projectId)
@@ -101,6 +108,8 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
             const pulls = pullsOfChat(data, watching.chat).map(({ pr }) => pr)
             if (watching.chat !== undefined && (watching.chatOpen || pulls.some(isChecking))) void refresh({ chat: watching.chat })
             if (!watching.page) return
+            // 别人可能新开了
+            if (Date.now() - listedRef.current > LIST_WATCH_MS) void refresh({ list: true })
             const keys = new Set([...listOpen(data).mine.filter(isChecking).map(({ key }) => key), ...(watching.opened === undefined ? [] : [watching.opened])])
             if (keys.size > 0) void refresh({ keys: [...keys] })
         }, WATCH_INTERVAL_MS)
@@ -127,7 +136,10 @@ export function usePullRequests(project: { id: string; folders: string[] } | und
 
     /** 刚推送完，或者刚开好 PR */
     function refreshAfterPush(sessionId: string) {
-        for (const delay of AFTER_PUSH_MS) setTimeout(() => void refresh({ chat: sessionId }), delay)
+        const generation = generationRef.current
+        for (const delay of AFTER_PUSH_MS) setTimeout(() => {
+            if (generationRef.current === generation) void refresh({ chat: sessionId })
+        }, delay)
     }
 
     return { data, busy: busy > 0, refresh, refreshAfterPush }

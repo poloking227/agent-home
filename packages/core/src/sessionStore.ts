@@ -1,5 +1,5 @@
 import { appendFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { DEFAULT_AGENT, isAgentId } from './agent.ts'
 import { toBranchWork, type BranchWork } from './branchWork.ts'
@@ -38,8 +38,8 @@ const FLUSH_DELAY_MS = 500
  */
 export class SessionStore {
     private readonly projects: ProjectStore
-    /** 每个会话的 listWork 读到过什么，键是聊天记录的文件。文件没有变就不用再读 */
-    private readonly work = new Map<string, { version: string; work: BranchWork[] }>()
+    /** 每个会话的 listWork 读到哪里了、读到过什么，键是聊天记录的文件。文件只往后加，所以只用读新的部分 */
+    private readonly work = new Map<string, { size: number; work: BranchWork[] }>()
 
     constructor(projects: ProjectStore) {
         this.projects = projects
@@ -130,7 +130,9 @@ export class SessionStore {
     /** 每个会话往哪些分支上提交过，用来找出它的 PR。最近聊过的在前，没有的不列 */
     async listWork(projectId: string): Promise<{ sessionId: string; work: BranchWork[] }[]> {
         const sessions = (await this.readAll(projectId)).sort((a, b) => b.updatedAt - a.updatedAt)
-        const found = await Promise.all(sessions.map(async ({ id }) => ({ sessionId: id, work: await this.readWork(projectId, id) })))
+        const found: { sessionId: string; work: BranchWork[] }[] = []
+        // 一个个读：第一次要读全部的聊天记录，一起读会占很多内存
+        for (const { id } of sessions) found.push({ sessionId: id, work: await this.readWork(projectId, id) })
         return found.filter(({ work }) => work.length > 0)
     }
 
@@ -138,23 +140,31 @@ export class SessionStore {
         const folder = this.folder(projectId, id)
         if (!folder) return []
         const file = path.join(folder, 'events.jsonl')
+        let handle
         try {
-            const { size, mtimeMs } = await stat(file)
-            const version = `${size}:${mtimeMs}`
-            const known = this.work.get(file)
-            if (known?.version === version) return known.work
+            handle = await open(file)
+            const { size } = await handle.stat()
+            const saved = this.work.get(file)
+            // 变短了就是换过一份，从头读
+            const known = saved && saved.size <= size ? saved : { size: 0, work: [] }
+            if (known.size === size) return known.work
+            const added = Buffer.alloc(size - known.size)
+            await handle.read(added, 0, added.length, known.size)
             // 聊天记录可能很长，只有这两种才要解析
-            const lines = (await readFile(file, 'utf8')).split('\n').filter((line) => line.includes('"git_done"') || line.includes('"branches_worked"'))
-            const work = lines.flatMap((line) => {
+            const lines = added.toString('utf8').split('\n').filter((line) => line.includes('"git_done"') || line.includes('"branches_worked"'))
+            const found = lines.flatMap((line) => {
                 const entry = parseEntry(line)
                 return entry ? toBranchWork(entry) : []
             })
-            this.work.set(file, { version, work })
+            const work = [...known.work, ...found]
+            this.work.set(file, { size, work })
             return work
         } catch (error) {
             // 不影响别的会话
             if (!isNotFound(error)) console.warn(`[session-store] could not read the branches of ${id}:`, error)
             return []
+        } finally {
+            await handle?.close()
         }
     }
 

@@ -14,23 +14,27 @@ export type RunGh = (args: string[], timeout: number) => Promise<Finished | unde
 
 const LIST_LIMIT_MS = 30_000
 const ASK_LIMIT_MS = 20_000
-/** 一个仓库里开着的 PR 一次读这么多个，最多读几次 */
-const PAGE_SIZE = 50
-const MAX_PAGES = 2
+/** 一个仓库里开着的 PR 一次读这么多个，最多读几次。GitHub 超过 10 秒就不答了，大仓库一次问 50 个常常超时 */
+const PAGE_SIZE = 25
+const MAX_PAGES = 4
+/** 用户自己开的，和第一页一起问 */
+const MINE_SIZE = 50
 
-const COMMON = `number title url isDraft state mergeable reviewDecision createdAt updatedAt closedAt headRefName baseRefName isCrossRepository
+/** 审查写了什么话只有点开的才问，和评论一样：列表里一次有上百个，太长的话 gh 的输出会被截断 */
+const common = (words: string): string => `number title url isDraft state mergeable reviewDecision createdAt updatedAt closedAt headRefName baseRefName isCrossRepository
     author { login }
-    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+    commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { totalCount nodes {
         __typename
-        ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } }
+        ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { app { slug } workflowRun { event workflow { name databaseId } } } }
         ... on StatusContext { context state targetUrl createdAt }
     } } } } } }
-    latestOpinionatedReviews(first: 20) { nodes { author { login } state bodyText } }
-    latestReviews(first: 20) { nodes { author { login } state bodyText } }
+    latestOpinionatedReviews(first: 20) { nodes { author { login } state ${words} } }
+    latestReviews(first: 20) { nodes { author { login } state ${words} } }
     reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }`
-const BRIEF = `fragment Brief on PullRequest { ${COMMON} reviewThreads(first: 100) { nodes { isResolved } } }`
-const FULL = `fragment Full on PullRequest { ${COMMON}
-    reviewThreads(first: 100) { nodes { isResolved path line comments(first: 1) { nodes { author { login } bodyText url } } } }
+/** 评论很多时，最近的更可能还没解决 */
+const BRIEF = `fragment Brief on PullRequest { ${common('')} reviewThreads(last: 100) { nodes { isResolved } } }`
+const FULL = `fragment Full on PullRequest { ${common('bodyText')}
+    reviewThreads(last: 100) { nodes { isResolved path line comments(first: 1) { nodes { author { login } bodyText url } } } }
     timelineItems(itemTypes: [CLOSED_EVENT, MERGED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } ... on MergedEvent { actor { login } } } }
 }`
 
@@ -41,9 +45,13 @@ const LIST = `query($owner: String!, $name: String!, $after: String, $mine: Stri
         parent { nameWithOwner }
         pullRequests(states: OPEN, first: ${PAGE_SIZE}, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount pageInfo { hasNextPage endCursor } nodes { ...Brief } }
     }
-    mine: search(query: $mine, type: ISSUE, first: ${PAGE_SIZE}) @include(if: $first) { nodes { ...Brief } }
+    mine: search(query: $mine, type: ISSUE, first: ${MINE_SIZE}) @include(if: $first) { nodes { ...Brief } }
 }
 ${BRIEF}`
+
+/** 没有权限看的那几个是 null */
+type List<T> = { nodes: (T | null)[] | null }
+const nodesOf = <T>(list: List<T> | null | undefined): T[] => (list?.nodes ?? []).filter((item): item is T & {} => item !== null)
 
 type Login = { login?: string; name?: string } | null
 type Node = {
@@ -61,19 +69,19 @@ type Node = {
     baseRefName: string
     isCrossRepository: boolean
     author: Login
-    commits: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: CheckNode[] } } | null } }[] }
-    latestOpinionatedReviews: { nodes: ReviewNode[] } | null
-    latestReviews: { nodes: ReviewNode[] } | null
-    reviewRequests: { nodes: { requestedReviewer: Login }[] } | null
-    reviewThreads: { nodes: { isResolved: boolean; path?: string; line?: number | null; comments?: { nodes: { author: Login; bodyText: string; url: string }[] } }[] }
-    timelineItems?: { nodes: { actor?: Login }[] }
+    commits: List<{ commit: { statusCheckRollup: { state: string; contexts: List<CheckNode> & { totalCount: number } } | null } }>
+    latestOpinionatedReviews: List<ReviewNode> | null
+    latestReviews: List<ReviewNode> | null
+    reviewRequests: List<{ requestedReviewer: Login }> | null
+    reviewThreads: List<{ isResolved: boolean; path?: string; line?: number | null; comments?: List<{ author: Login; bodyText: string; url: string }> }>
+    timelineItems?: List<{ actor?: Login }>
 }
-type ReviewNode = { author: Login; state: string; bodyText: string }
+type ReviewNode = { author: Login; state: string; bodyText?: string }
 type CheckNode =
-    | { __typename: 'CheckRun'; name: string; status: string; conclusion: string | null; startedAt: string | null; completedAt: string | null; detailsUrl: string | null; checkSuite: { workflowRun: { event: string; workflow: { name: string } } | null } | null }
+    | { __typename: 'CheckRun'; name: string; status: string; conclusion: string | null; startedAt: string | null; completedAt: string | null; detailsUrl: string | null; checkSuite: { app: { slug: string } | null; workflowRun: { event: string; workflow: { name: string; databaseId: number | null } } | null } | null }
     | { __typename: 'StatusContext'; context: string; state: string; targetUrl: string | null; createdAt: string }
 
-type Connection = { nodes: (Partial<Node> | null)[] }
+type Connection = List<Partial<Node>>
 type ListAnswer = {
     viewer: { login: string }
     repository: { isFork: boolean; parent: { nameWithOwner: string } | null; pullRequests: Connection & { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string | null } } } | null
@@ -97,14 +105,22 @@ export type OpenPullRequests = { items: PullRequestInfo[]; more: number; parent?
 export async function listOpenPullRequests(gh: RunGh, repository: string): Promise<OpenPullRequests> {
     const [owner = '', name = ''] = repository.split('/')
     const found = new Map<number, PullRequestInfo>()
+    // 用开始问的时间：问的时候别的地方可能读到了更新的，不能被这次盖掉
+    const readAt = Date.now()
     let after: string | null = null
     let total = 0
     for (let page = 0; page < MAX_PAGES; page++) {
-        const variables = ['-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `mine=repo:${repository} is:pr is:open author:@me`, '-F', `first=${page === 0}`, ...(after === null ? [] : ['-f', `after=${after}`])]
-        const answer: ListAnswer = await ask<ListAnswer>(gh, LIST, variables, LIST_LIMIT_MS)
+        const variables: string[] = ['-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `mine=repo:${repository} is:pr is:open author:@me`, '-F', `first=${page === 0}`, ...(after === null ? [] : ['-f', `after=${after}`])]
+        const answer: ListAnswer | undefined = await ask<ListAnswer>(gh, LIST, variables, LIST_LIMIT_MS).catch((error: unknown) => {
+            // 后面的没读到，前面读到的照样有用，没读到的算在 more 里
+            if (page === 0) throw error
+            console.warn(`[pull-requests] could not read all of ${repository}:`, error)
+            return undefined
+        })
+        if (!answer) break
         if (!answer.repository) return { items: [], more: 0, denied: true }
         const { isFork, parent, pullRequests } = answer.repository
-        for (const item of toItems(repository, answer.viewer.login, [...(answer.mine?.nodes ?? []), ...pullRequests.nodes])) found.set(item.number, item)
+        for (const item of toItems(repository, answer.viewer.login, [...nodesOf(answer.mine), ...nodesOf(pullRequests)], readAt)) found.set(item.number, item)
         if (isFork && parent && pullRequests.totalCount === 0) return { items: [], more: 0, parent: parent.nameWithOwner }
         total = pullRequests.totalCount
         after = pullRequests.pageInfo.endCursor
@@ -139,16 +155,19 @@ export async function readPullRequests(gh: RunGh, wanted: Wanted[]): Promise<Pul
     const usesNumbers = asked.some(({ numbers }) => numbers.length > 0)
     // 没有用到的 fragment 会让整个问题不合格
     const query = `query(${names.join(', ')}) { viewer { login } ${parts.join(' ')} }\n${usesNumbers ? FULL : ''}\n${usesBranches ? BRIEF : ''}`
+    const readAt = Date.now()
     const answer = await ask<{ viewer: { login: string } } & Record<string, unknown>>(gh, query, variables, ASK_LIMIT_MS)
     return asked.flatMap(({ repository }, r) => {
         const found = new Map<number, PullRequestInfo>()
         const parts = Object.entries((answer[`r${r}`] ?? {}) as Record<string, Partial<Node> | Connection | null>)
-        const nodesOf = (prefix: string): (Partial<Node> | null)[] => parts.filter(([alias]) => alias.startsWith(prefix)).flatMap(([, value]) => (value && 'nodes' in value ? value.nodes : [value as Partial<Node> | null]))
+        const pick = (prefix: string): (Partial<Node> | null)[] => parts.filter(([alias]) => alias.startsWith(prefix)).flatMap(([, value]) => (value && 'nodes' in value ? nodesOf(value) : [value as Partial<Node> | null]))
         // 两种都有时留下按编号问的，那份更全
-        for (const item of toItems(repository, answer.viewer.login, [...nodesOf('b'), ...nodesOf('n')])) found.set(item.number, item)
+        for (const item of toItems(repository, answer.viewer.login, [...pick('b'), ...pick('n')], readAt)) found.set(item.number, item)
         return [...found.values()]
     })
 }
+
+const KNOWN_ERRORS = new Set(['NOT_FOUND', 'FORBIDDEN', 'INSUFFICIENT_SCOPES'])
 
 /** 一部分问不到时，gh 的退出码是 1，但是问到的都在结果里，比如没有权限的仓库是 null */
 async function ask<T>(gh: RunGh, query: string, variables: string[], timeout: number): Promise<T> {
@@ -164,8 +183,9 @@ async function ask<T>(gh: RunGh, query: string, variables: string[], timeout: nu
     // 4 是 gh 说要先登录；token 过期、被收回的是 401
     if (code === 4 || /HTTP 401|Bad credentials|gh auth login/i.test(stderr)) throw new GithubError('signed-out', stderr.trim())
     try {
-        const { data } = JSON.parse(stdout) as { data?: (T & { viewer?: { login?: string } }) | null }
-        if (data?.viewer?.login) return data
+        const { data, errors = [] } = JSON.parse(stdout) as { data?: (T & { viewer?: { login?: string } }) | null; errors?: { type?: string }[] }
+        // 没有权限、没有这个仓库是确定的答案；别的错误（比如 GitHub 超时）可能只是这次没读到，不能当成没有了
+        if (data?.viewer?.login && errors.every(({ type }) => type !== undefined && KNOWN_ERRORS.has(type))) return data
     } catch {
         // 没有网络、GitHub 出错时不是 JSON
     }
@@ -179,16 +199,16 @@ const nameOf = (login: Login | undefined): string => login?.login ?? login?.name
 const shorten = (text: string): string => (text.length > 600 ? `${text.slice(0, 600)}…` : text)
 
 /** search 的结果里可能有不是 PR 的，那些是空的 */
-function toItems(repository: string, viewer: string, nodes: (Partial<Node> | null)[]): PullRequestInfo[] {
-    const readAt = Date.now()
+function toItems(repository: string, viewer: string, nodes: (Partial<Node> | null)[], readAt: number): PullRequestInfo[] {
     return nodes.filter((node): node is Node => node?.number !== undefined).map((node) => toItem(repository, viewer, node, readAt))
 }
 
 function toItem(repository: string, viewer: string, node: Node, readAt: number): PullRequestInfo {
     const { number, title, url, headRefName, baseRefName, mergeable, state, author, timelineItems } = node
     const isYou = (login: Login | undefined): boolean => login?.login === viewer
-    const threads = node.reviewThreads.nodes.filter((thread) => !thread.isResolved)
-    const closer = timelineItems?.nodes[0]?.actor
+    const threads = nodesOf(node.reviewThreads).filter((thread) => !thread.isResolved)
+    const closer = nodesOf(timelineItems)[0]?.actor
+    const rollup = nodesOf(node.commits)[0]?.commit.statusCheckRollup
     return {
         key: pullRequestKey(repository, number),
         repository,
@@ -206,7 +226,7 @@ function toItem(repository: string, viewer: string, node: Node, readAt: number):
         ...(closer && { closedBy: isYou(closer) ? '' : nameOf(closer) }),
         ...(node.isDraft && { draft: true }),
         ...(mergeable !== 'UNKNOWN' && { conflict: mergeable === 'CONFLICTING' }),
-        checks: toChecks(node.commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []),
+        checks: rollup ? [...toChecks(nodesOf(rollup.contexts)), ...describeRest(rollup, `${url}/checks`)] : [],
         reviews: toReviews(node, viewer),
         ...(node.reviewDecision === 'REVIEW_REQUIRED' && { needsReview: true }),
         unresolved: threads.length,
@@ -216,9 +236,16 @@ function toItem(repository: string, viewer: string, node: Node, readAt: number):
     }
 }
 
-function toComment({ path = '', line, comments }: Node['reviewThreads']['nodes'][number]): PullRequestComment {
-    const first = comments?.nodes[0]
+function toComment({ path = '', line, comments }: { path?: string; line?: number | null; comments?: List<{ author: Login; bodyText: string; url: string }> }): PullRequestComment {
+    const [first] = nodesOf(comments)
     return { who: nameOf(first?.author), path, ...(line != null && { line }), text: shorten(first?.bodyText ?? ''), ...(isWebPage(first?.url) && { url: first.url }) }
+}
+
+/** 一次最多读 100 项。后面的不知道是哪几项，但是不能让人以为都过了，用 GitHub 算好的总的结果 */
+function describeRest({ state, contexts }: { state: string; contexts: { totalCount: number; nodes: unknown[] | null } }, url: string): PullRequestCheck[] {
+    const rest = contexts.totalCount - (contexts.nodes?.length ?? 0)
+    if (rest <= 0) return []
+    return [{ name: `${rest} more`, result: state === 'SUCCESS' ? 'passed' : state === 'FAILURE' || state === 'ERROR' ? 'failed' : 'running', url }]
 }
 
 /** 同一项重新跑过的话，以前那次也在里面，只留最新的。不同的工作流里可能有同名的，写明是哪个 */
@@ -231,7 +258,8 @@ function toChecks(nodes: CheckNode[]): PullRequestCheck[] {
         // 还没开始的没有时间，它一定是新的
         const started = node.__typename === 'CheckRun' ? node.startedAt : node.createdAt
         const startedAt = started ? time(started) : Infinity
-        const id = JSON.stringify([name, workflow, event])
+        // 名字一样的不一定是同一项：可能是别的服务，或者两个工作流恰好同名
+        const id = JSON.stringify([node.__typename, name, run?.workflow.databaseId ?? (node.__typename === 'CheckRun' ? node.checkSuite?.app?.slug : ''), workflow, event])
         const known = latest.get(id)
         if (!known || startedAt >= known.startedAt) latest.set(id, { name, workflow, event, startedAt, check: toCheck(node, name) })
     }
@@ -281,11 +309,11 @@ function toReviews({ author, latestOpinionatedReviews, latestReviews, reviewRequ
         const who = nameOf(login)
         if (who !== nameOf(author) && !found.has(who)) found.set(who, { who, ...(who === viewer && { you: true }), said, ...(text.trim() !== '' && { text: shorten(text.trim()) }) })
     }
-    for (const { author: who, state, bodyText } of latestOpinionatedReviews?.nodes ?? []) {
+    for (const { author: who, state, bodyText } of nodesOf(latestOpinionatedReviews)) {
         if (state === 'APPROVED' || state === 'CHANGES_REQUESTED') add(who, state === 'APPROVED' ? 'approved' : 'changes', bodyText)
     }
     // 已经批准或者要求改过、又请了一次的，仍然写上次的结果：GitHub 也还照那次算
-    for (const { requestedReviewer } of reviewRequests?.nodes ?? []) if (requestedReviewer) add(requestedReviewer, 'asked')
-    for (const { author: who, state, bodyText } of latestReviews?.nodes ?? []) if (state === 'COMMENTED') add(who, 'commented', bodyText)
+    for (const { requestedReviewer } of nodesOf(reviewRequests)) if (requestedReviewer) add(requestedReviewer, 'asked')
+    for (const { author: who, state, bodyText } of nodesOf(latestReviews)) if (state === 'COMMENTED') add(who, 'commented', bodyText)
     return [...found.values()]
 }

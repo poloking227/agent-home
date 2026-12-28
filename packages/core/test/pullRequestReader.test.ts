@@ -73,12 +73,12 @@ test('keeps what it read last time when GitHub cannot be reached, also after a r
     const first = await reader.refresh(projectId, { list: true })
     for (const [down, problem] of [['offline', 'failed'], ['signed-out', 'signed-out'], ['no-gh', 'no-gh']] as const) {
         github.down = down
-        assert.deepEqual(await reader.refresh(projectId, { list: true }), { ...first, problem })
+        assert.deepEqual(await reader.refresh(projectId, { list: true }), { ...first, problem, listProblem: problem })
     }
     assert.deepEqual(await reopen().read(projectId), first)
     // 坏了就当作没有读过
     const saved = JSON.parse(await readFile(file, 'utf8')) as { items: object[] }
-    for (const text of ['{', JSON.stringify({ ...saved, version: 0 }), JSON.stringify({ ...saved, items: [{ ...saved.items[0], checks: null }] })]) {
+    for (const text of ['{', JSON.stringify({ ...saved, version: 0 }), JSON.stringify({ ...saved, items: [{ ...saved.items[0], checks: null }] }), JSON.stringify({ ...saved, items: [{ ...saved.items[0], reviews: [{ who: 'li', said: 'nonsense' }] }] }), JSON.stringify({ ...saved, folders: [['/app', { repository: 7 }]] })]) {
         await writeFile(file, text)
         assert.deepEqual((await reopen().read(projectId)).items, [])
     }
@@ -119,6 +119,51 @@ test('a chat finds the pull request opened later, and keeps it after it is merge
     assert.deepEqual((await reader.refresh(projectId, { chat: CHAT })).chats, [7, 9].map((number) => ({ sessionId: CHAT, key: `acme/web#${number}`, folder: app, branch: 'main' })))
 })
 
+test('one that was read later is not replaced by an older answer', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { projects, projectId, github, chat, worked } = opened
+    await chat(CHAT, 1, worked('louder'))
+    const pr = node(7, { headRefName: 'louder' })
+    github.repositories['acme/web'] = { nodes: [pr] }
+    const { gh } = fakeGithub(github.repositories)
+    let release = (): void => {}
+    // 列表先问、后到：答案是合并之前的
+    const slow = new PullRequestReader({
+        projects,
+        sessions: new SessionStore(projects),
+        gh: async (args, timeout) => {
+            const answer = await gh(args, timeout)
+            if (args.some((arg) => arg.startsWith('mine='))) await new Promise<void>((resolve) => (release = resolve))
+            return answer
+        },
+    })
+    const listing = slow.refresh(projectId, { list: true })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    Object.assign(pr, { state: 'MERGED', closedAt: '2026-12-24T12:00:00Z' })
+    await slow.refresh(projectId, { chat: CHAT })
+    release()
+    assert.deepEqual((await listing).items.map(({ state }) => state), ['merged'])
+})
+
+test('a list that could not be read stays marked when one pull request can be', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    muteConsole(t, 'warn')
+    const { reader, projectId, github, chat, worked } = opened
+    github.repositories['acme/web'] = { nodes: [node(7, { headRefName: 'louder' })] }
+    await chat(CHAT, 1, worked('louder'))
+    await reader.refresh(projectId, { list: true })
+    github.down = 'offline'
+    await reader.refresh(projectId, { list: true })
+    // 没有什么要问的，不知道连上了没有
+    assert.deepEqual([(await reader.refresh(projectId, { chat: OTHER })).problem], ['failed'])
+    github.down = undefined
+    const { problem, listProblem } = await reader.refresh(projectId, { keys: ['acme/web#7'] })
+    assert.deepEqual([problem, listProblem], [undefined, 'failed'])
+    assert.equal((await reader.refresh(projectId, { list: true })).listProblem, undefined)
+})
+
 test('a pull request opened in the app is known by its number, wherever the folder goes', async (t) => {
     const opened = await open(t)
     if (!opened) return
@@ -129,6 +174,30 @@ test('a pull request opened in the app is known by its number, wherever the fold
     await rm(path.join(app, '.git'), { recursive: true, force: true })
     const { chats, onGithub } = await reopen().read(projectId)
     assert.deepEqual([chats, onGithub], [[{ sessionId: CHAT, key: 'acme/web#7', folder: app }], false])
+})
+
+test('a pull request stays in the repository it was opened in when the remote changes', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { reader, projectId, github, chat, app, git } = opened
+    github.repositories['acme/web'] = { nodes: [node(7, { title: 'Right' })] }
+    github.repositories['other/web'] = { nodes: [node(7, { title: 'Wrong' })] }
+    await chat(CHAT, 1, { type: 'git_done', id: '1', folder: app, branch: 'louder', did: 'pull_request', url: 'https://github.com/acme/web/pull/7', into: 'main' })
+    git('remote', 'set-url', 'origin', 'git@github.com:other/web.git')
+    const { items, chats, several } = await reader.refresh(projectId, { chat: CHAT })
+    assert.deepEqual([items.map(({ title }) => title), chats.map(({ key }) => key), several], [['Right'], ['acme/web#7'], true])
+})
+
+test('a closed one can be opened again', async (t) => {
+    const opened = await open(t)
+    if (!opened) return
+    const { reader, projectId, github, chat, worked } = opened
+    const pr = node(7, { headRefName: 'louder', state: 'CLOSED', closedAt: '2026-12-24T12:00:00Z' })
+    github.repositories['acme/web'] = { nodes: [pr] }
+    await chat(CHAT, 1, worked('louder'))
+    assert.equal((await reader.refresh(projectId, { chat: CHAT })).items[0]?.state, 'closed')
+    Object.assign(pr, { state: 'OPEN', closedAt: null })
+    assert.equal((await reader.refresh(projectId, { chat: CHAT })).items[0]?.state, undefined)
 })
 
 test('forgets the closed ones no chat needs, and only asks about ones it knows', async (t) => {

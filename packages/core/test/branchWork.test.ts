@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { findPullRequestOf, opensPullRequest, toBranchWork } from '../src/branchWork.ts'
+import { findPullRequestOf, openedIn, opensPullRequest, toBranchWork } from '../src/branchWork.ts'
 import { TurnChanges } from '../src/turnChanges.ts'
 import { info } from './pullRequestHelpers.ts'
 import { openWithRemote } from './repositoryHelpers.ts'
@@ -12,10 +12,10 @@ async function open(t: TestContext) {
     const opened = await openWithRemote(t)
     if (!opened) return undefined
     const changes = new TurnChanges()
-    const work = async (doIt: () => unknown, openedPullRequest = false): Promise<string[]> => {
+    const work = async (doIt: () => unknown, openCommands: string[] = []): Promise<string[]> => {
         const turn = await changes.begin([opened.app])
         await doIt()
-        const [events] = await Promise.all([changes.findWork(turn, openedPullRequest), changes.finish(turn, undefined)])
+        const [events] = await Promise.all([changes.findWork(turn, openCommands), changes.finish(turn, undefined)])
         for (const event of events) assert.equal(event.folder, opened.repository.root)
         return events.flatMap(({ branches }) => branches)
     }
@@ -40,7 +40,7 @@ test('finds the branches a bot committed to, even after it switched back', async
     assert.deepEqual(await work(() => git('push', 'origin', 'one')), ['one'])
     assert.deepEqual(await work(() => git('push', 'origin', 'one')), [])
     // 早就推送好了，只开了 PR
-    assert.deepEqual(await work(() => {}, true), ['three'])
+    assert.deepEqual(await work(() => {}, ['gh pr create']), ['three'])
 })
 
 test('does not count commits that were only pulled, or made in another worktree', async (t) => {
@@ -69,6 +69,11 @@ test('recognises the command that opens a pull request', () => {
     assert.ok(opensPullRequest("cd web && git push && gh  pr create -t 'x'"))
     assert.ok(!opensPullRequest('gh pr list'))
     assert.ok(!opensPullRequest('echo gh-pr-create'))
+    // 有几个仓库时，看命令里写的是哪个
+    const roots = ['/code/web', '/code/api']
+    assert.deepEqual([...openedIn(roots, ['cd ../api && gh pr create'])], ['/code/api'])
+    assert.deepEqual([...openedIn(roots, ['gh pr create'])], ['/code/web'])
+    assert.deepEqual([...openedIn(roots, [])], [])
 })
 
 test('matches work with the pull request that contains it', () => {
@@ -76,13 +81,16 @@ test('matches work with the pull request that contains it', () => {
     const second = info({ number: 2, key: 'acme/web#2', createdAt: 300 })
     const fork = info({ number: 3, key: 'acme/web#3', createdAt: 50, fork: true })
     const all = [second, fork, first]
-    const find = (at?: number, number?: number) => findPullRequestOf({ folder: '/app', branch: 'louder', ...(at !== undefined && { at }), ...(number !== undefined && { number }) }, all)?.number
+    const find = (at?: number, number?: number) => findPullRequestOf({ folder: '/app', branch: 'louder', ...(at !== undefined && { at }), ...(number !== undefined && { opened: { repository: 'acme/web', number } }) }, all)?.number
     // 那时开着的；还没有开的，之后开的第一个
     assert.deepEqual([find(150), find(50), find(250), find(400)], [1, 1, 2, 2])
     // 不知道是什么时候的，用最新的
     assert.equal(find(), 2)
     assert.equal(find(undefined, 3), 3)
+    // 没合并就关掉、又重新开了一个
+    assert.equal(findPullRequestOf({ folder: '/app', branch: 'louder', at: 150 }, [{ ...first, state: 'closed' }, second])?.number, 2)
+    assert.equal(findPullRequestOf({ folder: '/app', branch: 'louder', at: 150 }, [{ ...first, state: 'closed' }])?.number, 1)
     assert.equal(findPullRequestOf({ folder: '/app', branch: 'other' }, all), undefined)
-    assert.deepEqual(toBranchWork({ type: 'git_done', id: '1', folder: '/app', branch: 'louder', did: 'pull_request', url: 'https://github.com/acme/web/pull/42', into: 'main' }), [{ folder: '/app', branch: 'louder', number: 42 }])
+    assert.deepEqual(toBranchWork({ type: 'git_done', id: '1', folder: '/app', branch: 'louder', did: 'pull_request', url: 'https://github.com/acme/web/pull/42', into: 'main' }), [{ folder: '/app', branch: 'louder', opened: { repository: 'acme/web', number: 42 } }])
     assert.deepEqual(toBranchWork({ type: 'user', text: 'hi' }), [])
 })

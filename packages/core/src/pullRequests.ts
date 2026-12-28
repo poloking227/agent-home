@@ -108,8 +108,10 @@ export type ProjectPullRequests = {
     onGithub: boolean
     /** 项目里不止一个仓库，要写明是哪个 */
     several: boolean
-    /** 最近一次没读到的原因：没有装 gh、没有登录，或者连不上 */
+    /** 最近一次问 GitHub 没问到的原因：没有装 gh、没有登录，或者连不上 */
     problem?: 'no-gh' | 'signed-out' | 'failed'
+    /** 最近一次读列表没读到的原因。之后单独问某一个问到了的话，上面那个没有了，但是列表仍然是旧的 */
+    listProblem?: ProjectPullRequests['problem']
 }
 
 /** 重新读哪些。list 是项目里还开着的全部；chat 是一个会话的，连同新开的；keys 是已经知道的那几个，最省 */

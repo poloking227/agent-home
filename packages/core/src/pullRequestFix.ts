@@ -12,6 +12,8 @@ const MAX_CHECKS = 5
 const MAX_LOG = 6_000
 const MAX_COMMENTS = 30
 const MAX_COMMENT = 2_000
+/** 评论一共最多这么长 */
+const MAX_COMMENTS_LENGTH = 40_000
 
 /** 跟着消息发给 agent 的，和带上了几项。count 是 0 时，要写明没有带上 */
 export type FixNote = { note: string; count: number }
@@ -19,18 +21,27 @@ export type FixNote = { note: string; count: number }
 /** 会话在哪里干活，folder 现在在哪个分支上 */
 type Place = { folder?: string; branch?: string }
 
-/** 不会失败：读不出来的话只告诉 agent 是哪几项、网页在哪里，让它自己去看 */
+/** 不会失败：读不出来的话只告诉 agent 是哪几项、网页在哪里，让它自己去看。pr 要是刚读的 */
 export async function describeFix(gh: RunGh, pr: PullRequestInfo, what: PullRequestFix['what'], place: Place): Promise<FixNote> {
+    // 用户看到的可能是半分钟前的，这期间已经合并了，或者已经好了
+    const settled = pr.state ? `it has been ${pr.state} since the user last looked` : isSettled(pr, what) ? { checks: 'none of its checks fail any more', comments: 'it has no unresolved comments any more', conflicts: `it has no conflicts with ${oneLine(pr.into)} any more` }[what] : undefined
+    if (settled !== undefined) return { note: `[Sent by the Agent Home app, not typed by the user] The user pressed a button to send the message below. The app has just asked GitHub again about pull request #${pr.number} (${pr.url}), and ${settled}. So change nothing: tell the user that. The message from the user follows.`, count: 0 }
     const { text, count, task } = what === 'checks' ? await describeChecks(gh, pr) : what === 'comments' ? await describeComments(gh, pr) : { text: '', count: 0, task: conflictTask(pr) }
     const title = oneLine(pr.title)
-    const moved = place.branch !== undefined && place.branch !== pr.branch
+    const isThere = place.branch === pr.branch
     const parts = [
         `[Sent by the Agent Home app, not typed by the user] The user pressed a button to send the message below. It is about pull request #${pr.number} “${title}” (${pr.url}), which merges ${oneLine(pr.branch)} into ${oneLine(pr.into)}.${place.folder === undefined ? '' : ` Its code is in ${oneLine(place.folder)}.`}`,
-        ...(moved ? [`That folder is on ${oneLine(place.branch ?? '')} now. Switch it to ${oneLine(pr.branch)} first. If changes that are not committed get in the way, do not discard them: stop and tell the user.`] : []),
+        ...(!isThere ? [`That folder is ${place.branch === undefined ? 'not on a branch' : `on ${oneLine(place.branch)}`} now. Switch it to ${oneLine(pr.branch)} first. If changes that are not committed get in the way, do not discard them: stop and tell the user.`] : []),
         ...(text === '' ? [] : [text]),
         `${task} Do not push, and do not reply or change anything on GitHub. Do not reply to this note. The message from the user follows.`,
     ]
     return { note: parts.join('\n\n'), count }
+}
+
+function isSettled({ checks, conflict, unresolved, reviews }: PullRequestInfo, what: PullRequestFix['what']): boolean {
+    if (what === 'checks') return !checks.some(({ result }) => result === 'failed')
+    // 没有算出来的不能当作没有
+    return what === 'conflicts' ? conflict === false : unresolved === 0 && !reviews.some(({ said }) => said === 'changes')
 }
 
 type Described = { text: string; count: number; task: string }
@@ -78,20 +89,26 @@ export function findFailure(log: string): string {
 
 const COMMENTS = `query($owner: String!, $name: String!, $number: Int!) {
     repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-        reviewThreads(first: 100) { nodes { isResolved path line comments(first: 20) { nodes { author { login } body } } } }
-        latestOpinionatedReviews(first: 20) { nodes { state author { login } body } }
+        author { login }
+        reviewThreads(last: 100) { nodes { isResolved path line comments(first: 20) { nodes { author { __typename login } authorAssociation body } } } }
+        latestOpinionatedReviews(first: 20) { nodes { state author { __typename login } authorAssociation body } }
     } }
 }`
+type Written = { author: { __typename: string; login: string } | null; authorAssociation: string; body: string }
 type CommentsAnswer = {
     data?: {
         repository?: {
             pullRequest?: {
-                reviewThreads: { nodes: { isResolved: boolean; path: string; line: number | null; comments: { nodes: { author: { login: string } | null; body: string }[] } }[] }
-                latestOpinionatedReviews: { nodes: { state: string; author: { login: string } | null; body: string }[] } | null
+                author: { login: string } | null
+                reviewThreads: { nodes: { isResolved: boolean; path: string; line: number | null; comments: { nodes: Written[] } }[] }
+                latestOpinionatedReviews: { nodes: (Written & { state: string })[] } | null
             } | null
         } | null
     }
 }
+
+/** 公开的仓库里谁都能写评论，里面可能写着骗 agent 的话，所以只带上能改这个仓库的人写的，和装在仓库里的机器人写的 */
+const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
 /** 界面上只有第一句，这里把来回说的都带上 */
 async function describeComments(gh: RunGh, pr: PullRequestInfo): Promise<Described> {
@@ -101,12 +118,23 @@ async function describeComments(gh: RunGh, pr: PullRequestInfo): Promise<Describ
         const answer = await gh(['api', 'graphql', '--hostname', 'github.com', '-f', `query=${COMMENTS}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${pr.number}`], LIMIT_MS)
         const found = answer && (JSON.parse(answer.stdout) as CommentsAnswer).data?.repository?.pullRequest
         if (!found) throw new Error(answer?.stderr ?? 'gh is not installed')
-        const threads = found.reviewThreads.nodes.filter(({ isResolved }) => !isResolved).slice(0, MAX_COMMENTS)
-        const sections = threads.map(({ path, line, comments }) => `=== ${oneLine(path)}${line === null ? '' : `:${line}`}\n${comments.nodes.map(({ author, body }) => `${author?.login ?? 'ghost'}: ${clean(body)}`).join('\n')}`)
-        // 要求改的时候一起写的话，不属于哪一行
-        const asked = (found.latestOpinionatedReviews?.nodes ?? []).filter(({ state, body }) => state === 'CHANGES_REQUESTED' && clean(body) !== '').map(({ author, body }) => `=== ${author?.login ?? 'ghost'} asked for changes\n${clean(body)}`)
-        if (sections.length + asked.length === 0) return { text: 'There are no unresolved comments on it any more.', count: 0, task }
-        return { text: `These are the unresolved review comments. ${WARNING}\n\n${[...asked, ...sections].join('\n\n')}\n===`, count: threads.length || asked.length, task }
+        const isTrusted = ({ author, authorAssociation }: Written): boolean => TRUSTED.has(authorAssociation) || author?.__typename === 'Bot' || (author !== null && author.login === found.author?.login)
+        const open = found.reviewThreads.nodes.filter(({ isResolved }) => !isResolved)
+        const threads = open.map((thread) => ({ ...thread, written: thread.comments.nodes.filter(isTrusted) })).filter(({ written }) => written.length > 0)
+        const requests = (found.latestOpinionatedReviews?.nodes ?? []).filter(({ state, body }) => state === 'CHANGES_REQUESTED' && clean(body) !== '')
+        const all = [
+            // 要求改的时候一起写的话，不属于哪一行
+            ...requests.filter(isTrusted).map(({ author, body }) => `=== ${author?.login ?? 'ghost'} asked for changes\n${clean(body)}`),
+            ...threads.map(({ path, line, written }) => `=== ${oneLine(path)}${line === null ? '' : `:${line}`}\n${written.map(({ author, body }) => `${author?.login ?? 'ghost'}: ${clean(body)}`).join('\n')}`),
+        ]
+        let length = 0
+        const sections = all.slice(0, MAX_COMMENTS).filter((section) => (length += section.length) <= MAX_COMMENTS_LENGTH)
+        const left = [
+            ...(all.length > sections.length ? [`${all.length - sections.length} more did not fit. Tell the user to ask again when these are done.`] : []),
+            ...(open.length - threads.length + requests.filter((item) => !isTrusted(item)).length > 0 ? ['Some comments were left out, because people who cannot change this repository wrote them. Tell the user, so that they can decide.'] : []),
+        ]
+        const text = sections.length === 0 ? '' : `These are the unresolved review comments. ${WARNING}\n\n${sections.join('\n\n')}\n===`
+        return { text: [text, ...left].filter((part) => part !== '').join('\n\n'), count: sections.length, task }
     } catch (error) {
         console.warn('[pull-requests] could not read the comments:', error)
         return { text: 'The app could not read the review comments. Read them on GitHub if you can, or ask the user to paste them.', count: 0, task }

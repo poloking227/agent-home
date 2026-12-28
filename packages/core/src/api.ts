@@ -187,6 +187,7 @@ export type AgentHomeApi = {
      * 记忆在上次告诉 agent 以后变过，或者说不准它收到没有的话，最新的会跟着这条消息一起发给它，先收到一个 memory_updated。
      * 文档和 skill 的列表也一样，收到的是 docs_updated 和 skills_updated。
      * fix 是用户点了按钮让 bot 去修一个 PR：没过的检查的输出，或者没解决的评论，会跟着一起发给它，先收到一个 fix_sent。读这些要几秒。
+     * 解决冲突的，和这个会话里没有这个 PR 的，没有 fix_sent。
      * sessionId 不存在时会抛出错误。
      */
     sendPrompt: (sessionId: string, text: string, fix?: PullRequestFix) => Promise<void>
@@ -246,7 +247,7 @@ export type AgentHomeApi = {
     /** 项目里能看到的 PR，上次读到的样子。不联网，关掉 App 再打开也还在 */
     readPullRequests: (projectId: string) => Promise<ProjectPullRequests>
     /**
-     * 向 GitHub 重新读一部分，返回全部。小仓库一两秒，大仓库的列表要十来秒。
+     * 向 GitHub 重新读一部分，返回全部。小仓库一两秒，开着上百个 PR 的大仓库，读列表要十几秒到半分钟。
      * 没读到时不抛出错误，返回的还是以前的，原因在 ProjectPullRequests.problem 里
      */
     refreshPullRequests: (projectId: string, target: PullRequestTarget) => Promise<ProjectPullRequests>

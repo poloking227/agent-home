@@ -153,8 +153,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
 
     /** branch 是用户看到的，或者刚提交到的分支 */
     async function push(folder: string, branch: string) {
-        await repositories.push(folder, branch)
-        pulls.onPushed()
+        if (await repositories.push(folder, branch)) pulls.onPushed()
     }
 
     /** 每个仓库最新的那张卡片，只有它写着现在的样子，也只能从那里提交。键是仓库的文件夹 */
@@ -321,6 +320,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                         const state = repositories.views.get(place.folder)?.state
                         const canFix = pr.by === undefined && session.status !== 'failed' && session.history === undefined
                         const isHere = state?.branch === pr.branch
+                        const changed = isHere ? changedInChat(session.items, place.folder) : new Set<string>()
                         const where = { branch: state?.branch ?? place.branch, taken: pulls.isTaken(place.folder) }
                         return {
                             pr,
@@ -331,7 +331,7 @@ export function ChatView({ session, bot, onEditBot, initialText, onTextChange, o
                                       folder: folderName(place.folder),
                                       ...where,
                                       bot: canFix ? bot.name : undefined,
-                                      uncommitted: isHere ? state.files.filter((file) => isChangedInChat(file, changedInChat(session.items, place.folder))).length : 0,
+                                      uncommitted: isHere ? state.files.filter((file) => isChangedInChat(file, changed)).length : 0,
                                       ahead: isHere ? state.ahead : 0,
                                   }),
                             chats: pulls.otherChats(pr.key),

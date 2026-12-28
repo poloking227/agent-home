@@ -36,7 +36,8 @@ export async function readFix(projectId: string, sessionId: string, { key, what 
         const { items, chats } = isFresh ? known : await Promise.race([reader.refresh(projectId, { keys: [key] }), new Promise<ProjectPullRequests>((resolve) => setTimeout(() => resolve(known), FIX_LIMIT_MS / 2))])
         const pr = items.find((item) => item.key === key)
         const place = chats.find((item) => item.key === key && item.sessionId === sessionId)
-        return pr && (await describeFix((args, timeout) => runGh(args, Math.max(1_000, Math.min(timeout, deadline - Date.now()))), pr, what, { ...(place && { folder: place.folder }), ...(place?.branch !== undefined && { branch: place.branch }) }))
+        if (!pr || !place) return undefined
+        return await describeFix((args, timeout) => runGh(args, Math.max(1_000, Math.min(timeout, deadline - Date.now()))), pr, what, { folder: place.folder, ...(place.branch !== undefined && { branch: place.branch }) })
     } catch (error) {
         console.error('[pull-requests] could not describe what to fix:', error)
         return undefined
@@ -45,6 +46,7 @@ export async function readFix(projectId: string, sessionId: string, { key, what 
 
 /** 参数来自网页，不可信 */
 function isTarget(value: unknown): value is PullRequestTarget {
-    const { list, chat, keys } = (value ?? {}) as Record<string, unknown>
+    if (typeof value !== 'object' || value === null) return false
+    const { list, chat, keys } = value as Record<string, unknown>
     return (list === undefined || list === true) && (chat === undefined || typeof chat === 'string') && (keys === undefined || (Array.isArray(keys) && keys.every((key) => typeof key === 'string')))
 }

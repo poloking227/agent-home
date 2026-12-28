@@ -42,6 +42,7 @@ export function ReadTime({ readAt, old, busy, onRefresh }: ReadTimeProps) {
                 type="button"
                 title="Update now"
                 aria-label="Update now"
+                aria-disabled={busy}
                 onClick={() => {
                     if (!busy) onRefresh()
                 }}

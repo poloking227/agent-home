@@ -25,8 +25,9 @@ export function describeChecks(pr: PullRequestInfo): Status | undefined {
 
 /** 审查用一句话说。没有请人审，也没有人审过时是 undefined。别人的 PR 要改，不用你处理，所以不用橙色 */
 export function describeReviews(pr: PullRequestInfo): Status | undefined {
-    if (has(pr, 'changes')) return { text: 'Changes requested', tone: pr.by === undefined ? 'warn' : 'ink-2' }
+    // 别人的 PR 上，请你审的最要紧，就算已经有人要求改了
     if (pr.reviews.some(({ you, said }) => you && said === 'asked')) return { text: 'Your review requested', tone: 'warn' }
+    if (has(pr, 'changes')) return { text: 'Changes requested', tone: pr.by === undefined ? 'warn' : 'ink-2' }
     if (pr.needsReview) return { text: 'Waiting for review', tone: 'ink-2' }
     if (has(pr, 'approved')) return { text: 'Approved', tone: 'ok', icon: 'check' }
     return has(pr, 'asked') ? { text: 'Waiting for review', tone: 'ink-2' } : undefined
@@ -52,9 +53,9 @@ export function mostUrgent(prs: PullRequestInfo[]): PullRequestInfo | undefined 
     return [...prs].sort((a, b) => URGENCY.indexOf(describeStatus(a).tone) - URGENCY.indexOf(describeStatus(b).tone))[0]
 }
 
-/** 侧栏上的数：你自己开的里面，检查没过、有冲突，或者有人要求改的。草稿还没写完，不算 */
+/** 侧栏上的数：你自己开的里面，检查没过、有冲突，或者有人要求改的。草稿还没写完，不算；检查被取消了的也不算，没有什么可以修的，重新跑就行 */
 export function countToFix({ items, listed }: Pick<ProjectPullRequests, 'items' | 'listed'>): number {
-    return items.filter((pr) => listed.includes(pr.key) && pr.by === undefined && !pr.state && !pr.draft && ['bad', 'warn'].includes(describeStatus(pr).tone)).length
+    return items.filter((pr) => listed.includes(pr.key) && pr.by === undefined && !pr.state && !pr.draft && (pr.conflict === true || failedChecks(pr) > 0 || has(pr, 'changes'))).length
 }
 
 /** 列表里的，自己开的和别人开的分开，最近有动静的在前。读列表以后又合并了的不列 */
@@ -90,12 +91,14 @@ export function groupChecks({ checks }: Pick<PullRequestInfo, 'checks'>): { show
     const total = checks.length
     const sorted = [...checks].sort((a, b) => ORDER.indexOf(a.result) - ORDER.indexOf(b.result))
     const done = sorted.filter(({ result }) => result === 'passed' || result === 'skipped')
-    const [failed, unfinished, cancelled] = [countChecks({ checks }, 'failed'), countChecks({ checks }, 'running', 'waiting'), countChecks({ checks }, 'cancelled')]
+    const [failed, unfinished, cancelled, skipped] = [countChecks({ checks }, 'failed'), countChecks({ checks }, 'running', 'waiting'), countChecks({ checks }, 'cancelled'), countChecks({ checks }, 'skipped')]
     const summary: Status =
         total === 0 ? { text: 'No checks have run', tone: 'ink-3' }
         : failed > 0 ? { text: total === 1 ? 'Failed' : `${failed} of ${total} failed`, tone: 'bad' }
         : unfinished > 0 ? { text: `${total - unfinished} of ${total} finished`, tone: 'ink-2' }
         : cancelled > 0 ? { text: total === 1 ? 'Cancelled' : `${cancelled} of ${total} cancelled`, tone: 'bad' }
+        : skipped === total ? { text: total === 1 ? 'Skipped' : `All ${total} skipped`, tone: 'ink-3' }
+        : skipped > 0 ? { text: `${total - skipped} passed, ${skipped} skipped`, tone: 'ok' }
         : { text: total === 1 ? 'Passed' : `All ${total} passed`, tone: 'ok' }
     // 还有没过的或者正在跑的，过了的就收起来，免得把下面的审查和评论挤出去
     const isFolded = done.length > (done.length < total ? 1 : PASSED_SHOWN)

@@ -23,6 +23,8 @@ test('one status for a pull request: what needs work, then what is waiting, then
         [{ checks: checks('passed'), reviews: [review('approved')], unresolved: 1 }, '1 comment', 'ink-2'],
         [{ checks: checks('passed'), draft: true }, 'Draft', 'ink-3'],
         [{ by: 'li', reviews: [review('approved'), review('asked', true)] }, 'Your review requested', 'warn'],
+        // 别人已经要求改了，还是要请你审
+        [{ by: 'li', reviews: [review('changes'), review('asked', true)] }, 'Your review requested', 'warn'],
         // 批准了，但是还不够
         [{ reviews: [review('approved')], needsReview: true }, 'Waiting for review', 'ink-2'],
         [{ checks: checks('passed'), reviews: [review('approved'), review('asked')] }, 'Approved', 'ok'],
@@ -44,10 +46,12 @@ test('the list puts yours first, and counts only what you have to fix', () => {
         pull(4, { by: 'li', conflict: true }),
         pull(5, { conflict: true, state: 'merged' }),
         pull(6, { conflict: true }),
+        // 取消了的没有什么可以修
+        pull(7, { checks: checks('cancelled'), updatedAt: 0 }),
     ]
-    const listed = [1, 2, 3, 4, 5].map((number) => `acme/web#${number}`)
+    const listed = [1, 2, 3, 4, 5, 7].map((number) => `acme/web#${number}`)
     const { mine, others } = listOpen({ items, listed })
-    assert.deepEqual([mine.map(({ number }) => number), others.map(({ number }) => number)], [[2, 3, 1], [4]])
+    assert.deepEqual([mine.map(({ number }) => number), others.map(({ number }) => number)], [[2, 3, 1, 7], [4]])
     assert.equal(countToFix({ items, listed }), 2)
 })
 
@@ -77,6 +81,9 @@ test('checks that passed fold away when others need attention, or when there are
     assert.deepEqual(group('passed', 'passed'), [['passed', 'passed'], 0, 'All 2 passed'])
     assert.deepEqual(group(...Array<'passed'>(6).fill('passed')), [[], 6, 'All 6 passed'])
     assert.deepEqual(group('failed'), [['failed'], 0, 'Failed'])
+    // 跳过的不能说成过了
+    assert.deepEqual(group('skipped'), [['skipped'], 0, 'Skipped'])
+    assert.deepEqual(group('passed', 'skipped'), [['passed', 'skipped'], 0, '1 passed, 1 skipped'])
 })
 
 test('says how long a check took, and what was sent to the bot', () => {

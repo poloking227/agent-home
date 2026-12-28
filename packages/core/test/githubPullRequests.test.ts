@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GithubError, listOpenPullRequests, readPullRequests } from '../src/githubPullRequests.ts'
+import { muteConsole } from './helpers.ts'
 import { ACTIONS, checkRun, fakeGithub, node, YOU } from './pullRequestHelpers.ts'
 
 const readOne = async (more: Parameters<typeof node>[1]) => {
@@ -38,6 +39,20 @@ test('keeps only the latest run of a check, and tells the ones with the same nam
         ],
     })
     assert.deepEqual(checks.map(({ name, result }) => [name, result]), [['test', 'passed'], ['Web / lint', 'passed'], ['API / lint (pull_request)', 'failed'], ['API / lint (push)', 'passed']])
+})
+
+test('does not mix up checks that only share a name, or call a cut-off list passed', async () => {
+    const status = { __typename: 'StatusContext', context: 'build', state: 'FAILURE', targetUrl: null, createdAt: '2026-12-24T09:00:00Z' }
+    const app = (slug: string) => ({ checkSuite: { app: { slug }, workflowRun: null } })
+    const both = await readOne({ checks: [status, checkRun('build', 'SUCCESS', app('vercel')), checkRun('build', 'CANCELLED', app('netlify')), null] })
+    assert.deepEqual(both.checks.map(({ result }) => result), ['failed', 'passed', 'cancelled'])
+    // 两个工作流恰好同名
+    const workflow = (databaseId: number) => ({ checkSuite: { workflowRun: { event: 'push', workflow: { name: 'CI', databaseId } } } })
+    assert.deepEqual((await readOne({ checks: [checkRun('test', 'FAILURE', workflow(1)), checkRun('test', 'SUCCESS', workflow(2))] })).checks.map(({ result }) => result), ['failed', 'passed'])
+    for (const [rollup, result] of [['FAILURE', 'failed'], ['PENDING', 'running'], ['SUCCESS', 'passed']] as const) {
+        const { checks } = await readOne({ checks: [checkRun('test', 'SUCCESS')], checkCount: 131, rollup })
+        assert.deepEqual(checks.at(-1), { name: '130 more', result, url: 'https://github.com/acme/web/pull/7/checks' })
+    }
 })
 
 test('one line for each reviewer: approvals and requests for changes count more than later comments', async () => {
@@ -80,10 +95,27 @@ test('asks about several repositories at once, by number and by branch', async (
     assert.equal(state.asked.length, 1)
 })
 
+test('reads a hundred at most, and yours even when they are further back', async (t) => {
+    const nodes = Array.from({ length: 130 }, (_, index) => node(index + 1, { author: { login: index === 120 ? YOU : 'li' } }))
+    const { gh, state } = fakeGithub({ 'acme/web': { nodes } })
+    const { items, more } = await listOpenPullRequests(gh, 'acme/web')
+    assert.deepEqual([items.length, new Set(items.map(({ key }) => key)).size, more], [101, 101, 29])
+    assert.deepEqual(items.filter(({ by }) => by === undefined).map(({ number }) => number), [121])
+    assert.deepEqual(state.asked.map((args) => args.filter((arg) => /^(after|first)=/.test(arg))), [['first=true'], ['first=false', 'after=25'], ['first=false', 'after=50'], ['first=false', 'after=75']])
+
+    // 后面的一页超时了，前面的还在
+    muteConsole(t, 'warn')
+    const partly = await listOpenPullRequests(async (args, timeout) => (args.includes('after=50') ? { code: 1, stdout: '', stderr: 'unexpected end of JSON input', output: '' } : gh(args, timeout)), 'acme/web')
+    assert.deepEqual([partly.items.length, partly.more], [51, 79])
+})
+
 test('says why a list could not be read', async () => {
     const { gh, state } = fakeGithub({ 'acme/web': { nodes: [node(7), node(8, { state: 'MERGED' })], total: 120 }, 'me/web': { nodes: [], parent: 'acme/web' } })
     const { items, more } = await listOpenPullRequests(gh, 'acme/web')
     assert.deepEqual([items.map(({ number }) => number), more], [[7], 119])
+    // GitHub 自己出错时不能当成没有权限
+    state.repositories['acme/web'] = { nodes: [], broken: true }
+    await assert.rejects(listOpenPullRequests(gh, 'acme/web'), (error) => error instanceof GithubError && error.problem === 'failed')
     assert.equal((await listOpenPullRequests(gh, 'me/web')).parent, 'acme/web')
     assert.equal((await listOpenPullRequests(gh, 'acme/secret')).denied, true)
     for (const [down, problem] of [['offline', 'failed'], ['signed-out', 'signed-out'], ['no-gh', 'no-gh']] as const) {

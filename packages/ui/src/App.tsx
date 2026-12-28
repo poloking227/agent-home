@@ -212,7 +212,7 @@ export function App() {
         const where = { branch: place?.branch, taken: place !== undefined && isTaken(place.folder, latest?.sessionId) }
         return {
             pr,
-            fixer: pr.by === undefined && latest && owner && !latest.gone ? { name: owner.name, busy: latest.running, wait: mustWait(pr, where), onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
+            fixer: pr.by === undefined && latest && owner && latest.status !== 'failed' ? { name: owner.name, busy: latest.running, wait: mustWait(pr, where), onFix: (what) => void askFixIn(latest, pr, what) } : undefined,
             notes: place && !latest?.running ? describePlace(pr, { folder: folderName(place.folder), ...where, bot: owner?.name, uncommitted: 0, ahead: 0 }) : [],
             chats: toPullChats(sessions),
         }
@@ -263,6 +263,7 @@ export function App() {
         setProjects((prev) => (prev ?? []).map((item) => (item.id === changed.id ? changed : item)))
         // 草稿是用原来的文件夹、按原来有没有共享启动的，变了就换一个新的；已经聊过的会话不受影响
         if (sharingChanged) setSharingChanges((count) => count + 1)
+        setOpenPull(null)
         // Docs 页面要是跟着重新开始，从列表开始：原来从聊天里点过来的那一篇，这时可能打不开了
         setDocsVisit(({ count }) => ({ count }))
         chat.remove((item) => item.draft && item.projectId === changed.id && (sharingChanged || !sameFolders(item.folders, changed.folders)))

@@ -1,5 +1,5 @@
 import type { ProjectPullRequests, PullRequestInfo } from '@agent-home/core'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatDate, formatDateTime } from '../memory/memoryEdit'
 import { count, describeChecks, describeHidden, describeReviews, listOpen, nameOf } from '../pulls/pullRequestView'
 import { EmptyState } from './EmptyState'
@@ -30,6 +30,20 @@ export function PullRequestsPage({ projectName, data, busy, onRefresh, opened, o
     const isSetup = data?.problem === 'no-gh' || data?.problem === 'signed-out'
     const isReady = data?.onGithub === true && data.listedAt !== undefined && !isSetup
     const shown = data?.items.find(({ key }) => key === opened)
+    const isOpen = shown !== undefined
+    /** 从哪一行点开的，关掉以后焦点回到那里。窗口窄时，关掉以后列表才重新显示出来 */
+    const openerRef = useRef<Element | null>(null)
+    useEffect(() => {
+        if (isOpen) return
+        if (openerRef.current instanceof HTMLElement) openerRef.current.focus({ preventScroll: true })
+        openerRef.current = null
+    }, [isOpen])
+
+    function open(key: string | null) {
+        if (key !== null) openerRef.current = document.activeElement
+        onOpen(key)
+    }
+
     return (
         <>
             <main className={`flex min-w-0 flex-1 flex-col ${shown ? 'max-[1100px]:hidden' : ''}`}>
@@ -38,11 +52,11 @@ export function PullRequestsPage({ projectName, data, busy, onRefresh, opened, o
                     <span className="min-w-0 truncate text-ink-3">{projectName}</span>
                     {isReady && (
                         <span className="ml-auto flex shrink-0 items-center gap-2">
-                            <ReadTime readAt={data.listedAt} old={data.problem !== undefined} busy={busy} onRefresh={onRefresh} />
+                            <ReadTime readAt={data.listedAt} old={data.listProblem !== undefined} busy={busy} onRefresh={onRefresh} />
                         </span>
                     )}
                 </header>
-                <div className="min-h-0 flex-1 overflow-y-auto px-6 [scrollbar-gutter:stable_both-edges]">{data && <Content data={data} busy={busy} onRefresh={onRefresh} opened={opened} onOpen={onOpen} itemOf={itemOf} />}</div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-6 [scrollbar-gutter:stable_both-edges]">{data && <Content data={data} busy={busy} onRefresh={onRefresh} opened={opened} onOpen={open} itemOf={itemOf} />}</div>
             </main>
             {data && shown && <PullRequestPane data={data} items={[itemOf(shown)]} inChat={false} busy={busy} onRefresh={onRefresh} onClose={() => onOpen(null)} />}
         </>
@@ -59,10 +73,10 @@ function Content({ data, busy, onRefresh, opened, onOpen, itemOf }: Omit<PullReq
             </Middle>
         )
     }
-    if (data.problem === 'no-gh' || data.problem === 'signed-out' || (data.problem && data.listedAt === undefined && !busy)) {
+    if (data.problem === 'no-gh' || data.problem === 'signed-out' || (data.listedAt === undefined && !busy)) {
         return (
             <Middle>
-                <PullRequestSetup problem={data.problem} onRetry={onRefresh} />
+                <PullRequestSetup problem={data.problem ?? 'failed'} onRetry={onRefresh} />
             </Middle>
         )
     }
@@ -74,7 +88,7 @@ function Content({ data, busy, onRefresh, opened, onOpen, itemOf }: Omit<PullReq
             </div>
         )
     }
-    const isOld = data.problem === 'failed'
+    const isOld = data.listProblem !== undefined
     if (mine.length + others.length + data.hidden.length === 0 && !isOld) {
         return (
             <Middle>

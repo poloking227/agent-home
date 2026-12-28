@@ -92,7 +92,7 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
                 ) : (
                     items.map((item, index) =>
                         only ? (
-                            <Details key={item.pr.key} {...item} inChat={inChat} titled />
+                            <Details key={item.pr.key} {...item} inChat={inChat} unread={old} titled />
                         ) : (
                             <section key={item.pr.key} className={isOpen(item.pr, index) ? 'border-b border-line' : ''}>
                                 <button
@@ -111,7 +111,7 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
                                         <StatusText status={describeStatus(item.pr)} plain={old} />
                                     </span>
                                 </button>
-                                {isOpen(item.pr, index) && <Details {...item} inChat={inChat} />}
+                                {isOpen(item.pr, index) && <Details {...item} inChat={inChat} unread={old} />}
                             </section>
                         ),
                     )
@@ -124,8 +124,8 @@ export function PullRequestPane({ data, items, inChat, expand, busy, onRefresh, 
 const ROW = 'flex min-h-9 w-full items-center gap-2.5 px-3.5 py-1.5 text-left text-control transition-colors duration-150 focus-visible:rounded-xl focus-visible:-outline-offset-2'
 const BUTTON = 'min-h-8 rounded-lg border border-line px-3.5 text-control transition-colors duration-150 enabled:hover:bg-hover disabled:text-ink-3'
 
-/** 一个 PR 的全部内容。有几个时标题已经写在上面了，titled 是没有写 */
-function Details({ pr, fixer, notes, chats, inChat, titled = false }: PaneItem & { inChat: boolean; titled?: boolean }) {
+/** 一个 PR 的全部内容。有几个时标题已经写在上面了，titled 是没有写。unread 是现在读不到新的 */
+function Details({ pr, fixer, notes, chats, inChat, unread, titled = false }: PaneItem & { inChat: boolean; unread: boolean; titled?: boolean }) {
     const { title, url, branch, into, state, conflict, draft, by, closedBy, closedAt, createdAt } = pr
     const who = (name: string | undefined): string => (name === undefined || name === '' ? 'you' : name)
     const fix = (what: PullRequestFix['what']) =>
@@ -170,7 +170,7 @@ function Details({ pr, fixer, notes, chats, inChat, titled = false }: PaneItem &
                     <Checks pr={pr} action={pr.checks.some(({ result }) => result === 'failed') && fix('checks')} />
                     {/* 有没解决的评论时按钮在评论那里，不重复 */}
                     <Reviews pr={pr} action={pr.unresolved === 0 && pr.reviews.some(({ said }) => said === 'changes') && fix('comments')} />
-                    {pr.unresolved > 0 && <Comments pr={pr} action={fix('comments')} />}
+                    {pr.unresolved > 0 && <Comments pr={pr} unread={unread} action={fix('comments')} />}
                 </>
             )}
             {(chats.length > 0 || !inChat) && (
@@ -264,7 +264,7 @@ function Reviews({ pr, action }: { pr: PullRequestInfo; action: ReactNode }) {
 /** 先列这么多条，其余的点了再展开 */
 const COMMENTS_SHOWN = 5
 
-function Comments({ pr: { comments, unresolved }, action }: { pr: PullRequestInfo; action: ReactNode }) {
+function Comments({ pr: { comments, unresolved }, unread, action }: { pr: PullRequestInfo; unread: boolean; action: ReactNode }) {
     const [all, setAll] = useState(false)
     const shown = all ? comments : comments?.slice(0, COMMENTS_SHOWN)
     const rest = (comments?.length ?? 0) - (shown?.length ?? 0)
@@ -282,8 +282,8 @@ function Comments({ pr: { comments, unresolved }, action }: { pr: PullRequestInf
                 ))
             ) : (
                 <div className={`${ROW} text-ink-3`}>
-                    <SpinnerIcon className="size-4 shrink-0" />
-                    Reading {count(unresolved, 'comment')} from GitHub
+                    {!unread && <SpinnerIcon className="size-4 shrink-0" />}
+                    {unread ? 'What they say could not be read. Try again, or open them on GitHub.' : `Reading ${count(unresolved, 'comment')} from GitHub`}
                 </div>
             )}
             {rest > 0 && (
