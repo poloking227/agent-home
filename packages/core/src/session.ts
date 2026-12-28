@@ -55,12 +55,11 @@ export type SessionOptions = {
     resumeId?: string
 }
 
-/** 要恢复的会话 agent 打不开了：它自己的记录被删掉或者归档了，重试也没有用 */
-export class SessionGoneError extends Error {
-    constructor(agentName: string) {
-        super(`${agentName} can no longer open this chat. It may have been archived or deleted in ${agentName}. You can still read it here.`)
-    }
-}
+/**
+ * 要恢复的会话接不上了，重试也没有用：agent 自己的记录被删掉或者归档了，或者它说明了别的原因，见 AgentDriver.explainGone。
+ * 界面靠它把“再试一次”换成“开新会话”
+ */
+export class SessionGoneError extends Error {}
 
 /** agent 的错误输出最多保留这么多字符，只用于出错时排查，不能无限增长 */
 const STDERR_LIMIT = 8_000
@@ -95,6 +94,13 @@ function collectStderr(child: ChildProcessWithoutNullStreams): () => string {
         output = (output + chunk.toString()).slice(-STDERR_LIMIT)
     })
     return () => output
+}
+
+/** agent 内部出错时，ACP 的 message 只有一句 Internal error，真正的原因在 data.details 里。没有写原因时返回 undefined */
+function detailsOf(error: unknown): string | undefined {
+    if (!(error instanceof RequestError) || error.code !== RequestError.internalError().code) return undefined
+    const details = (error.data as { details?: unknown } | null | undefined)?.details
+    return typeof details === 'string' && details.trim() ? details : undefined
 }
 
 /**
@@ -299,7 +305,10 @@ export class AgentSession {
             } else {
                 // 恢复后 agent 记得之前聊过的内容，但不会把聊天记录再发一遍，记录由我们自己保存
                 const response = await connection.agent.request(methods.agent.session.resume, { ...request, sessionId: id }).catch(async (error: unknown) => {
-                    throw (await isListed(connection, cwd, resumeId)) ? error : new SessionGoneError(driver.name)
+                    const reason = driver.explainGone?.(detailsOf(error) ?? '')
+                    if (reason) throw new SessionGoneError(reason, { cause: error })
+                    if (await isListed(connection, cwd, resumeId)) throw error
+                    throw new SessionGoneError(`${driver.name} can no longer open this chat. It may have been archived or deleted in ${driver.name}. You can still read it here.`, { cause: error })
                 })
                 configOptions = response.configOptions
             }
@@ -336,7 +345,8 @@ export class AgentSession {
             if (error instanceof RequestError && error.code === RequestError.authRequired().code) {
                 throw new Error(driver.signIn)
             }
-            throw error
+            const details = detailsOf(error)
+            throw details ? new Error(details, { cause: error }) : error
         } finally {
             clearTimeout(timer)
             signal?.removeEventListener('abort', handleAbort)

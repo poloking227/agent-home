@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import type { AgentDriver } from '../src/agentDriver.ts'
 import type { AgentTool } from '../src/agentTools.ts'
 import { antigravity } from '../src/antigravity.ts'
+import { explainGone } from '../src/codex.ts'
 import type { AgentEvent } from '../src/event.ts'
 import { AgentSession, SessionGoneError, type SessionOptions } from '../src/session.ts'
 import { createWorkspace, muteConsole } from './helpers.ts'
@@ -195,6 +196,20 @@ test('the tools of the app work without asking, and only while the chat is open'
 test('a chat the agent no longer has cannot be continued', async (t) => {
     muteConsole(t, 'error')
     await assert.rejects(open(t, { resumeId: 'deleted' }), (error) => error instanceof SessionGoneError && /^Antigravity can no longer open this chat/.test(error.message))
+})
+
+test('a chat the agent refuses to continue says why', async (t) => {
+    muteConsole(t, 'error')
+    const { app } = await createWorkspace(t)
+    const resume = async (driver: AgentDriver): Promise<void> => {
+        const session = await AgentSession.start({ agentId: driver.id, folders: [app], permissionMode: 'ask', resumeId: 'broken' }, () => {}, undefined, driver)
+        session.close()
+    }
+    const driver = fakeDriver(t)
+    // 认得的原因：重试没有用，要开新会话
+    await assert.rejects(resume({ ...driver, explainGone }), (error) => error instanceof SessionGoneError && /started with the model provider `openai`/.test(error.message))
+    // 不认得的：还能重试，但要写出 agent 给的原因，不能只有一句 Internal error
+    await assert.rejects(resume(driver), (error) => !(error instanceof SessionGoneError) && /^Error: Cannot change this thread's model provider/.test(String(error)))
 })
 
 test('problems at the start say what to do', async (t) => {

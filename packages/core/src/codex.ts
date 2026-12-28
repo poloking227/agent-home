@@ -113,6 +113,16 @@ async function listMcpServers(command: string, cwd: string, env: NodeJS.ProcessE
     }
 }
 
+/**
+ * Codex 不允许会话中途换模型服务（config.toml 里的 model_provider）：用户换了以后，以前的会话都恢复不了。
+ * 不能替用户换回去：那样会把代码发到他已经不用的服务。认的是 0.172.0 的报错，改了措辞就认不出来，用户会看到它的原文。
+ */
+export function explainGone(details: string): string | undefined {
+    const [, before, now] = /model provider from `([^`]+)` to `([^`]+)`/.exec(details) ?? []
+    if (!before || !now) return undefined
+    return `This chat was started with the model provider \`${before}\`, and Codex now uses \`${now}\`. Codex cannot change the provider of an existing chat. You can still read it here. To continue it, switch Codex back to \`${before}\` and reopen Agent Home.`
+}
+
 export const codex: AgentDriver = {
     id: 'codex',
     name: 'Codex',
@@ -137,6 +147,7 @@ export const codex: AgentDriver = {
     // 它自己的默认值是 'agent'，不是 'workspace-write'，所以会话启动后要主动切换一次
     modeIds: { ask: 'workspace-write', auto: 'agent', 'full-access': 'agent-full-access' },
     toOwnToolCall: ({ rawInput }) => toOwnToolCall(rawInput),
+    explainGone,
     // CODEX_CONFIG 是给 codex-acp 的，codex exec 不认。用户在里面换过模型服务的话，要用会话来写，不能把代码发到别的服务去
     ...(process.env.CODEX_CONFIG === undefined && { writeText }),
 }

@@ -14,6 +14,8 @@ import { createInterface } from 'node:readline'
 process.chdir(tmpdir())
 
 const SESSION = 'fake-session'
+/** 记录还在，但是恢复时内部出错。报错照 codex-acp 的样子 */
+const BROKEN = 'broken'
 const EFFORTS = { big: ['low', 'high'], small: ['low'] }
 const settings = { model: 'big', thought_level: 'high' }
 const received = { modes: [] }
@@ -79,10 +81,11 @@ const HANDLERS = {
     },
     'session/resume': (params) => {
         received.start = params
+        if (params.sessionId === BROKEN) throw { code: -32603, message: 'Internal error', data: { details: 'Cannot change this thread\'s model provider from `openai` to `custom` on resume.' } }
         if (params.sessionId !== SESSION) throw { code: -32603, message: 'Failed to read session' }
         return { configOptions: configOptions() }
     },
-    'session/list': () => ({ sessions: [{ sessionId: SESSION, cwd: received.start.cwd }] }),
+    'session/list': () => ({ sessions: [SESSION, BROKEN].map((sessionId) => ({ sessionId, cwd: received.start.cwd })) }),
     'session/set_mode': ({ modeId }) => {
         if (!['default', 'auto'].includes(modeId)) throw { code: -32602, message: `Unknown mode: ${modeId}` }
         received.modes.push(modeId)

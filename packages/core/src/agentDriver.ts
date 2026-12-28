@@ -52,6 +52,11 @@ export type AgentDriver = {
      * 当前的模型一定在它给的列表里，切走以后换得回来。没有这一项的，要看模型有没有说明，见 session.ts 的 readEfforts
      */
     listsEveryModel?: true
+    /**
+     * 恢复会话失败时，从 agent 给的原因看出现在怎么重试都接不上，返回给用户看的话，写明原因和怎么办；看不出来就返回 undefined。
+     * 没有这一项的，只看它那里还有没有这个会话，见 session.ts 的 isListed
+     */
+    explainGone?: (details: string) => string | undefined
     /** 压缩聊天内容时什么都不说。用户自己发 /compact 时由我们补上；它自动压缩的看不出来 */
     compactsSilently?: true
     /** 不启动会话就能问到有哪些模型的才有。要联网，可能要好几秒，问不到时抛出错误 */
