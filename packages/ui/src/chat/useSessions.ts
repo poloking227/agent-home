@@ -96,7 +96,7 @@ export function useSessions(viewedId: string | null) {
     }
 
     /** 启动 agent，把结果记到会话上：发过消息的恢复，其他的新建。会话在等待期间可能已经被丢弃 */
-    async function launch({ id, sessionId, sent, projectId, botId, agentId, permissionMode = 'ask', modelSettings }: SessionView) {
+    async function launch({ id, sessionId, sent, projectId, botId, permissionMode = 'ask', modelSettings }: SessionView) {
         const started = sent && sessionId
             ? resumeSession(projectId, sessionId, { permissionMode, modelId: modelSettings?.modelId, effortId: modelSettings?.effortId })
             : createSession(projectId, botId)
@@ -105,7 +105,7 @@ export function useSessions(viewedId: string | null) {
             console.error('[sessions] starting failed:', error)
             return { ok: false, error: 'The chat could not be started.' }
         })
-        if (result.ok && result.modelSettings) rememberModels(agentId, result.modelSettings.models)
+        if (result.ok && result.modelSettings) rememberModels(result.agentId, result.modelSettings.models)
         if (!find(id)) {
             // 没人要这个会话了，不关掉的话 agent 进程会一直留着
             if (result.ok) void window.agentHome?.closeSession(result.sessionId)

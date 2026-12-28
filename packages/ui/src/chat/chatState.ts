@@ -102,7 +102,7 @@ export type SessionView = {
     title: string
     /** 启动时有什么没能照 bot 的设定来，可以直接显示。用户换了模型或者发了消息，就算看到了，清除；只换推理强度时保留 */
     notice?: string
-    /** 背后干活的 agent，会话开始以后不变，就算 bot 换了别的。平时界面上显示 bot 的名字，只有启动和启动失败时才提到它 */
+    /** 背后干活的 agent，启动成功以后不变，就算 bot 换了别的。平时界面上显示 bot 的名字，只有启动和启动失败时才提到它 */
     agentId: AgentId
     /** 属于哪个项目、和哪个 bot 聊，新建后不变 */
     projectId: string
@@ -301,12 +301,12 @@ export function isWaitingForUser(session: SessionView): boolean {
     return session.running && session.items.some((item) => item.kind === 'permission' && !item.expired && item.chosenOptionId === undefined)
 }
 
-/** 会话启动有结果了：成功就记下主进程给的 sessionId、权限模式和模型设置，失败就记下原因 */
+/** 会话启动有结果了：成功就记下主进程给的 sessionId、实际启动的 agent、权限模式和模型设置，失败就记下原因 */
 export function finishStarting(sessions: SessionView[], id: string, result: CreateSessionResult): SessionView[] {
     return sessions.map((session) => {
         if (session.id !== id) return session
         return result.ok
-            ? { ...session, status: 'ready', sessionId: result.sessionId, permissionMode: result.permissionMode, modelSettings: result.modelSettings, notice: result.notice }
+            ? { ...session, status: 'ready', sessionId: result.sessionId, agentId: result.agentId, permissionMode: result.permissionMode, modelSettings: result.modelSettings, notice: result.notice }
             : { ...session, status: 'failed', error: result.error, gone: result.gone, running: false }
     })
 }

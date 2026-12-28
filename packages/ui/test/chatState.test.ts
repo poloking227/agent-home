@@ -42,7 +42,7 @@ function freeze<T>(value: T): T {
 /** 一个已经启动好、还没发过消息的会话 */
 function ready(): SessionView {
     const draft = draftSession(PROJECT, GENERAL)
-    return only(finishStarting([draft], draft.id, { ok: true, sessionId: SESSION_ID, permissionMode: 'ask', modelSettings: MODEL, notice: 'Using the default model.' }))
+    return only(finishStarting([draft], draft.id, { ok: true, sessionId: SESSION_ID, agentId: 'codex', permissionMode: 'ask', modelSettings: MODEL, notice: 'Using the default model.' }))
 }
 
 function only(sessions: SessionView[]): SessionView {
@@ -193,6 +193,14 @@ test('the start notice goes away with a new model, not with a new effort', () =>
     assert.equal(only(changeModelSettings([session], session.id, { ...MODEL, modelId: 'm2' })).notice, undefined)
 })
 
+test('a chat shows the agent that was really started, also when that is another one after a retry', () => {
+    const draft = draftSession(PROJECT, GENERAL)
+    const failed = only(finishStarting([say(draft, 'hi')], draft.id, { ok: false, error: 'Codex CLI not found' }))
+    assert.equal(failed.agentId, 'codex')
+    const retried = only(retryStarting([failed], draft.id, undefined))
+    assert.equal(only(finishStarting([retried], draft.id, { ok: true, sessionId: SESSION_ID, agentId: 'antigravity', permissionMode: 'ask' })).agentId, 'antigravity')
+})
+
 test('a message sent while the agent fails to start is sent again on retry', () => {
     const draft = draftSession(PROJECT, GENERAL)
     const failed = only(finishStarting([say(draft, 'hi')], draft.id, { ok: false, error: 'Codex CLI not found' }))
@@ -223,7 +231,7 @@ test('a message still waits to be sent when something arrives while the chat is 
     assert.equal(waiting.items.at(-1)?.kind, 'agent')
     assert.equal(unsentMessage(waiting)?.text, 'again')
 
-    const resumed = only(finishStarting([waiting], waiting.id, { ok: true, sessionId: SESSION_ID, permissionMode: 'ask' }))
+    const resumed = only(finishStarting([waiting], waiting.id, { ok: true, sessionId: SESSION_ID, agentId: 'codex', permissionMode: 'ask' }))
     assert.equal(unsentMessage(resumed)?.text, 'again')
     assert.equal(resumed.running, true)
     // 交出去以后就不再等了，否则会发两次

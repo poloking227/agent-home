@@ -16,9 +16,10 @@ import type { ProjectSkills, SaveSkillsResult } from './skill.ts'
 export type CreateSessionResult =
     /**
      * 启动成功，之后的调用和事件都用这个 sessionId 指明是哪个会话；permissionMode 是会话当前的权限模式；agent 不支持选模型时没有 modelSettings。
+     * agentId 是实际启动的 agent，以它为准：启动失败后用户可能装了别的 agent，或者改了 bot，再试一次时就换了一家
      * notice 是要告诉用户的话，比如 bot 设定的模型已经没有了，换成了哪个，或者记忆、文档、skill 读不出来；一切正常时没有
      */
-    | { ok: true; sessionId: string; permissionMode: PermissionMode; modelSettings?: ModelSettings; notice?: string }
+    | { ok: true; sessionId: string; agentId: AgentId; permissionMode: PermissionMode; modelSettings?: ModelSettings; notice?: string }
     /**
      * 启动失败，error 是可以直接显示给用户的说明，比如 Codex CLI not found。
      * gone 只在恢复时可能有：agent 自己的记录没有了，重试也没用，聊天记录还能看

@@ -350,7 +350,7 @@ async function startSession(info: SessionInfo, prepare: () => Promise<SessionPla
         // 恢复的会话还记得上次那份，不算没带上
         const missing = known ? undefined : describeMissing({ memory: memory.text, 'shared memory': !memory.sharedFailed, docs: docs.text, 'shared docs': !docs.sharedFailed, skills })
         const notice = [missing, session.notice].filter(Boolean).join(' ') || undefined
-        return { ok: true, sessionId: id, permissionMode, modelSettings: session.modelSettings, notice }
+        return { ok: true, sessionId: id, agentId: options.agentId, permissionMode, modelSettings: session.modelSettings, notice }
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         return error instanceof SessionGoneError ? { ok: false, error: message, gone: true } : { ok: false, error: message }
