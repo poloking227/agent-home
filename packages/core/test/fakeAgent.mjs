@@ -6,7 +6,11 @@
  *   { report: true }           把启动时收到的东西记下来
  * 做完以后把记下的写成 JSON，当作回复发出来。
  */
+import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
+
+// Windows 上，有程序把一个文件夹当作工作目录时删不掉它：测试收尾时先删临时文件夹，失败后就不会再关会话，一直结束不了
+process.chdir(tmpdir())
 
 const SESSION = 'fake-session'
 const EFFORTS = { big: ['low', 'high'], small: ['low'] }
