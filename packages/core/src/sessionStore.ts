@@ -85,7 +85,7 @@ export class SessionStore {
     }
 
     /** 更新会话的一部分设定。会话不存在时忽略 */
-    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs' | 'skills' | 'saving'>>): Promise<void> {
+    async update(projectId: string, id: string, change: Partial<Pick<StoredSession, 'permissionMode' | 'modelSettings' | 'updatedAt' | 'memory' | 'docs' | 'docsFolder' | 'skills' | 'saving'>>): Promise<void> {
         const folder = this.folder(projectId, id)
         if (!folder) return
         await this.projects.withProject(projectId, async () => {

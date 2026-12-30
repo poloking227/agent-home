@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { findDataFolder } from '../src/dataFolder.ts'
@@ -49,6 +49,32 @@ test('with both folders, the new one is used and the old one is left alone', asy
     assert.equal(await readFile(path.join(folder, PROJECT), 'utf8'), 'new')
 })
 
+test('a new folder without any data does not hide the old one', async (t) => {
+    const { home, folder, old } = await createHome(t)
+    await putFiles(path.join(old, 'projects', '1'), { 'project.json': 'Shop' })
+    muteConsole(t, 'warn')
+    // 空的能直接换掉，Windows 上不行；里面有别的东西的哪里都不行。换不掉就接着用旧的
+    const cases: Record<string, string>[] = [{}, { 'notes.txt': 'mine' }]
+    for (const files of cases) {
+        await putFiles(folder, files)
+        assert.equal(await readFile(path.join(findDataFolder(home), PROJECT), 'utf8'), 'Shop')
+        if (!fs.existsSync(old)) await rename(folder, old)
+    }
+    assert.equal(await readFile(path.join(folder, 'notes.txt'), 'utf8'), 'mine')
+})
+
+test('something else that has the old name is left alone', async (t) => {
+    const { home, folder, old } = await createHome(t)
+    await writeFile(old, 'a file of the user')
+    assert.equal(findDataFolder(home), folder)
+    assert.equal(await readFile(old, 'utf8'), 'a file of the user')
+
+    await rm(old)
+    await putFiles(old, { 'notes.txt': 'mine' })
+    assert.equal(findDataFolder(home), folder)
+    assert.deepEqual(await readdir(old), ['notes.txt'])
+})
+
 test('when it cannot be renamed, the old folder is still used, and it is tried again next time', async (t) => {
     const { home, folder, old } = await createHome(t)
     await putFiles(path.join(old, 'projects', '1'), { 'project.json': 'Shop' })
@@ -68,10 +94,10 @@ test('when it cannot be renamed, the old folder is still used, and it is tried a
 
 test('when another window has just renamed it, the new folder is used', async (t) => {
     const { home, folder, old } = await createHome(t)
-    await mkdir(old)
-    const rename = fs.renameSync
+    await putFiles(path.join(old, 'projects', '1'), { 'project.json': 'Shop' })
+    const { renameSync } = fs
     replaceRename(t, () => {
-        rename(old, folder)
+        renameSync(old, folder)
         throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
     })
     assert.equal(findDataFolder(home), folder)
