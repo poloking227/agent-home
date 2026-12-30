@@ -94,7 +94,7 @@ export async function openSharedDocs(t: TestContext): Promise<SharedDocWorkspace
         ...opened,
         store,
         titles: async () => (await store.list(opened.projectId)).items.map((doc) => doc.title),
-        team: path.join(opened.app, '.agents', 'agent-home', 'docs'),
+        team: path.join(opened.app, '.agents', 'hutling', 'docs'),
         asked: () => count,
         setUnmerged: (files) => (unmerged = files),
     }
@@ -121,7 +121,7 @@ export async function openShared(t: TestContext): Promise<SharedWorkspace> {
         projectId,
         store: new MemoryStore(workspace.projects, async () => YOU),
         own: path.join(workspace.dataDir, 'projects', projectId, 'memory.md'),
-        team: path.join(workspace.app, '.agents', 'agent-home', 'memory'),
+        team: path.join(workspace.app, '.agents', 'hutling', 'memory'),
     }
 }
 

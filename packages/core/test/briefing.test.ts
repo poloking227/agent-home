@@ -373,7 +373,7 @@ test('a shared project says that teammates write too, and how to choose the plac
 })
 
 test('a list that names its folders is introduced with them, whether or not the chat started shared', () => {
-    const list = `Shared with the team, in the folder /shop/.agents/agent-home/docs:\n${COUPON}\n\nOnly for this user, in the folder /data/docs:\n${RELEASE}`
+    const list = `Shared with the team, in the folder /shop/.agents/hutling/docs:\n${COUPON}\n\nOnly for this user, in the folder /data/docs:\n${RELEASE}`
     const start = chatInstructions(undefined, notes({ docs: list }), FOLDER, true, true) ?? ''
     assert.match(start, /Project docs\. The project keeps its documents in the folders named below\. This is all of them, each with the time it was last changed:\n\n<project_docs>\nShared with the team, in the folder \/shop[^]*\n\nOnly for this user/)
     assert.doesNotMatch(start, /documents in the folder \/data\/docs/)

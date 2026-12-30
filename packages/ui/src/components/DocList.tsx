@@ -268,7 +268,7 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
                                         repo={repo}
                                         rows={rowsOf('shared')}
                                         empty="Nothing shared yet. Write a doc that everyone’s bots should follow, or move one here from Only you."
-                                        failure={docs.sharedFailed && `Shared docs could not be loaded. Check that you can open ${repo}/.agents/agent-home. Until then, new chats start without them.`}
+                                        failure={docs.sharedFailed && `Shared docs could not be loaded. Check that you can open ${repo}/.agents/hutling. Until then, new chats start without them.`}
                                         onRetry={reload}
                                     >
                                         {footOf('shared')}

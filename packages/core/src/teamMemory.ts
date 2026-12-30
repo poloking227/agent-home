@@ -9,7 +9,7 @@ import { isNotFound, writeText } from './storage.ts'
 import { exists, listFiles, locate } from './teamFolder.ts'
 
 /**
- * 和团队共享的记忆，放在主文件夹的 .agents/agent-home/memory/ 里，跟着代码提交。
+ * 和团队共享的记忆，放在主文件夹的 .agents/hutling/memory/ 里，跟着代码提交。
  * 每条一个文件：两个分支各加一条时，写在同一个文件里一定会合并冲突，分开就不会。比如 2026-12-25-3fa91c.md：
  *
  *     ---

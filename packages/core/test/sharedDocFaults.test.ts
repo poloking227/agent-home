@@ -83,7 +83,7 @@ async function prepareCopies(t: TestContext, hasChosen: boolean): Promise<() => 
         // 历史里记着团队的在哪个主文件夹，也要换成这一份的
         for (const id of readdirSync(historyFolder)) change(path.join(historyFolder, id, 'history.json'), ({ sharedIn }) => ({ sharedIn: sharedIn && app }))
         const projects = new ProjectStore(dataDir)
-        return { ...first, root, app, dataDir, projects, store: new DocStore(projects, async () => []), folder: path.join(projectFolder, 'docs'), historyFolder, team: path.join(app, '.agents', 'agent-home', 'docs'), away, old }
+        return { ...first, root, app, dataDir, projects, store: new DocStore(projects, async () => []), folder: path.join(projectFolder, 'docs'), historyFolder, team: path.join(app, '.agents', 'hutling', 'docs'), away, old }
     }
 }
 

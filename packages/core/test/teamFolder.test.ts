@@ -11,7 +11,7 @@ type Opened = { main: string; root: string; memory: string; docs: string; check:
 
 async function openFolders(t: TestContext): Promise<Opened> {
     const { app, root } = await createWorkspace(t)
-    const folder = path.join(app, '.agents', 'agent-home')
+    const folder = path.join(app, '.agents', 'hutling')
     return { main: app, root, memory: path.join(folder, 'memory'), docs: path.join(folder, 'docs'), check: async () => [await hasSharedContent(app), await followsTeam(app)] }
 }
 
@@ -73,7 +73,7 @@ test('a project shares when the repository has only docs of the team', async (t)
     const id = await createProject(workspace)
     const { projects, app } = workspace
     assert.equal((await projects.get(id))?.shared, false)
-    await putFiles(path.join(app, '.agents', 'agent-home', 'docs'), { 'Rules.md': '' })
+    await putFiles(path.join(app, '.agents', 'hutling', 'docs'), { 'Rules.md': '' })
     assert.equal((await projects.get(id))?.shared, true)
 })
 

@@ -41,7 +41,7 @@ test('Ask me lets the agent edit ordinary files in the folders, and nothing else
     const allows = (...files: string[]): Promise<boolean> => allowsWithoutAsking('ask', { toolCallId: 't', kind: 'edit', locations: files.map((file) => ({ path: file })) }, [app])
 
     for (const file of ['src/a.ts', 'src/new.ts', 'deep/er/new.ts', '.env.example', 'agents/a.ts']) assert.equal(await allows(path.join(app, file)), true, file)
-    for (const file of ['.git/hooks/pre-commit', '.GIT/config', '.agents/agent-home/docs/Rules.md', 'packages/a/.git/config', '.gemini/settings.json']) assert.equal(await allows(path.join(app, file)), false, file)
+    for (const file of ['.git/hooks/pre-commit', '.GIT/config', '.agents/hutling/docs/Rules.md', 'packages/a/.git/config', '.gemini/settings.json']) assert.equal(await allows(path.join(app, file)), false, file)
     // 外面的、相对路径、一个在里面一个在外面、不知道是哪个文件
     assert.equal(await allows(path.join(root, 'b.ts')), false)
     assert.equal(await allows(path.join(app, '..', 'b.ts')), false)

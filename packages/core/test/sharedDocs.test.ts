@@ -86,7 +86,7 @@ test('the history stays on this computer and says where the doc of the team is',
     const stored = async (doc: DocRef): Promise<{ sharedIn?: string }> => JSON.parse(await readFile(path.join(historyFolder, await idOf(opened, doc), 'history.json'), 'utf8')) as { sharedIn?: string }
     assert.equal((await stored(TEAM_RULES)).sharedIn, app)
     assert.equal('sharedIn' in (await stored({ title: 'Mine' })), false)
-    assert.deepEqual(await readdir(path.join(app, '.agents', 'agent-home')), ['docs'])
+    assert.deepEqual(await readdir(path.join(app, '.agents', 'hutling')), ['docs'])
 })
 
 test('files in the repository have the usual permissions, and nothing else is left there', { skip: process.platform === 'win32' }, async (t) => {
@@ -547,7 +547,7 @@ test('when the docs of the team cannot be read, your own still work', async (t) 
     // 换成一个指到仓库外面的链接，那里也有文档
     await rename(path.join(app, '.agents'), path.join(root, 'agents'))
     await symlink(path.join(root, 'agents'), path.join(app, '.agents'), 'junction')
-    const outside = path.join(root, 'agents', 'agent-home', 'docs')
+    const outside = path.join(root, 'agents', 'hutling', 'docs')
 
     const { items, ...rest } = await store.list(projectId)
     assert.deepEqual([items.map(({ title }) => title), rest], [['Mine'], { sharing: true, sharedFailed: true }])
@@ -630,7 +630,7 @@ test('after the main folder was changed, histories of the old repository are kep
     await store.delete(projectId, { title: 'Gone', shared: true })
 
     const other = path.join(root, 'other')
-    const otherTeam = path.join(other, '.agents', 'agent-home', 'docs')
+    const otherTeam = path.join(other, '.agents', 'hutling', 'docs')
     // 同一个仓库的另一份，里面有一样的文档
     await putFiles(otherTeam, { 'Rules.md': 'two' })
     await share(opened, true, other)
@@ -668,11 +668,11 @@ test('when the folder of the repository was renamed, the histories go on', async
     assert.deepEqual(await store.find(projectId, rules), { title: 'Rules', shared: true, deleted: false })
     assert.equal(await idOf(opened, TEAM_RULES), rules)
     // 接上以后，在外面改了也还是同一份
-    await putFiles(path.join(renamed, '.agents', 'agent-home', 'docs'), { 'Rules.md': 'one more' })
+    await putFiles(path.join(renamed, '.agents', 'hutling', 'docs'), { 'Rules.md': 'one more' })
     assert.equal(await idOf(opened, TEAM_RULES), rules)
     done(await store.save(projectId, { ...TEAM_RULES, text: 'one' }, { ...TEAM_RULES, text: 'one more' }))
     // 改过名以后、打开之前内容就变了的，说不准是不是同一篇
-    await putFiles(path.join(renamed, '.agents', 'agent-home', 'docs'), { 'Plan.md': 'two' })
+    await putFiles(path.join(renamed, '.agents', 'hutling', 'docs'), { 'Plan.md': 'two' })
     assert.notEqual(await idOf(opened, { title: 'Plan', shared: true }), plan)
     done(await store.save(projectId, { ...TEAM_RULES, text: 'two' }, { ...TEAM_RULES, text: 'one' }))
     assert.deepEqual(await showHistory(opened, TEAM_RULES), ['4 user Rules: two', '3 user Rules: one', '2 outside Rules: one more', '1 user Rules: one'])
@@ -696,7 +696,7 @@ test('after the folder of the repository was renamed, what was deleted can still
     assert.deepEqual(await store.find(projectId, gone), { title: 'Gone', shared: true, deleted: true })
     await store.deleteForever(projectId, secret)
     for (const id of [gone, away]) done(await store.restore(projectId, id, 1))
-    assert.deepEqual(await readDocs(path.join(renamed, '.agents', 'agent-home', 'docs')), { Away: 'Away', Gone: 'Gone' })
+    assert.deepEqual(await readDocs(path.join(renamed, '.agents', 'hutling', 'docs')), { Away: 'Away', Gone: 'Gone' })
     // 以后就是新的文件夹的了，用的还是原来的历史
     assert.deepEqual([await idOf(opened, { title: 'Gone', shared: true }), await idOf(opened, { title: 'Away', shared: true })], [gone, away])
     assert.deepEqual(await deleted(opened), [])
@@ -729,7 +729,7 @@ test('when several earlier histories fit, the one of this folder goes on, then t
     assert.notEqual(here, latest)
     done(await store.save(projectId, { ...TEAM_RULES, text: 'one' }, { ...TEAM_RULES, text: 'here' }))
     await store.delete(projectId, TEAM_RULES)
-    await putFiles(path.join(renamed, '.agents', 'agent-home', 'docs'), { 'Rules.md': 'one' })
+    await putFiles(path.join(renamed, '.agents', 'hutling', 'docs'), { 'Rules.md': 'one' })
     assert.equal(await idOf(opened, TEAM_RULES), here)
 })
 
@@ -964,7 +964,7 @@ test('a project that only followed the team keeps sharing after its last shared 
         const workspace = await createWorkspace(t)
         const projectId = await createProject(workspace)
         const { app, projects } = workspace
-        const team = path.join(app, '.agents', 'agent-home', 'docs')
+        const team = path.join(app, '.agents', 'hutling', 'docs')
         await putFiles(team, { 'Rules.md': 'one' })
         const store = new DocStore(projects, async () => [])
         // 只是看，或者只改自己的，不算选过
@@ -1007,7 +1007,7 @@ test('the agent gets one part for each place, with the folder, and nothing for a
     )
     await share(opened, false)
     assert.deepEqual(await store.forAgent(projectId), { text: '- 2026-12-24 15:30:07.042 Rules.md', sharing: false })
-    assert.deepEqual(await readDocs(path.join(app, '.agents', 'agent-home', 'docs')), { Checklist: 'Checklist' })
+    assert.deepEqual(await readDocs(path.join(app, '.agents', 'hutling', 'docs')), { Checklist: 'Checklist' })
 })
 
 test('the docs and their folder are read together, even when the main folder is changed right then', async (t) => {
@@ -1028,7 +1028,7 @@ test('the docs and their folder are read together, even when the main folder is 
     assert.match(text, /^Shared with the team, in the folder [^\n]*:\n- [^\n]* Rules\.md$/)
     assert.ok(text.includes(`in the folder ${team}:`))
     await changing
-    assert.deepEqual(await store.forAgent(projectId), { text: '', sharing: true, teamFolder: path.join(other, '.agents', 'agent-home', 'docs') })
+    assert.deepEqual(await store.forAgent(projectId), { text: '', sharing: true, teamFolder: path.join(other, '.agents', 'hutling', 'docs') })
 })
 
 test('isDocRef and isDoc reject what the page should never send', () => {

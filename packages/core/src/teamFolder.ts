@@ -6,7 +6,7 @@ import { isMemoryFile } from './memory.ts'
 import { isNotFound } from './storage.ts'
 
 /**
- * 和团队共享的内容放在哪：主文件夹的 .agents/agent-home/ 里，记忆和文档各一个文件夹，跟着代码提交。
+ * 和团队共享的内容放在哪：主文件夹的 .agents/hutling/ 里，记忆和文档各一个文件夹，跟着代码提交。
  * 里面的文件怎么读怎么写，见 teamMemory.ts 和 teamDocs.ts。
  */
 
@@ -54,7 +54,7 @@ export async function locate(main: string, part: TeamPart): Promise<{ root: stri
     // 相对路径会从 App 运行的地方算起
     if (!path.isAbsolute(main)) throw new Error('The main folder is not a full path.')
     const root = await realpath(main)
-    const levels = ['.agents', 'agent-home', part]
+    const levels = ['.agents', 'hutling', part]
     let folder = root
     for (const [index, name] of levels.entries()) {
         const next = path.join(folder, name)

@@ -324,7 +324,7 @@ export function MemoryPage({ projectId, projectName, mainFolder, initialEdit, on
                                         repo={repo}
                                         rows={sharedRows}
                                         empty="Nothing shared yet. Add a rule that everyone’s bots should follow, or move one here from Only you."
-                                        failure={memory.sharedFailed && `Shared memory could not be loaded. Check that you can open ${repo}/.agents/agent-home. Until then, new chats start without it.`}
+                                        failure={memory.sharedFailed && `Shared memory could not be loaded. Check that you can open ${repo}/.agents/hutling. Until then, new chats start without it.`}
                                         onRetry={() => void load()}
                                     >
                                         {footOf('shared')}
@@ -421,7 +421,7 @@ function MemoryRow({ item, onEdit, onMove, onDelete }: MemoryRowProps) {
 function BrokenRow({ file, problem }: { file?: string; problem: NonNullable<Memory['problem']> }) {
     return (
         <p className="px-3.5 py-2.5 wrap-anywhere text-bad">
-            .agents/agent-home/memory/{file}{' '}
+            .agents/hutling/memory/{file}{' '}
             {problem === 'conflict' ? 'has a merge conflict. Bots do not get this memory until you resolve it.' : 'could not be read. Bots do not get this memory until you fix it.'}
         </p>
     )

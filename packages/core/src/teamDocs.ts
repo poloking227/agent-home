@@ -8,7 +8,7 @@ import { readTimeIfThere, readTitles, toComparable } from './docFolder.ts'
 import { isNotFound } from './storage.ts'
 
 /**
- * 和团队共享的文档，放在主文件夹的 .agents/agent-home/docs/ 里，跟着代码提交。就是普通的 Markdown，文件里不加别的东西。
+ * 和团队共享的文档，放在主文件夹的 .agents/hutling/docs/ 里，跟着代码提交。就是普通的 Markdown，文件里不加别的东西。
  * 这里只管它们和自己的不一样的地方：修改时间按内容算，可能有合并冲突。怎么保存、删除和挪动见 docStore.ts。
  */
 export class TeamDocs {

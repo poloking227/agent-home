@@ -28,7 +28,7 @@ export function hasSharedTwin(doc: DocRef, docs: DocRef[]): boolean {
 
 /** 团队的一篇正在合并冲突，要在编辑器里解决，所以写出是哪个文件 */
 export function describeConflict(title: string): string {
-    return `.agents/agent-home/docs/${title}.md has a merge conflict. Bots do not get this doc until you resolve it.`
+    return `.agents/hutling/docs/${title}.md has a merge conflict. Bots do not get this doc until you resolve it.`
 }
 
 /** 比较标题时用，不分大小写。怎样算重名由 core 定，要和它的 docFolder.ts 里的 toComparable 一致 */

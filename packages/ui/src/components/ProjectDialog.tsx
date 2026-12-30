@@ -212,7 +212,7 @@ export function ProjectDialog({ project, onSaved, onDelete, onClose }: ProjectDi
 function describeSharing(shared: boolean, found: boolean, main: string, sharedIn: string | undefined): string {
     // 本来就共享着的，只写放在哪里
     if (shared && found && sharedIn !== main) return `${folderName(main)} already has shared memory or docs. Bots in this project use them too.`
-    if (shared) return `They are saved in ${folderName(main)}/.agents/agent-home, so people who work on it get them with the code. You choose what to share.`
+    if (shared) return `They are saved in ${folderName(main)}/.agents/hutling, so people who work on it get them with the code. You choose what to share.`
     // 换过主文件夹，新的里面又没有的话，团队的内容还在原来那个文件夹里
     const left = found ? main : sharedIn
     return left === undefined ? 'Memory and docs stay on this computer.' : `What is shared stays in ${folderName(left)} for everyone else, but bots in this project do not use it.`
