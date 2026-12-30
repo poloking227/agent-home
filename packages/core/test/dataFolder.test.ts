@@ -14,9 +14,9 @@ async function createHome(t: TestContext): Promise<{ home: string; folder: strin
     return { home: root, folder: path.join(root, '.hutling'), old: path.join(root, '.agent-home') }
 }
 
-/** 接下来每次改名都换成 rename */
-function replaceRename(t: TestContext, rename: () => void): void {
-    t.mock.method(fs, 'renameSync', rename)
+/** 这个测试里，把 fs 的一个函数换掉 */
+function replace(t: TestContext, name: 'renameSync' | 'statSync', implementation: (file: string) => unknown): void {
+    t.mock.method(fs, name, implementation as () => undefined)
     applyFsMocks(t)
 }
 
@@ -73,6 +73,23 @@ test('something else that has the old name is left alone', async (t) => {
     await putFiles(old, { 'notes.txt': 'mine' })
     assert.equal(findDataFolder(home), folder)
     assert.deepEqual(await readdir(old), ['notes.txt'])
+
+    await putFiles(old, { projects: 'not a folder' })
+    assert.equal(findDataFolder(home), folder)
+    assert.deepEqual((await readdir(old)).sort(), ['notes.txt', 'projects'])
+})
+
+test('a folder that cannot be opened is not mistaken for one without data', async (t) => {
+    const { home, folder, old } = await createHome(t)
+    await putFiles(path.join(old, 'projects', '1'), { 'project.json': 'Shop' })
+    const { statSync } = fs
+    replace(t, 'statSync', (file) => {
+        if (file.startsWith(old)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+        return statSync(file)
+    })
+    // 打不开也能改名。读项目时会说明打不开，不会像第一次用那样是空的
+    assert.equal(findDataFolder(home), folder)
+    assert.equal(await readFile(path.join(folder, PROJECT), 'utf8'), 'Shop')
 })
 
 test('when it cannot be renamed, the old folder is still used, and it is tried again next time', async (t) => {
@@ -80,7 +97,7 @@ test('when it cannot be renamed, the old folder is still used, and it is tried a
     await putFiles(path.join(old, 'projects', '1'), { 'project.json': 'Shop' })
     const warnings = muteConsole(t, 'warn')
     await t.test('a file in it is open in another program', (inner) => {
-        replaceRename(inner, () => {
+        replace(inner, 'renameSync', () => {
             throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
         })
         assert.equal(findDataFolder(home), old)
@@ -96,7 +113,7 @@ test('when another window has just renamed it, the new folder is used', async (t
     const { home, folder, old } = await createHome(t)
     await putFiles(path.join(old, 'projects', '1'), { 'project.json': 'Shop' })
     const { renameSync } = fs
-    replaceRename(t, () => {
+    replace(t, 'renameSync', () => {
         renameSync(old, folder)
         throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
     })

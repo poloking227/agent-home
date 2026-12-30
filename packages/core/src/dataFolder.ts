@@ -1,13 +1,24 @@
-import { existsSync, renameSync } from 'node:fs'
+import { renameSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { isNotFound } from './storage.ts'
 
 /** 用户目录下存数据的文件夹 */
 const FOLDER = '.hutling'
 /** 产品还没有名字时用的，是开发代号 */
 const OLD_FOLDER = '.agent-home'
 
-/** 存过东西没有。全部数据都在 projects 里，见 ProjectStore；只看文件夹在不在的话，会把用户自己放在那里的东西当成数据 */
-const hasData = (folder: string): boolean => existsSync(path.join(folder, 'projects'))
+/**
+ * 存过东西没有。全部数据都在 projects 里，见 ProjectStore；只看文件夹在不在的话，会把用户自己放在那里的东西当成数据。
+ * 打不开的（比如没有权限）当成有，读项目时会说明打不开。当成没有的话，用户看到的是空的，以为项目全没了。
+ */
+function hasData(folder: string): boolean {
+    try {
+        return statSync(path.join(folder, 'projects')).isDirectory()
+    } catch (error) {
+        // ENOTDIR：folder 自己是一个文件
+        return !isNotFound(error) && !(error instanceof Error && 'code' in error && error.code === 'ENOTDIR')
+    }
+}
 
 /**
  * 找到 App 存数据的文件夹，返回完整路径，可能还不存在。启动时调用一次，要在读写任何数据之前。
