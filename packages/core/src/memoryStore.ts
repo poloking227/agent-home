@@ -70,9 +70,9 @@ export class MemoryStore {
             const { own, team, sharing } = opened
             const wanted = items.filter((item) => item.shared)
             const seen = previous.filter((item) => item.shared)
-            if (formatMemory(own) !== formatMemory(previous.filter((item) => !item.shared))) return { ok: false, changed: true, error: 'memory.md was changed outside Agent Home.' }
+            if (formatMemory(own) !== formatMemory(previous.filter((item) => !item.shared))) return { ok: false, changed: true, error: 'memory.md was changed outside Hutling.' }
             if (!team && wanted.length + seen.length > 0) return { ok: false, changed: true, error: sharing ? 'The shared memory cannot be read any more.' : 'This project is not shared with a team.' }
-            if (team && !isSameList(team.items, seen)) return { ok: false, changed: true, error: 'The shared memory was changed outside Agent Home.' }
+            if (team && !isSameList(team.items, seen)) return { ok: false, changed: true, error: 'The shared memory was changed outside Hutling.' }
 
             // 同一个文件有两条：要放回来的那条，文件在别处又有了。照着存的话，旧的会占回原来的文件
             const files = wanted.flatMap(({ file }) => file ?? [])

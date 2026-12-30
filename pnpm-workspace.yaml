@@ -11,7 +11,7 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
 
-# codex-acp 的可选依赖里带了一份约 380MB 的 Codex 程序。Agent Home 用的是用户自己
+# codex-acp 的可选依赖里带了一份约 380MB 的 Codex 程序。Hutling 用的是用户自己
 # 安装的 Codex（通过 CODEX_PATH 指定），所以不下载它。
 ignoredOptionalDependencies:
   - "@openai/codex-*"

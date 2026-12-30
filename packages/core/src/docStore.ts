@@ -172,7 +172,7 @@ export class DocStore {
         const target = path.join(folder, nameOf(title))
         const source = previous ? await findFile(folder, previous.title) : target
         if (source === undefined) {
-            return { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
+            return { ok: false, changed: true, error: 'This doc was deleted outside Hutling after you opened it. Saving now creates it again.' }
         }
         let current: Current | undefined
         let history: StoredHistory | undefined
@@ -193,7 +193,7 @@ export class DocStore {
             }
             // 读不出来的不能盖掉，重试也没有用，所以说清楚怎么办
             if (text === undefined) {
-                return { ok: false, error: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.' }
+                return { ok: false, error: 'This doc was changed outside Hutling and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.' }
             }
             if (isChanged) {
                 return {
@@ -534,7 +534,7 @@ const ownSide = (projectFolder: string): DocSide => ({ folder: path.join(project
 const NO_PROJECT = 'This project no longer exists.'
 /** 和 NOT_SHARING 一样，后面接着写没有做什么 */
 const OTHER_FOLDER = 'This doc is in another repository than the main folder of this project'
-const CHECK_FOLDER = 'Check that you can open the .agent-home folder in your home folder, then try again.'
+const CHECK_FOLDER = 'Check that you can open the .hutling folder in your home folder, then try again.'
 const inConflict = (next: string): string => `This doc has a merge conflict. Resolve it in your editor first, then ${next}.`
 
 /** 按 length 算，一个 emoji 是 2。这样最多 240 字节，加上 .md 不会超过 Linux 上文件名 255 字节的限制 */

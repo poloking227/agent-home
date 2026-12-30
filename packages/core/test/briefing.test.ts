@@ -16,7 +16,7 @@ const NOTES = '- release-notes: Write release notes. (file: /home/.agents/skills
 const notes = ({ memory = '', docs = '', skills = '' }: Partial<ProjectNotes>): ProjectNotes => ({ memory, docs, skills })
 /** canSave 是 false 的是没有工具的，比如 Codex 太旧 */
 const brief = (atStart: Partial<ProjectNotes>, known?: Partial<KnownNotes>, canSave = false): Briefing =>
-    new Briefing(FOLDER, notes(atStart), canSave, known && { memory: '', docs: '', skills: '', saving: canSave ? '1' : '', ...known })
+    new Briefing(FOLDER, notes(atStart), canSave, known && { memory: '', docs: '', skills: '', saving: canSave ? '1' : '', docsFolder: FOLDER, ...known })
 const note = (briefing: Briefing, latest: Partial<ProjectNotes>): string => briefing.update(latest)?.note ?? ''
 
 test('a chat starts with the memory, the role and which of them wins', () => {
@@ -50,7 +50,7 @@ test('a memory update in a project without docs says word for word what was trie
     const update = (memory: string): string => note(brief({ memory: '- Old.' }), notes({ memory }))
     assert.equal(
         update('- New.'),
-        '[Sent by the Agent Home app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
+        '[Sent by the Hutling app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
             'These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. ' +
             'Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.\n\n' +
             '<project_memory>\n- New.\n</project_memory>\n\n' +
@@ -62,7 +62,7 @@ test('a memory update in a project without docs says word for word what was trie
     )
     assert.equal(
         update(''),
-        '[Sent by the Agent Home app, not typed by the user] The project memory has changed. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started. ' +
+        '[Sent by the Hutling app, not typed by the user] The project memory has changed. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started. ' +
             'Do not reply to this note. The message from the user follows.',
     )
 })
@@ -106,8 +106,8 @@ test('a changed list of docs says where they are and to read changed ones again'
 
 test('memory and docs that changed together go in one note', () => {
     const update = brief({ memory: '- Old.', docs: RELEASE }).update({ memory: '- New.', docs: COUPON })
-    assert.match(update?.note ?? '', /^\[Sent by the Agent Home app[^]*<project_docs>[^]*<project_memory>[^]*use this order[^]*The message from the user follows\.$/)
-    assert.equal(update?.note.match(/Sent by the Agent Home app/g)?.length, 1)
+    assert.match(update?.note ?? '', /^\[Sent by the Hutling app[^]*<project_docs>[^]*<project_memory>[^]*use this order[^]*The message from the user follows\.$/)
+    assert.equal(update?.note.match(/Sent by the Hutling app/g)?.length, 1)
     assert.equal(update?.note.match(/use this order/g)?.length, 1)
     assert.deepEqual(update?.events, [{ type: 'memory_updated' }, { type: 'docs_updated' }])
 })
@@ -123,7 +123,7 @@ test('what could not be read is left as the agent knows it', () => {
     const briefing = brief({ memory: '- Old.', docs: COUPON })
     assert.equal(briefing.update({}), undefined)
     assert.deepEqual(briefing.update({ docs: RELEASE })?.events, [{ type: 'docs_updated' }])
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, skills: '', saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, skills: '', saving: '', docsFolder: FOLDER })
 })
 
 test('a change is sent again when it may not have arrived', () => {
@@ -131,12 +131,12 @@ test('a change is sent again when it may not have arrived', () => {
     for (const reason of ['error', 'cancelled'] as const) {
         assert.equal(briefing.update({ memory: '- New.', docs: COUPON })?.events.length, 2)
         briefing.turnEnded(reason)
-        assert.deepEqual(briefing.current, { memory: null, docs: null, skills: '', saving: '' })
+        assert.deepEqual(briefing.current, { memory: null, docs: null, skills: '', saving: '', docsFolder: FOLDER })
     }
     // 回复被截断，消息本身是收到了的
     assert.ok(briefing.update({ memory: '- New.', docs: COUPON }))
     briefing.turnEnded('max_tokens')
-    assert.deepEqual(briefing.current, { memory: '- New.', docs: COUPON, skills: '', saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- New.', docs: COUPON, skills: '', saving: '', docsFolder: FOLDER })
 })
 
 test('a change that may have arrived is taken back when the memory is changed back', () => {
@@ -164,8 +164,26 @@ test('removing every memory or every doc is a change too', () => {
 
 test('a resumed chat compares with what it knew, not with what it is started with now', () => {
     const briefing = brief({ memory: '- New.', docs: COUPON }, { memory: '- Old.', docs: COUPON })
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: COUPON, skills: '', saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: COUPON, skills: '', saving: '', docsFolder: FOLDER })
     assert.deepEqual(briefing.update({ memory: '- New.', docs: COUPON })?.events, [{ type: 'memory_updated' }])
+})
+
+test('a resumed chat hears where the docs are now when their folder was moved', () => {
+    const resume = (docs: string, docsFolder?: string): Briefing => brief({ docs }, { docs, docsFolder })
+    // 记下文件夹之前的会话没有这一项，说不准它知道的是哪里
+    for (const before of ['/old/docs', undefined]) {
+        const moved = resume(COUPON, before)
+        assert.match(note(moved, notes({ docs: COUPON })), /The project docs have changed\. They are in the folder \/data\/docs\. This is all of them now/)
+        moved.turnEnded('end_turn')
+        assert.equal(moved.update(notes({ docs: COUPON })), undefined)
+        // 下次恢复时不再说
+        assert.equal(brief({ docs: COUPON }, moved.current).update(notes({ docs: COUPON })), undefined)
+    }
+    assert.equal(resume(COUPON, FOLDER).update(notes({ docs: COUPON })), undefined)
+    // 没有文档时没说过在哪里；共享的项目，列表自己写明了
+    assert.equal(resume('', '/old/docs').update(notes({})), undefined)
+    const list = `Only for this user, in the folder /data/docs:\n${COUPON}`
+    assert.equal(resume(list, '/old/docs').update(notes({ docs: list })), undefined)
 })
 
 test('compaction may lose a change or keep it, so the chat is told again', () => {
@@ -177,7 +195,7 @@ test('compaction may lose a change or keep it, so the chat is told again', () =>
     briefing.turnEnded('end_turn')
     briefing.compacted()
     // 文档的列表还是启动时的那份，丢不了
-    assert.deepEqual(briefing.current, { memory: null, docs: RELEASE, skills: '', saving: '' })
+    assert.deepEqual(briefing.current, { memory: null, docs: RELEASE, skills: '', saving: '', docsFolder: FOLDER })
     // 改回原来的也要说：刚才那次更新可能还在，写着取代启动时的那份
     assert.ok(briefing.update({ memory: '- Old.', docs: RELEASE }))
 
@@ -192,7 +210,7 @@ test('a list of docs sent on the way may be lost in a compaction, too', () => {
     briefing.update({ memory: '- Old.', docs: COUPON })
     briefing.turnEnded('end_turn')
     briefing.compacted()
-    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, skills: '', saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Old.', docs: null, skills: '', saving: '', docsFolder: FOLDER })
     assert.deepEqual(briefing.update({ memory: '- Old.', docs: COUPON })?.events, [{ type: 'docs_updated' }])
 })
 
@@ -254,7 +272,7 @@ test('an agent is not told about its own change', () => {
     briefing.wrote({ what: 'memory', before: '- Old.\n- New.', after: '- New.' })
     briefing.wrote({ what: 'docs', before: RELEASE, after: `${COUPON}\n${RELEASE}` })
     // 这一轮还没结束，App 要是这时被强制退出，就说不准它记不记得
-    assert.deepEqual(briefing.current, { memory: null, docs: null, skills: '', saving: '1' })
+    assert.deepEqual(briefing.current, { memory: null, docs: null, skills: '', saving: '1', docsFolder: FOLDER })
     briefing.turnEnded('end_turn')
     assert.equal(briefing.update({ memory: '- New.', docs: `${COUPON}\n${RELEASE}` }), undefined)
 })
@@ -326,7 +344,7 @@ test('a changed list of skills replaces the ones from before, including the one 
     assert.equal(briefing.update(latest), undefined)
     // 压缩以后可能丢了，要再说一次；启动时的那份丢不了
     briefing.compacted()
-    assert.deepEqual(briefing.current, { memory: '- Use pnpm.', docs: '', skills: null, saving: '' })
+    assert.deepEqual(briefing.current, { memory: '- Use pnpm.', docs: '', skills: null, saving: '', docsFolder: FOLDER })
 })
 
 test('a chat from before the skills gets the list with the next message', () => {
@@ -373,7 +391,7 @@ test('a shared project says that teammates write too, and how to choose the plac
 })
 
 test('a list that names its folders is introduced with them, whether or not the chat started shared', () => {
-    const list = `Shared with the team, in the folder /shop/.agents/agent-home/docs:\n${COUPON}\n\nOnly for this user, in the folder /data/docs:\n${RELEASE}`
+    const list = `Shared with the team, in the folder /shop/.agents/hutling/docs:\n${COUPON}\n\nOnly for this user, in the folder /data/docs:\n${RELEASE}`
     const start = chatInstructions(undefined, notes({ docs: list }), FOLDER, true, true) ?? ''
     assert.match(start, /Project docs\. The project keeps its documents in the folders named below\. This is all of them, each with the time it was last changed:\n\n<project_docs>\nShared with the team, in the folder \/shop[^]*\n\nOnly for this user/)
     assert.doesNotMatch(start, /documents in the folder \/data\/docs/)
@@ -456,7 +474,7 @@ test('an agent hears which files the user put back, and which they brought back 
     // 没有文件可说的，也不说
     assert.equal(revertedNote([{ files: [], undone: true }]), undefined)
     const undone = revertedNote([{ files: ['/shop/a.ts', '/shop/b.ts'], undone: true }, { files: ['/shop/b.ts'], undone: true }]) ?? ''
-    assert.match(undone, /^\[Sent by the Agent Home app, not typed by the user\] The user undid/)
+    assert.match(undone, /^\[Sent by the Hutling app, not typed by the user\] The user undid/)
     assert.match(undone, /are gone:\n- \/shop\/a\.ts\n- \/shop\/b\.ts\n\n/)
     assert.doesNotMatch(undone, /brought back/)
     const both = revertedNote([{ files: ['/shop/a.ts'], undone: true }, { files: ['/shop/c.ts'], undone: false }]) ?? ''

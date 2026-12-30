@@ -16,7 +16,7 @@ const FULL: ProjectNotes = {
 const ROLE = 'The user set you up as a bot named "Frontend" with this role:\n\nReview code.'
 
 /** 告诉 agent 从 known 变成了 latest */
-const update = (known: KnownNotes, latest: ProjectNotes, canSave: boolean): string => new Briefing(FOLDER, latest, canSave, known).update(latest)?.note ?? '(nothing)'
+const update = (known: KnownNotes, latest: ProjectNotes, canSave: boolean): string => new Briefing(FOLDER, latest, canSave, { ...known, docsFolder: FOLDER }).update(latest)?.note ?? '(nothing)'
 
 export function unsharedTexts(tools: AgentTool[]): string {
     const texts: Record<string, string | undefined> = {

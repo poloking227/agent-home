@@ -16,9 +16,10 @@ export type ProjectNotes = {
 
 /**
  * 一个会话里的 agent 知道的是哪一份，null 是说不准。
- * saving 是它知道的 savingRules 是第几版，见 savingVersion 和 MAYBE_SHARED，空字符串是没有告诉过它，或者它没有工具
+ * saving 是它知道的 savingRules 是第几版，见 savingVersion 和 MAYBE_SHARED，空字符串是没有告诉过它，或者它没有工具。
+ * docsFolder 是告诉它 docs 时，那些文档在哪个文件夹；记下这一项之前的会话没有
  */
-export type KnownNotes = { memory: string | null; docs: string | null; skills: string | null; saving: string | null }
+export type KnownNotes = { memory: string | null; docs: string | null; skills: string | null; saving: string | null; docsFolder?: string }
 
 /**
  * 怎么看待这些记忆。启动时和更新时都要说：启动时还没有记忆的会话，更新时是第一次听说。
@@ -193,7 +194,7 @@ function updateNote(
     if (saving === 'none') changes.push('You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user.')
     // 都清空了就没有冲突可说
     const rules = memory || docs || skills ? `\n\n${conflictOrder}\n\n` : ' '
-    return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
+    return `[Sent by the Hutling app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
 }
 
 /** 文件名里可能有换行，原样放进去的话，后半截看起来像是 App 说的话 */
@@ -221,7 +222,7 @@ export function revertedNote(reverted: { files: string[]; undone: boolean }[]): 
             : [`The user brought back file changes from an earlier turn that they had undone. These files are again what they were after that turn:\n${list}`]
     })
     if (parts.length === 0) return undefined
-    return `[Sent by the Agent Home app, not typed by the user] ${parts.join('\n\n')}\n\nThe user did this on purpose. Do not make these changes again unless the user asks for it, and read a file again before you rely on what is in it. Do not reply to this note. The message from the user follows.`
+    return `[Sent by the Hutling app, not typed by the user] ${parts.join('\n\n')}\n\nThe user did this on purpose. Do not make these changes again unless the user asks for it, and read a file again before you rely on what is in it. Do not reply to this note. The message from the user follows.`
 }
 
 /** 记着 agent 知道的是哪一份，决定要不要再告诉它。记忆、文档的列表、skill 的列表和存东西的规则各用一个 */
@@ -309,17 +310,19 @@ export class Briefing {
         this.canSave = canSave
         this.sharing = sharing
         this.savingVersion = canSave ? savingVersion(sharing) : ''
-        known ??= { ...atStart, saving: this.savingVersion }
+        known ??= { ...atStart, saving: this.savingVersion, docsFolder }
         this.mayKnowSharing = sharing || (known.saving?.endsWith(SHARED) ?? false)
         this.saving = new Known(this.savingVersion, known.saving)
         this.memory = new Known(atStart.memory, known.memory)
-        this.docs = new Known(atStart.docs, known.docs)
+        // 列表没有变，文件夹却换了（比如 App 改了名字）：它会去以前的地方找，所以当成说不准，再告诉它一遍。列表自己写明了文件夹的不用管，换了列表就不一样
+        const isMoved = known.docs && !namesFolders(known.docs) && known.docsFolder !== docsFolder
+        this.docs = new Known(atStart.docs, isMoved ? null : known.docs)
         this.skills = new Known(atStart.skills, known.skills)
     }
 
     /** agent 现在知道的。每次变了都要存下来，恢复会话时要用 */
     get current(): KnownNotes {
-        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current ?? (this.mayKnowSharing ? MAYBE_SHARED : null) }
+        return { memory: this.memory.current, docs: this.docs.current, skills: this.skills.current, saving: this.saving.current ?? (this.mayKnowSharing ? MAYBE_SHARED : null), docsFolder: this.docsFolder }
     }
 
     /**

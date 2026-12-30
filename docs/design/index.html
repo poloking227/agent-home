@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Agent Home 界面设计稿</title>
+<title>Hutling 界面设计稿</title>
 <!--
-    Agent Home 的全部界面设计稿，用浏览器直接打开。不引用外部资源，断网也能看。
+    Hutling 的全部界面设计稿，用浏览器直接打开。不引用外部资源，断网也能看。
 
     文件分成四块，按顺序往下找：
       1. 产品的样式    和 packages/ui 里的代码一致，都写在 .app 下面。颜色的名字和 styles.css 相同，改了要两边一起改
@@ -632,7 +632,7 @@ body { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 1
 </head>
 <body>
 <nav class="doc-nav" id="nav" aria-label="目录">
-    <div class="doc-name">Agent Home 设计稿</div>
+    <div class="doc-name">Hutling 设计稿</div>
     <div class="doc-links" id="links"></div>
 </nav>
 <main class="doc-page" id="page" tabindex="-1"></main>
@@ -733,7 +733,7 @@ const ask = (title, more = {}) => ({ kind: 'permission', title, ...more })
 const notice = (reason) => ({ kind: 'notice', reason })
 const NOTICE = {
     cancelled: 'Turn stopped',
-    interrupted: 'Agent Home was closed before this turn finished',
+    interrupted: 'Hutling was closed before this turn finished',
     error: 'Something went wrong and the turn ended',
     max_tokens: 'The reply was too long and was cut off',
     max_turn_requests: 'The turn ended because it reached the request limit',
@@ -911,7 +911,7 @@ const UNDO_PROBLEM = {
     changed: (name) => `${name} has changed since this turn, so nothing was undone. Undo the later turns first, or ask the bot to do it.`,
     redoChanged: (name) => `${name} has changed since it was undone, so nothing was redone.`,
     busy: () => 'A bot is still working here. Wait until it finishes, then try again.',
-    notKept: (name) => `Agent Home did not keep a copy of ${name}, so nothing was undone.`,
+    notKept: (name) => `Hutling did not keep a copy of ${name}, so nothing was undone.`,
     failed: () => 'The changes could not be undone. Check that you can edit the files in this folder, then try again.',
 }
 const pathText = (path) => { const at = path.lastIndexOf('/') + 1; return `<span class="path" title="${esc(path)}"><span class="cut">${esc(path.slice(0, at))}</span><span class="cut">${esc(path.slice(at))}</span></span>` }
@@ -989,7 +989,7 @@ function fileSection(file, i, { opened, cls = '' }) {
 /** 右边的一栏：这一轮里一个仓库的全部文件，一个接一个。标题后面是那一轮的消息，看得出是哪一轮 */
 function reviewPane(s, item) {
     const { files } = item, { items } = currentChat(s), asked = items.slice(0, s.review).findLast(({ kind }) => kind === 'user')?.text ?? ''
-    const body = s.reviewFailed ? `<div class="fill">${empty({ title: 'These changes could not be loaded', text: 'Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reloadReview') })}</div>` : files.map((file, i) => fileSection(file, i, { opened: s.reviewed })).join('')
+    const body = s.reviewFailed ? `<div class="fill">${empty({ title: 'These changes could not be loaded', text: 'Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('reloadReview') })}</div>` : files.map((file, i) => fileSection(file, i, { opened: s.reviewed })).join('')
     return `<aside class="review" aria-label="Changes"><header class="top"><span class="title ${item.repo ? 'cut' : 'keep'}">${item.repo ? esc(item.repo) : countFiles(files.length)}</span>${item.repo ? `<span class="keep s13 t2">${countFiles(files.length)}</span>` : ''}${sumLines(files)}<span class="where cut" title="${esc(asked)}">${esc(asked)}</span>${canCommit(gitFor(currentChat(s), item)) ? `<button class="btn s13 keep" ${act('commit', item.repo ?? '')}>Commit</button>` : ''}<button class="icon-btn" title="Close" ${act('closeReview')}>${icon('x', 's14')}</button></header>${gitFor(currentChat(s), item)?.blocked ? `<p class="turn-note bad pane-note" role="alert">${COMMIT_BLOCKED[gitFor(currentChat(s), item).blocked]}</p>` : ''}<div class="files">${body}</div></aside>`
 }
 /** 这一轮没记下来，写在最后。不能什么都不写，否则像是什么都没改 */
@@ -1083,7 +1083,7 @@ function memoryGroup(s, shared, title) {
     const rows = memory.map((item, i) => (Boolean(item.shared) !== shared ? '' : edit?.at === i ? memoryEdit(edit) : memoryRow(item, i, s.hover === `memory,${i}` ? 'is-hover' : '', true))).join('') + (adding ? memoryEdit(edit) : '')
     const failed = shared && s.sharedFailed
     return `<div class="skill-group"><p class="xs">${esc(title)}</p>
-        ${failed ? `<p class="none"><span class="bad" role="alert">Shared memory could not be loaded. Check that you can open ${esc(base(folders[0]))}/.agents/agent-home. Until then, new chats start without it.</span> <button class="text-btn" ${act('reloadShared')}>Try again</button></p>` : rows ? `<div class="mem-list">${rows}</div>` : `<p class="none">${shared ? 'Nothing shared yet. Add a rule that everyone’s bots should follow, or move one here from Only you.' : 'Nothing here yet. Add what only your bots should know, like the language you want replies in.'}</p>`}
+        ${failed ? `<p class="none"><span class="bad" role="alert">Shared memory could not be loaded. Check that you can open ${esc(base(folders[0]))}/.agents/hutling. Until then, new chats start without it.</span> <button class="text-btn" ${act('reloadShared')}>Try again</button></p>` : rows ? `<div class="mem-list">${rows}</div>` : `<p class="none">${shared ? 'Nothing shared yet. Add a rule that everyone’s bots should follow, or move one here from Only you.' : 'Nothing here yet. Add what only your bots should know, like the language you want replies in.'}</p>`}
         ${failed ? '' : memoryFoot({ adding, place: shared ? 'shared' : '', deleted: deleted && Boolean(deleted.item.shared) === shared ? deleted : null, moved: moved && moved.shared !== shared ? moved : null, problem: s.dropProblem })}</div>`
 }
 
@@ -1091,7 +1091,7 @@ function memoryPage(s) {
     const { name, memory } = s.projects[s.p], { edit, deleted } = s, adding = edit?.at === memory.length
     const length = memory.reduce((sum, { text }) => sum + text.length, 0)
     let body
-    if (s.memory === 'failed') body = `<div class="fill">${empty({ title: 'Memory could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without it.', button: 'Try again', action: act('reloadMemory') })}</div>`
+    if (s.memory === 'failed') body = `<div class="fill">${empty({ title: 'Memory could not be loaded', text: 'It is still on this computer. Check that you can open the .hutling folder in your home folder. Until then, new chats start without it.', button: 'Try again', action: act('reloadMemory') })}</div>`
     else if (!memory.length && !edit && !deleted && !s.projects[s.p].share) body = `<div class="fill">${empty({ title: 'No memory yet', text: 'Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat. You can also tell a bot to remember something.', button: 'Add memory', action: act('addMemory') })}</div>`
     else {
         const rows = memory.map((item, i) => (edit?.at === i ? memoryEdit(edit) : memoryRow(item, i, s.hover === `memory,${i}` ? 'is-hover' : ''))).join('') + (adding ? memoryEdit(edit) : '')
@@ -1150,8 +1150,8 @@ const DOC_PROBLEM = {
     reserved: 'This title cannot be used as a file name. Choose another one.',
     taken: 'Another doc already has this title.',
     failed: 'This doc could not be saved. Try again.',
-    encoding: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
-    unkept: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
+    encoding: 'This doc was changed outside Hutling and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
+    unkept: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .hutling folder in your home folder, then try again.',
     changed: `This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.<span class="choices"><button class="text-btn" ${act('saveAnyway')}>Save anyway</button><button class="text-btn" ${act('dropMine')}>Discard my changes</button></span>`,
 }
 /** 刚按 ⌘S 存好。再打字就没有了 */
@@ -1164,7 +1164,7 @@ const docEditor = ({ title, text, problem }, name, saved, repo) => `<main class=
 /** 文档的一组，和 memoryGroup 一样。团队的那份读不出来时，自己的照样能用。Deleted docs 两组共用，放在最下面 */
 function docGroup(s, shared, title, fresh) {
     const project = s.projects[s.p], { docs, drafts, folders, gone } = project, mine = Boolean(drafts['']?.shared) === shared ? fresh : ''
-    if (shared && s.sharedFailed) return `<div class="skill-group"><p class="xs">${esc(title)}</p><p class="none"><span class="bad" role="alert">Shared docs could not be loaded. Check that you can open ${esc(base(folders[0]))}/.agents/agent-home. Until then, new chats start without them.</span> <button class="text-btn" ${act('reloadShared')}>Try again</button></p></div>`
+    if (shared && s.sharedFailed) return `<div class="skill-group"><p class="xs">${esc(title)}</p><p class="none"><span class="bad" role="alert">Shared docs could not be loaded. Check that you can open ${esc(base(folders[0]))}/.agents/hutling. Until then, new chats start without them.</span> <button class="text-btn" ${act('reloadShared')}>Try again</button></p></div>`
     const isTwin = (doc) => !shared && docs.some((other) => other.shared && other.title.toLowerCase() === doc.title.toLowerCase())
     const rows = mine + docs.map((doc, i) => (Boolean(doc.shared) === shared ? docRow(doc, { unsaved: hasDraft(project, keyOf(doc)), twin: isTwin(doc), cls: s.hover === `doc,${i}` ? 'is-hover' : '', sharing: true }) : '')).join('')
     const { docMoved: moved, docTaken: taken } = s
@@ -1176,8 +1176,8 @@ function docsPage(s) {
     if (s.docs === 'edit') return docEditor(drafts[s.doc] ?? docOf(project, s.doc), docOf(project, s.doc)?.title ?? 'New doc', s.saved, (s.doc ? docOf(project, s.doc) : drafts[''])?.shared && base(project.folders[0]))
     if (s.docs === 'history' || s.docs === 'gone') return historyPage(s)
     if (s.docs === 'gone-list') return goneList(project)
-    if (s.docs === 'gone-failed') return `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="fill">${empty({ title: 'Deleted docs could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('openGoneList') })}</div></div></main>`
-    if (s.docs === 'no-history') return `<main class="main">${historyTop(s.doc)}<div class="scroll"><div class="fill">${empty({ title: 'The history could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('openHistory') })}</div></div></main>`
+    if (s.docs === 'gone-failed') return `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="fill">${empty({ title: 'Deleted docs could not be loaded', text: 'They are still on this computer. Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('openGoneList') })}</div></div></main>`
+    if (s.docs === 'no-history') return `<main class="main">${historyTop(s.doc)}<div class="scroll"><div class="fill">${empty({ title: 'The history could not be loaded', text: 'It is still on this computer. Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('openHistory') })}</div></div></main>`
     if (s.docs === 'broken') return `<main class="main">${docTop(s.doc, HISTORY_BUTTON)}<div class="scroll"><div class="fill">${empty({ title: 'This doc could not be loaded', text: 'Its file may be missing or damaged, or not saved as UTF\u20118 text. Bots may not be able to read it either. The history may still have an earlier version.', button: 'Try again', action: act('reloadDocs') })}</div></div></main>`
     if (s.docs === 'open') {
         const { title, text, when, shared } = docOf(project, s.doc)
@@ -1186,7 +1186,7 @@ function docsPage(s) {
     }
     const fresh = hasDraft(project, '') ? newDocRow(drafts[''], s.hover === 'doc,new' ? 'is-hover' : '') : ''
     let body
-    if (s.docs === 'failed') body = `<div class="fill">${empty({ title: 'Docs could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without them.', button: 'Try again', action: act('reloadDocs') })}</div>`
+    if (s.docs === 'failed') body = `<div class="fill">${empty({ title: 'Docs could not be loaded', text: 'They are still on this computer. Check that you can open the .hutling folder in your home folder. Until then, new chats start without them.', button: 'Try again', action: act('reloadDocs') })}</div>`
     else if (!docs.length && !fresh && !project.gone.length && !project.share) body = `<div class="fill">${empty({ title: 'No docs yet', text: 'Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it. You can also ask a bot to write one.', button: 'New doc', action: act('newDoc') })}</div>`
     else body = `<div class="col"><p class="t2">Longer documents for every bot in this project. Bots see the titles and open a doc when they need it, so say in the title what it covers. They also update a doc when their work makes it out of date. Existing chats get changes with your next message.</p>
         ${project.share ? GROUPS_OF(project).map(([shared, title]) => docGroup(s, shared, title, fresh)).join('') : `${docs.length || fresh ? `<div class="mem-list">${fresh}${docs.map((doc, i) => docRow(doc, { unsaved: hasDraft(project, doc.title), cls: s.hover === `doc,${i}` ? 'is-hover' : '' })).join('')}</div>` : ''}
@@ -1303,13 +1303,13 @@ function historyPage(s) {
     const { gone } = s.projects[s.p], deleted = s.docs === 'gone' ? gone[s.gone] : null, { title, history } = deleted ?? docOf(s.projects[s.p], s.doc)
     const top = deleted ? goneTop(title, `<button class="btn s13 bad" ${act('askForever', title)}>Delete forever</button><button class="btn s13" ${act('restore', history.length)}>Restore</button>`) : historyTop(title, s.doc)
     const away = deleted?.away && esc(deleted.away)
-    const say = away ? `Not in ${away} now. It may be on another branch, or someone deleted it. Bots can no longer read it. Restore puts it back in ${away}.` : deleted ? `${deletedText(deleted)}. Bots can no longer read it.` : 'Every save by you or a bot is kept here, and so are changes made outside Agent Home. Open one to see what changed.'
+    const say = away ? `Not in ${away} now. It may be on another branch, or someone deleted it. Bots can no longer read it. Restore puts it back in ${away}.` : deleted ? `${deletedText(deleted)}. Bots can no longer read it.` : 'Every save by you or a bot is kept here, and so are changes made outside Hutling. Open one to see what changed.'
     return `<main class="main">${top}<div class="scroll"><div class="col"><div><p class="t2">${say}</p>${s.problem ? `<p class="s13 bad" style="margin-top:8px" role="alert">${RESTORE_PROBLEM[s.problem](title)}</p>` : ''}</div>
         <div class="mem-list">${history.map((_, i) => history.length - i).map((n) => changeRow(history, n, { open: s.opened[n], gone: Boolean(deleted), cls: s.hover === `change,${n}` ? 'is-hover' : '' })).join('')}</div></div></div></main>`
 }
 
 /** away 是团队的一篇，现在的代码里没有它，值是仓库的名字。可能只是切到了别的分支，所以不能说删掉了 */
-const deletedText = ({ deleted, away }) => (away ? `Not in ${esc(away)} now` : deleted ? `Deleted ${deleted}` : 'Deleted outside Agent Home')
+const deletedText = ({ deleted, away }) => (away ? `Not in ${esc(away)} now` : deleted ? `Deleted ${deleted}` : 'Deleted outside Hutling')
 const goneRow = (doc, i, cls = '') => `<div class="mem-row draft ${cls}"><button ${act('openGone', i)}><span class="grow cut">${esc(doc.title)}</span><span class="when">${deletedText(doc)}</span></button></div>`
 /** 删掉的文档，最近删的在前。最后一篇也没有了就回到文档列表，所以不会是空的 */
 const goneList = ({ gone }) => `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="col"><p class="t2">Bots can no longer read these docs. Open one to see its history, restore it, or delete it forever.</p><div class="mem-list">${gone.map((doc, i) => goneRow(doc, i)).join('')}</div></div></div></main>`
@@ -1325,7 +1325,7 @@ function skillsPage(s) {
     const list = (rows) => `<div class="mem-list">${rows.join('')}</div>`
     const added = chosen.map((item, i) => skillRow(item, { missing: !item.about, cls: s.hover === `skill,${i}` ? 'is-hover' : '' })), own = repoSkills.map((item) => skillRow(item, { fixed: true }))
     let body
-    if (s.skills === 'failed') body = `<div class="fill">${empty({ title: 'Skills could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder and the folders with skills in your home folder. Until then, new chats start without skills.', button: 'Try again', action: act('reloadSkills') })}</div>`
+    if (s.skills === 'failed') body = `<div class="fill">${empty({ title: 'Skills could not be loaded', text: 'They are still on this computer. Check that you can open the .hutling folder and the folders with skills in your home folder. Until then, new chats start without skills.', button: 'Try again', action: act('reloadSkills') })}</div>`
     else if (!chosen.length && !own.length) body = `<div class="fill">${empty({ title: 'No skills yet', text: 'A skill tells a bot how to do one kind of task, step by step. Choose from the ones on this computer. Bots in this project are told only about those.', button: 'Choose skills', action: act('chooseSkills') })}</div>`
     else body = `<div class="col"><p class="t2">Steps for certain kinds of tasks, for every bot in this project. Bots see the names and descriptions, and open a skill when a task needs it. They are not told about other skills on this computer. Existing chats get changes with your next message.</p>
         ${added.length ? list(added) : ''}${skillFoot(s.dropProblem)}
@@ -1340,7 +1340,7 @@ const SKILL_FOLDERS = '.agents/skills, .codex/skills, .claude/skills and .gemini
 /** none 是这台电脑上一个也没有 */
 function skillDialog({ picked, find = '', failure, none }) {
     const words = find.trim().toLowerCase(), shown = INSTALLED.filter(({ name, about }) => `${name} ${about}`.toLowerCase().includes(words))
-    if (none) return `<div class="dialog small" role="dialog" aria-label="Choose skills"><h2>No skills on this computer</h2><p class="say">Agent Home looks in ${SKILL_FOLDERS}. Install a skill there, then open this window again.</p><div class="foot"><button class="btn" ${act('close')}>Close</button></div></div>`
+    if (none) return `<div class="dialog small" role="dialog" aria-label="Choose skills"><h2>No skills on this computer</h2><p class="say">Hutling looks in ${SKILL_FOLDERS}. Install a skill there, then open this window again.</p><div class="foot"><button class="btn" ${act('close')}>Close</button></div></div>`
     return `<div class="dialog pick" role="dialog" aria-label="Choose skills"><h2>Choose skills</h2><p class="tip">From ${SKILL_FOLDERS}.</p><input class="input" data-field="find" value="${esc(find)}" placeholder="Search ${INSTALLED.length} skills" aria-label="Search skills">
         <div class="list">${shown.map((item) => skillChoice(item, picked.includes(item.name))).join('') || `<p class="none">No skills match “${esc(find.trim())}”.</p>`}</div>
         ${failure ? '<p class="problem" role="alert">Your choice could not be saved. Try again.</p>' : ''}
@@ -1581,8 +1581,8 @@ function pullPane(s, prs, chat) {
 
 /** 看不了的原因，整页说明。登录由 gh 自己处理，App 碰不到密码 */
 const PR_SETUP = {
-    'no-gh': { title: 'Install the GitHub CLI first', error: 'Agent Home reads pull requests with gh, GitHub’s own command line tool. Install it with `brew install gh`, then run `gh auth login` in a terminal.' },
-    'signed-out': { title: 'Sign in to GitHub first', error: 'Run `gh auth login` in a terminal and sign in there, then try again. Agent Home never sees your password.' },
+    'no-gh': { title: 'Install the GitHub CLI first', error: 'Hutling reads pull requests with gh, GitHub’s own command line tool. Install it with `brew install gh`, then run `gh auth login` in a terminal.' },
+    'signed-out': { title: 'Sign in to GitHub first', error: 'Run `gh auth login` in a terminal and sign in there, then try again. Hutling never sees your password.' },
     failed: { title: 'Pull requests could not be loaded', text: 'GitHub could not be reached. Check your connection, then try again.' },
 }
 const prSetup = (why) => empty({ ...PR_SETUP[why], button: 'Try again', action: act('reloadPulls') })
@@ -1612,7 +1612,7 @@ function pullsPage(s) {
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
-    const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .agent-home folder in your home folder.`
+    const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .hutling folder in your home folder.`
     if (s.load) return blank(empty({ title: s.load === 'projects' ? 'Your projects could not be loaded' : 'This project could not be loaded', text: damaged, button: 'Try again', action: act('reload') }))
     if (!project) return blank(empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project', action: act('newProject') }))
 
@@ -1628,7 +1628,7 @@ function content(s) {
         : `<span class="title cut">${esc(chat.title)}</span><span class="where cut">${esc(bot.name)}</span>${prButton(prs, { open: s.prPane, old: s.prOld })}`
     let body = `<div class="col">${page ? '' : chatItems(chat, bot.name, agent)}</div>`
     if (page) body = `<div class="fill">${chat.status === 'failed' ? empty({ title: `${agent} could not start`, error: chat.error, button: 'Try again', action: act('retry') }) : empty({ top: character(bot.icon, 'large'), title: bot.name, text: bot.does || 'No instructions yet.', small: `Runs on ${agent}` })}</div>`
-    if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
+    if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
     return `<main class="main"><header class="top">${head}</header><div class="scroll">${body}</div>
         ${composer({ ...chat, bot: bot.name, agent, disabled: chat.status === 'failed' || chat.unread, menu: s.menu })}</main>${!page && s.review !== null && chat.items[s.review]?.kind === 'changes' ? reviewPane(s, chat.items[s.review]) : s.prPane && prs.length ? pullPane(s, prs, chat) : ''}`
 }
@@ -1658,7 +1658,7 @@ const folderRow = (folder, i, problem) => `<div class="folder">${icon('folder', 
 function shareField({ share: { on, found, was }, folders }) {
     if (!folders.length) return ''
     const repo = esc(base(folders[0]))
-    const about = on ? (found && !was ? `${repo} already has shared memory or docs. Bots in this project use them too.` : `They are saved in ${repo}/.agents/agent-home, so people who work on it get them with the code. You choose what to share.`)
+    const about = on ? (found && !was ? `${repo} already has shared memory or docs. Bots in this project use them too.` : `They are saved in ${repo}/.agents/hutling, so people who work on it get them with the code. You choose what to share.`)
         : was || found ? `What is shared stays in ${repo} for everyone else, but bots in this project do not use it.` : `Memory and docs stay on this computer.`
     return `<button class="share" role="checkbox" aria-checked="${on}" ${act('share')}><span class="tick">${on ? icon('check') : ''}</span><span class="grow">Share memory and docs with the team<span class="xs t3">${about}</span></span></button>`
 }
@@ -1727,16 +1727,16 @@ const deleteDialog = ({ what, title, text, tip, failed, problem = `The ${what} c
     ${failed ? `<p class="problem" role="alert">${problem}</p>` : ''}${foot({ main: `<button class="btn danger" ${act('remove')}>Delete ${what}</button>` })}</div>`
 
 function deleteContent(s) {
-    const project = s.projects[s.p], { what, at, failed } = s.dialog, rest = 'from Agent Home. It cannot be undone. Your folders are not touched.'
+    const project = s.projects[s.p], { what, at, failed } = s.dialog, rest = 'from Hutling. It cannot be undone. Your folders are not touched.'
     if (what === 'project') return { what, failed, title: `Delete “${project.name}”?`, text: `This removes the project with its bots, chats, memory, docs and list of skills ${rest}` }
     if (what === 'bot') {
         const { name, chats } = project.bots[s.b], n = chats.length
         return { what, failed, title: `Delete “${name}”?`, text: `This removes the bot${n ? ` and its ${n === 1 ? 'chat' : `${n} chats`}` : ''} ${rest}` }
     }
-    if (what === 'doc') return { what, failed, problem: 'The doc could not be deleted. It has to be kept in its history first. Check that you can open the .agent-home folder in your home folder, then try again.', title: `Delete “${docOf(project, s.dialog.title).title}”?`, text: `Bots in this project can no longer read it.${docOf(project, s.dialog.title).shared ? ' It is shared, so it is also gone for everyone else once this change is committed.' : ''} You can restore it later from Deleted docs.${hasDraft(project, s.dialog.title) ? ' Your unsaved changes to it will be lost.' : ''}` }
+    if (what === 'doc') return { what, failed, problem: 'The doc could not be deleted. It has to be kept in its history first. Check that you can open the .hutling folder in your home folder, then try again.', title: `Delete “${docOf(project, s.dialog.title).title}”?`, text: `Bots in this project can no longer read it.${docOf(project, s.dialog.title).shared ? ' It is shared, so it is also gone for everyone else once this change is committed.' : ''} You can restore it later from Deleted docs.${hasDraft(project, s.dialog.title) ? ' Your unsaved changes to it will be lost.' : ''}` }
     if (what === 'forever') return { what, failed, problem: 'The doc could not be deleted. Try again, or check whether it is back in your docs.', title: `Delete “${s.dialog.title}” forever?`, text: project.gone[s.gone]?.shared ? `This removes its whole history from this computer. It cannot be undone. ${base(project.folders[0])} is not changed.` : 'This removes the doc and its whole history from this computer. It cannot be undone.' }
     const chat = project.bots[at[0]].chats[at[1]]
-    return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Agent Home.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: `Files it changed stay as they are. ${agentOf(project.bots[at[0]])} keeps its own copy of the chat.` }
+    return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Hutling.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: `Files it changed stay as they are. ${agentOf(project.bots[at[0]])} keeps its own copy of the chat.` }
 }
 
 /** 写了还没保存就点 Cancel。title 是原来的标题，新建的没有 */
@@ -1845,7 +1845,7 @@ const COUPON_HISTORY = (() => {
     return [
         { text: COUPON_RULES, when: 'Dec 23, 2026, 3:30 PM' },
         { text: v5, when: 'Dec 20, 2026, 2:37 PM' },
-        { text: v4, when: 'Dec 15, 2026, 11:02 AM', by: 'Outside Agent Home' },
+        { text: v4, when: 'Dec 15, 2026, 11:02 AM', by: 'Outside Hutling' },
         { text: v3, when: 'Dec 8, 2026, 9:15 AM' },
         { title: 'Coupons', text: v3, when: 'Dec 2, 2026, 4:51 PM' },
         { title: 'Coupons', text: v1, when: 'Dec 2, 2026, 10:24 AM' },
@@ -1864,7 +1864,7 @@ const SHOP_GONE = [
         { title: 'Holiday sale plan', text: 'The sale runs from December 26 to January 2.\n\n- 20% off everything except gift cards.\n- Free shipping on orders of $40 or more.', when: 'Dec 11, 2026, 1:48 PM' },
         { title: 'Holiday sale plan', text: 'The sale runs from December 26 to December 31.\n\n- 15% off everything.', when: 'Dec 4, 2026, 5:20 PM' },
     ] },
-    { title: 'Old checkout notes', history: [{ title: 'Old checkout notes', text: 'The old checkout had four steps.', when: 'Dec 1, 2026, 9:40 AM', by: 'Outside Agent Home' }] },
+    { title: 'Old checkout notes', history: [{ title: 'Old checkout notes', text: 'The old checkout had four steps.', when: 'Dec 1, 2026, 9:40 AM', by: 'Outside Hutling' }] },
 ]
 
 /** 这台电脑上的 Skill，名字和说明都是 Skill 自己写的。真实的由 App 去这几个目录里找，没写的是第一个 */
@@ -2381,7 +2381,7 @@ const SCREENS = [
     { id: 'memory-shared', title: '和团队共享', code: ['MemoryPage'], note: '只有打开了共享的项目才分两组，别的项目和现在一样。上面是团队的，放在代码仓库里，跟着代码提交，在 PR 里审查；下面是自己的，留在这台电脑上。两组 Bot 都会用，冲突时仍然以时间最新的为准。日期前面写着是谁写的，没写的是你；别人的 Bot 写的，写那个人的名字，鼠标停住能看到是哪个 Bot。移上去出现两个按钮：挪到另一边，删除。可以真的试。', make: () => team({ c: -1, memory: true, hover: 'memory,1' }) },
     { id: 'memory-shared-first', title: '刚打开共享', code: ['MemoryPage'], note: '原来的都在 Only you 里，一条也没有自动放进仓库。写明接下来可以做什么。', make: () => memory({}, (s) => { s.projects[0].share = true }) },
     { id: 'memory-shared-moved', title: '挪到团队的以后', code: ['MemoryPage'], note: '马上挪过去，不弹窗确认：这时只是在文件夹里多了一个文件，提交之前别人看不到。那一行跳到了另一组，所以在原来的地方说明，可以撤销。', make: () => team({ c: -1, memory: true, moved: { at: 1, shared: true, text: 'Use pnpm, not npm.' } }) },
-    { id: 'memory-shared-conflict', title: '合并代码时冲突了', code: ['MemoryPage'], note: '每条记忆是单独的一个文件，两个人各加一条不会冲突；只有两个人改了同一条才会。这时标红并写明是哪个文件，在编辑器里解决以后自动恢复。冲突的那条不告诉 Bot，否则它会看到两种说法和一堆符号。文件读不出来（比如不是 UTF-8 的文字）时也在这里标红，写成 could not be read. Bots do not get this memory until you fix it.', make: () => team({ c: -1, memory: true }, (s) => { s.projects[0].memory[1] = { shared: true, text: '', conflict: '.agents/agent-home/memory/2026-12-02-4e1b7a.md' } }) },
+    { id: 'memory-shared-conflict', title: '合并代码时冲突了', code: ['MemoryPage'], note: '每条记忆是单独的一个文件，两个人各加一条不会冲突；只有两个人改了同一条才会。这时标红并写明是哪个文件，在编辑器里解决以后自动恢复。冲突的那条不告诉 Bot，否则它会看到两种说法和一堆符号。文件读不出来（比如不是 UTF-8 的文字）时也在这里标红，写成 could not be read. Bots do not get this memory until you fix it.', make: () => team({ c: -1, memory: true }, (s) => { s.projects[0].memory[1] = { shared: true, text: '', conflict: '.agents/hutling/memory/2026-12-02-4e1b7a.md' } }) },
     { id: 'memory-shared-not-loaded', title: '团队的读不出来', code: ['MemoryPage'], note: '自己的照样能看能改。新会话也只是少带团队的这份，在输入框上面说明，和现在一样。', make: () => team({ c: -1, memory: true, sharedFailed: true }) },
     { id: 'memory-shared-bot', title: 'Bot 记的放在哪边', code: ['SavedRows', 'ChatView'], note: '由 Bot 判断：项目的规定放团队的，你个人的习惯放自己的，说不准时放自己的，免得把不该给别人的写进仓库。写明放在了哪边，放错了点一下就换过去：Make private 和 Share。没有共享的项目和现在一样，只写 Added to memory。', make: () => team({}, (s) => {
         shop(s)[1].chats[0].items.push(user('Show amounts with two decimals, like $12.00, on every page from now on. And reply to me in Chinese.'), step('Edit', 'shop-web/src/pages/coupon.tsx'), step('Run', 'pnpm test'),
@@ -2399,7 +2399,7 @@ const SCREENS = [
     { id: 'doc-title', title: '标题不能用', code: ['DocEditor', 'DocHeader'], note: '点 Save 以后在标题下面说明，写好的内容都还在。另外两种情况是标题里有斜杠、冒号、问号这些不能当文件名的字符，以及 Windows 保留的名字，比如 con。标题不分大小写，因为 macOS 和 Windows 的文件名都不分。', make: () => docs('edit', { doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Release Checklist', text: 'Check the store listings after every release.', problem: 'taken' } }) },
     { id: 'doc-unsaved', title: '没保存就离开', code: ['DocList'], note: '去看别的文档、Bot 或者会话，写了一半的都还在，在列表里标出来，点开接着写。每篇各留一份，所以可以边看一篇边写另一篇。和没发出去的消息一样，关掉 App 就没了。', make: () => docs('list', {}, (s) => { s.projects[0].drafts = { '': { title: 'Gift cards', text: '## How they work' }, 'Coupon rules': { title: 'Coupon rules', text: NEW_RULES } } }) },
     { id: 'doc-discard', title: '放弃修改', code: ['DocEditor', 'Dialog'], note: '改了以后点 Cancel 才会问，没改就直接回去。文档可能写了很久，所以不像记忆那样直接丢掉。按 Esc 只关这个窗口，不会丢内容。', make: () => editRules({ dialog: { kind: 'discard' } }) },
-    { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，Bot、用户或者别的程序改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Agent Home after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。点 Save anyway 时，先把那边的存进历史再盖掉，所以两份都在；点 Discard my changes 的话，自己没保存的那份就没有了，和点 Cancel 再放弃一样。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
+    { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，Bot、用户或者别的程序改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Hutling after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。点 Save anyway 时，先把那边的存进历史再盖掉，所以两份都在；点 Discard my changes 的话，自己没保存的那份就没有了，和点 Cancel 再放弃一样。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
     { id: 'doc-save-failed', title: '保存失败', code: ['DocEditor', 'DocHeader'], note: '写好的内容还在，可以直接再点一次。如果是因为原来的那一版存不进历史，会写明原因，这时文件也没有动。', make: () => editRules({}, { problem: 'failed' }) },
     { id: 'doc-delete', title: '删除一篇', code: ['DocList', 'DeleteDialog'], note: '在列表里点那一行右边的删除按钮。删掉的可以从 Deleted docs 找回。文档比记忆长，也可能有没保存的内容，所以仍然先确认。这一篇有没保存的内容时，多写一句 Your unsaved changes to it will be lost. 删之前要先把它存进历史，存不进去就不删，窗口不关，写明原因。', make: () => docs('list', { dialog: { kind: 'delete', what: 'doc', title: 'Checkout page design' } }) },
     { id: 'doc-not-loaded', title: '列表读不出来', code: ['DocList', 'EmptyState'], note: '不能显示成“还没有文档”，用户会以为全没了。', make: () => docs('failed') },
@@ -2409,12 +2409,12 @@ const SCREENS = [
     { id: 'doc-bot-history', title: '历史里 Bot 改的', code: ['DocHistory'], note: '名字是哪个 Bot，后面是它写的说明，不再是改动的第一行。名字是它改的时候叫的，以后改名或者删掉这个 Bot，历史里不变。在聊天里点 View changes 进来，就是这个样子。', make: () => updatedDoc({ c: -1, docs: 'history', doc: 'Coupon rules', opened: { 7: { shown: [] } } }) },
     { id: 'doc-skipped', title: '新会话没带上文档', code: ['Composer'], note: '文档的列表读不出来时，会话照样能开始，在输入框上面说明，发出消息后消失。记忆也读不出来的话，写成一句 Memory and docs could not be loaded。', make: () => state({ c: -1 }, (s) => { const bot = shop(s)[1]; bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'Docs could not be loaded, so this chat started without them.' } }) },
 
-    { id: 'doc-shared', title: '和团队共享', code: ['DocList'], note: '和记忆一样分两组，移上去可以挪到另一边。团队的放在代码仓库里，标题在两组之间也不能重复。点开以后，右上角的日期前面写着 Shared。Bot 新写的放团队的，你说了是自己用的，或者只和这台电脑有关的，才放自己的。以前的版本仍然只在这台电脑上，仓库里有 git；拉下来的别人的修改，在历史里写成 Outside Agent Home。', make: () => team({ c: -1, docs: 'list', hover: 'doc,1' }) },
+    { id: 'doc-shared', title: '和团队共享', code: ['DocList'], note: '和记忆一样分两组，移上去可以挪到另一边。团队的放在代码仓库里，标题在两组之间也不能重复。点开以后，右上角的日期前面写着 Shared。Bot 新写的放团队的，你说了是自己用的，或者只和这台电脑有关的，才放自己的。以前的版本仍然只在这台电脑上，仓库里有 git；拉下来的别人的修改，在历史里写成 Outside Hutling。', make: () => team({ c: -1, docs: 'list', hover: 'doc,1' }) },
     { id: 'doc-shared-new', title: '写一篇团队的', code: ['DocEditor'], note: '在哪一组点的 New doc 就放在哪边，标题下面写明。点 Save 才写进仓库的文件夹，提交由你或者 Bot 来做，App 不自动提交。', make: () => team({ c: -1, docs: 'edit', doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Gift cards', text: '## How they work\n\nA gift card is paid for like any other product.', shared: true } }) },
     { id: 'doc-shared-delete', title: '删除团队的一篇', code: ['DeleteDialog'], note: '多写一句：提交以后，别人那里也没有了。自己这边仍然能从 Deleted docs 找回。', make: () => team({ c: -1, docs: 'list', dialog: { kind: 'delete', what: 'doc', title: 'Coupon rules' } }) },
     { id: 'doc-shared-moved', title: '挪到团队的以后', code: ['DocList'], note: '和记忆一样，马上挪过去，不弹窗确认：这时只是在文件夹里多了一个文件，提交之前别人看不到。那一篇跳到了另一组，所以在原来的地方说明，可以撤销。修改日期和以前的版本都不变，没保存的内容也还在。文件换了地方，所以已有的会话下次发消息时会收到新的列表。', make: () => team({ c: -1, docs: 'list', docMoved: { key: 'Release checklist', title: 'Release checklist', shared: true } }, (s) => { s.projects[0].docs = [...s.projects[0].docs.map((doc) => ({ ...doc, shared: true })), OWN_DOC] }) },
     { id: 'doc-shared-same-title', title: '拉下来的和自己的重名', code: ['DocList'], note: '在 App 里写不出重名的，但是队友共享的可能正好和自己的叫一样的名字。两篇都留着，各在各的组，在自己的那篇上写明。Bot 两篇都看得到，分得清哪篇是团队的。这时不能互相挪，点了就在下面说明，先给其中一篇改名；这个画面就是点了以后的样子。App 不自动改名，那是你的文件。', make: () => team({ c: -1, docs: 'list', docTaken: { title: 'Coupon rules', shared: false } }, (s) => { s.projects[0].docs.push({ id: 'own:Coupon rules', title: 'Coupon rules', when: 'Dec 1, 2026', text: 'Ask Li Wei whether staff coupons are still allowed.', history: [{ title: 'Coupon rules', text: 'Ask Li Wei whether staff coupons are still allowed.', when: 'Dec 1, 2026, 4:12 PM' }] }) }) },
-    { id: 'doc-shared-conflict', title: '合并代码时冲突了', code: ['DocList'], note: '两个人改了同一篇的同一段才会。标红并写明是哪个文件，在编辑器里解决以后自动恢复。解决之前不告诉 Bot，App 也不动这个文件，所以不能点开、挪或者删。正文里本来就写着冲突标记当例子的不算，要 git 也说没有合并完才算。文件读不出来（比如不是 UTF-8 的文字）的仍然照常列出来，点开以后说明，和自己的一样。从聊天里点到正在冲突的一篇时，在看的页面写同样的这句话。', make: () => team({ c: -1, docs: 'list' }, (s) => { s.projects[0].docs[1] = { title: 'Checkout page design', shared: true, conflict: '.agents/agent-home/docs/Checkout page design.md' } }) },
+    { id: 'doc-shared-conflict', title: '合并代码时冲突了', code: ['DocList'], note: '两个人改了同一篇的同一段才会。标红并写明是哪个文件，在编辑器里解决以后自动恢复。解决之前不告诉 Bot，App 也不动这个文件，所以不能点开、挪或者删。正文里本来就写着冲突标记当例子的不算，要 git 也说没有合并完才算。文件读不出来（比如不是 UTF-8 的文字）的仍然照常列出来，点开以后说明，和自己的一样。从聊天里点到正在冲突的一篇时，在看的页面写同样的这句话。', make: () => team({ c: -1, docs: 'list' }, (s) => { s.projects[0].docs[1] = { title: 'Checkout page design', shared: true, conflict: '.agents/hutling/docs/Checkout page design.md' } }) },
     { id: 'doc-shared-not-loaded', title: '团队的读不出来', code: ['DocList'], note: '自己的照样能看能改。新会话也只是少带团队的这份，在输入框上面写 Shared docs could not be loaded, so this chat started without them.', make: () => team({ c: -1, docs: 'list', sharedFailed: true }) },
     { id: 'doc-shared-away', title: '不在现在的代码里', code: ['DeletedDocs'], note: '切换分支，或者拉下来的代码里队友删掉了它，这一篇就从列表里没有了。App 分不清是哪一种，所以不说删掉了，写 Not in shop-web now。切回去就自动回到列表，以前的版本接着用。还没提交就丢了的，也能在这里找回。不知道是什么时候没有的，所以和在外面删的一起排在后面。', make: () => team({ c: -1, docs: 'gone-list' }, withAway) },
     { id: 'doc-shared-away-open', title: '看一篇不在代码里的', code: ['DocHistory', 'DeleteDialog'], note: '写明可能是什么原因，以及点 Restore 会放回哪里：它要是在别的分支上，在这里再放一份，以后合并时可能冲突。Delete forever 只删这台电脑上的历史，不动代码仓库，确认时也写明；不小心写进去的密钥，git 里的要另外处理。', make: () => team({ c: -1, docs: 'gone', gone: 1 }, withAway) },
@@ -2425,7 +2425,7 @@ const SCREENS = [
             saved('doc', 'edited', { title: doc.title, note: RAISED, added: 1, removed: 1, n: 7, place: 'shared' }), saved('doc', 'created', { title: own.title, note: 'How to start the test shop', added: 4, n: 1, place: 'mine' }),
             reply('<p>Coupons now need an order of $15 or more, and the shared coupon rules say so too. How to start the test shop is in a doc that only you have.</p>'))
     }) },
-    { id: 'doc-history', title: '修改历史', code: ['DocHistory', 'DocHeader'], note: '在看一篇的页面点 History。每次修改一行，最新的在最上面：谁改的，加减了几行，什么时候改的。名字后面是改动的第一行（Bot 改的是它自己写的说明），不用逐个点开就认得出是哪一次；只减了几行的写成 Removed “…”。改了标题、恢复出来的和第一版，这里改成说明。同一分钟里存过几次的，时间带上秒，否则分不清。在 App 外面改的写成 Outside Agent Home，下次打开、保存或删除这一篇时才补记，中间改过几次的话只留最后的样子。标题和正文都没变的保存不算。', make: () => docs('history', { doc: 'Coupon rules', hover: 'change,5' }) },
+    { id: 'doc-history', title: '修改历史', code: ['DocHistory', 'DocHeader'], note: '在看一篇的页面点 History。每次修改一行，最新的在最上面：谁改的，加减了几行，什么时候改的。名字后面是改动的第一行（Bot 改的是它自己写的说明），不用逐个点开就认得出是哪一次；只减了几行的写成 Removed “…”。改了标题、恢复出来的和第一版，这里改成说明。同一分钟里存过几次的，时间带上秒，否则分不清。在 App 外面改的写成 Outside Hutling，下次打开、保存或删除这一篇时才补记，中间改过几次的话只留最后的样子。标题和正文都没变的保存不算。', make: () => docs('history', { doc: 'Coupon rules', hover: 'change,5' }) },
     { id: 'doc-history-diff', title: '展开一次修改', code: ['DocHistory', 'DiffView'], note: '点一行就在它下面展开，可以同时展开几行。绿底和加号是加的，红底和减号是减的，左边两列是旧的和新的行号，复制时只带走文字。没改的行只留改动前后各 3 行，其余的收起来，点了再展开。改过的行再按词比一次，改了的词底色更深：中文一段就是一行，只按行比的话，整段都会标成改过。', make: () => docs('history', { doc: 'Coupon rules', opened: { 6: { shown: [] } } }) },
     { id: 'doc-history-compare', title: '和别的版本比', code: ['DocHistory', 'DiffView'], note: '默认和上一版比，可以换成任意一版。和 Current version 比，看到的就是恢复以后会怎么变：绿的会回来，红的会去掉。点 Restore this version 马上恢复，不弹窗确认，因为现在这一版也在历史里。只换正文，标题不变，然后回到看的页面。最新的一版不用恢复，那里写着 Current version。', make: () => docs('history', { doc: 'Coupon rules', opened: { 3: { base: 6, shown: [] } } }) },
     { id: 'doc-history-first', title: '只有一个版本', code: ['DocHistory'], note: '没有别的版本可以比，也不用恢复，所以没有那一排，直接是全文。', make: () => docs('history', { doc: 'Release checklist', opened: { 1: { shown: [] } } }) },
@@ -2567,7 +2567,7 @@ function keep(doc, title, text, more = {}) {
     return { ...rest, title, text, when: 'Dec 24, 2026', history: same ? doc.history : [{ title, text, when: 'Dec 24, 2026, 4:02 PM', ...more }, ...doc.history] }
 }
 /** 文件在别处被改过的话，先把那边的存进历史，再盖上去 */
-const keepOutside = (doc) => (s.docOutside ? keep(doc, doc.title, s.docOutside, { when: 'Dec 24, 2026, 3:47 PM', by: 'Outside Agent Home' }) : doc)
+const keepOutside = (doc) => (s.docOutside ? keep(doc, doc.title, s.docOutside, { when: 'Dec 24, 2026, 3:47 PM', by: 'Outside Hutling' }) : doc)
 
 /** 刚开好的 PR，记在项目和这个会话上，检查跟着开始跑 */
 function opened({ key, into, title, draft }, git) {
@@ -2993,7 +2993,7 @@ const PAGES = [
     ].join('') },
     { id: 'dialog', group: '组件', title: '对话框', code: ['Dialog', 'DeleteDialog'], note: '盖住整个窗口，背景变暗。按 Esc 可以关掉，点背景不会关，免得误点丢掉填了一半的内容。保存和删除成功才关，失败就在窗口里说明。', body: () => [
         specs('填写用的，宽 520', '取消在左，主按钮在右；删除单独放在最左边，离主按钮远一些。', [spec('项目设置', projectDialog(editProject(samples()[0])), 'wide')]),
-        specs('确认删除，宽 400', '标题写明删的是哪个，正文写明会一起删掉什么、不会动什么。', [spec('删除会话', deleteDialog({ what: 'chat', title: 'Delete this chat?', text: '“Add a coupon page to the shop” will be removed from Agent Home. This cannot be undone.', tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' })), spec('删除失败', deleteDialog({ what: 'bot', title: 'Delete “Frontend”?', text: 'This removes the bot and its 3 chats from Agent Home. It cannot be undone. Your folders are not touched.', failed: true }))]),
+        specs('确认删除，宽 400', '标题写明删的是哪个，正文写明会一起删掉什么、不会动什么。', [spec('删除会话', deleteDialog({ what: 'chat', title: 'Delete this chat?', text: '“Add a coupon page to the shop” will be removed from Hutling. This cannot be undone.', tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' })), spec('删除失败', deleteDialog({ what: 'bot', title: 'Delete “Frontend”?', text: 'This removes the bot and its 3 chats from Hutling. It cannot be undone. Your folders are not touched.', failed: true }))]),
     ].join('') },
     { id: 'message', group: '组件', title: '聊天记录', code: ['ChatView', 'Markdown', 'ThoughtBlock', 'ToolCallRow', 'PermissionCard', 'SavedRows'], note: '用户的消息靠右，有底色；agent 的回复靠左，没有底色，因为它最长，要最好读。其余的都比回复轻。', body: () => [
         specs('用户的消息', '按原文显示，不解析 Markdown。', [spec('最宽 560', '<div style="display:flex;flex-direction:column"><div class="user">Show an error when the code has expired.</div></div>', 'wide')]),
@@ -3063,7 +3063,7 @@ const PAGES = [
     { id: 'memory-parts', group: '组件', title: '记忆', code: ['MemoryPage', 'Sidebar', 'ChatView'], note: '一条记忆就是一行字，所以不用对话框，在列表里直接改。', body: () => [
         specs('侧栏底部的入口', '高 34，和 Bot 一样高，文字和 Bot 的名字对齐。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在 Memory 页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('memory', opts)), 'side-wide'))),
         specs('一条记忆', '整行都能点，点了就改。右边是最后一次修改的日期；手动写进文件、没有时间的空着。Bot 写的，日期前面有它的名字，太长就截断。', [spec('默认、悬停、很长、没有日期、Bot 写的', `<div class="mem-list">${[{ text: 'Amounts are stored in cents.', when: 'Dec 2, 2026' }, { text: 'Use pnpm, not npm.', when: 'Dec 2, 2026' }, { text: 'The mobile app also uses shop-api. Keep existing endpoints working, and add a new version when a response has to change.', when: 'Dec 15, 2026' }, { text: 'Do not edit files in shop-api/generated.' }, { text: TWO_DECIMALS, when: 'Dec 24, 2026', by: 'Frontend' }, { text: 'Test cards start with 4242.', when: 'Dec 24, 2026', by: 'Payments and refunds helper' }].map((item, i) => memoryRow(item, i, i === 1 ? 'is-hover' : '')).join('')}</div>`, 'wide')]),
-        specs('和团队共享的项目里', '多一个挪到另一边的按钮：团队的是一个人，自己的是几个人。别人写的有名字，他的 Bot 写的也写他的名字。', [spec('别人写的、悬停、自己的悬停、冲突、读不出来', `<div class="mem-list">${[SHARED_MEMORY[2], SHARED_MEMORY[1], OWN_MEMORY[1], { conflict: '.agents/agent-home/memory/2026-12-02-4e1b7a.md' }, { conflict: '.agents/agent-home/memory/notes.md', unreadable: true }].map((item, i) => memoryRow(item, i, i === 1 || i === 2 ? 'is-hover' : '', true)).join('')}</div>`, 'wide')]),
+        specs('和团队共享的项目里', '多一个挪到另一边的按钮：团队的是一个人，自己的是几个人。别人写的有名字，他的 Bot 写的也写他的名字。', [spec('别人写的、悬停、自己的悬停、冲突、读不出来', `<div class="mem-list">${[SHARED_MEMORY[2], SHARED_MEMORY[1], OWN_MEMORY[1], { conflict: '.agents/hutling/memory/2026-12-02-4e1b7a.md' }, { conflict: '.agents/hutling/memory/notes.md', unreadable: true }].map((item, i) => memoryRow(item, i, i === 1 || i === 2 ? 'is-hover' : '', true)).join('')}</div>`, 'wide')]),
         specs('正在写', '添加和修改一样。没有内容时不能保存。', [['空的', { text: '' }], ['写好了', { text: 'Prices already include tax.' }], ['保存失败', { text: 'Prices already include tax.', problem: 'failed' }], ['文件在别处被改过', { text: 'Prices already include tax.', problem: 'changed' }]].map(([label, edit]) => spec(label, `<div class="mem-list">${memoryEdit(edit)}</div>`, 'wide'))),
         specs('列表下面', '', [['平时', {}], ['删掉以后', { deleted: { text: 'Use pnpm, not npm.' } }], ['删除失败', { problem: 'failed' }], ['要删时，文件在别处被改过', { problem: 'changed' }]].map(([label, more]) => spec(label, `<div style="padding-top:12px">${memoryFoot(more)}</div>`, 'wide'))),
         specs('提示', '', [spec('太长了', memoryTip(4750), 'wide'), spec('聊天记录里，这条消息带上了新的记忆', MEMORY_LINE)]),
@@ -3071,7 +3071,7 @@ const PAGES = [
     { id: 'doc-parts', group: '组件', title: '文档', code: ['DocList', 'DocView', 'DocEditor', 'DocHeader', 'DocHistory', 'DiffView', 'DeletedDocs', 'Sidebar', 'ChatView'], note: '列表和记忆的一个样子。一篇可能很长，所以单独一个页面看和写，不像记忆那样在列表里改。', body: () => [
         specs('侧栏底部的入口', '在 Memory 上面，同样高 34。看列表、看一篇和写一篇时都选中。', [['默认', {}], ['悬停', { cls: 'is-hover' }], ['停在文档的页面', { selected: true }]].map(([label, opts]) => spec(label, inSide(assetRow('doc', opts) + assetRow('memory')), 'side-wide'))),
         specs('列表里的一篇', '整行都能点，点了就打开。', [spec('默认、悬停、标题很长、有没保存的内容', `<div class="mem-list">${docRow(SHOP_DOCS[0])}${docRow(SHOP_DOCS[1], { cls: 'is-hover' })}${docRow({ ...SHOP_DOCS[2], title: `${SHOP_DOCS[2].title}, with examples for every version` })}${docRow(SHOP_DOCS[3], { unsaved: true })}</div>`, 'wide'), spec('还没保存过的，排在最前面。没写标题时显示 Untitled', `<div class="mem-list">${newDocRow({ title: 'Gift cards' })}${newDocRow({ title: '' })}</div>`, 'wide')]),
-        specs('和团队共享的项目里', '和记忆一样，多一个挪到另一边的按钮。', [spec('团队的悬停、自己的悬停、和团队的重名、合并冲突', `<div class="mem-list">${docRow({ ...SHOP_DOCS[0], shared: true }, { cls: 'is-hover', sharing: true })}${docRow(OWN_DOC, { cls: 'is-hover', sharing: true })}${docRow(SHOP_DOCS[0], { twin: true, sharing: true })}${docRow({ conflict: '.agents/agent-home/docs/Coupon rules.md' })}</div>`, 'wide'), spec('挪走以后，在原来那一组的下面', `<div style="padding-top:12px">${docFoot(true, '', { moved: { title: 'Release checklist', shared: true } })}</div>`, 'wide'), spec('另一组有同名的，没有挪', `<div style="padding-top:12px">${docFoot(true, '', { taken: { title: 'Coupon rules', shared: false } })}</div>`, 'wide')]),
+        specs('和团队共享的项目里', '和记忆一样，多一个挪到另一边的按钮。', [spec('团队的悬停、自己的悬停、和团队的重名、合并冲突', `<div class="mem-list">${docRow({ ...SHOP_DOCS[0], shared: true }, { cls: 'is-hover', sharing: true })}${docRow(OWN_DOC, { cls: 'is-hover', sharing: true })}${docRow(SHOP_DOCS[0], { twin: true, sharing: true })}${docRow({ conflict: '.agents/hutling/docs/Coupon rules.md' })}</div>`, 'wide'), spec('挪走以后，在原来那一组的下面', `<div style="padding-top:12px">${docFoot(true, '', { moved: { title: 'Release checklist', shared: true } })}</div>`, 'wide'), spec('另一组有同名的，没有挪', `<div style="padding-top:12px">${docFoot(true, '', { taken: { title: 'Coupon rules', shared: false } })}</div>`, 'wide')]),
         specs('顶栏', '左边的几级都能点。看的时候右边是 History 和 Edit，写的时候换成 Cancel 和 Save。', [spec('看一篇', docTop('Coupon rules', `<span class="xs t3">Dec 23, 2026</span>${HISTORY_BUTTON}<button class="btn s13">Edit</button>`), 'wide'), spec('看历史，标题太长时只缩短标题', historyTop(SHOP_DOCS[2].title), 'wide'), spec('看一篇删掉的', goneTop('Holiday sale plan', '<button class="btn s13 bad">Delete forever</button><button class="btn s13">Restore</button>'), 'wide'), spec('看一篇团队的', docTop('Coupon rules', `<span class="xs t3">Shared, Dec 23, 2026</span>${HISTORY_BUTTON}<button class="btn s13">Edit</button>`), 'wide'), spec('写一篇', docTop('Coupon rules', '<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>'), 'wide'), spec('按 ⌘S 存好以后，再打字就消失', docTop('Coupon rules', `${SAVED}<button class="btn s13">Cancel</button><button class="btn primary s13">Save</button>`), 'wide'), spec('新建，还没写标题', docTop('New doc', '<button class="btn s13">Cancel</button><button class="btn primary s13" disabled>Save</button>'), 'wide')]),
         specs('没保存成的原因', '写在标题下面，代替那行小字。', [['标题里有不能用的字符', 'name'], ['Windows 保留的名字，或者点开头的', 'reserved'], ['和别的重名', 'taken'], ['保存失败', 'failed'], ['文件在别处被存成了别的编码', 'encoding'], ['原来的那一版存不进历史，所以不盖掉', 'unkept'], ['文件在别处被改过或者删了', 'changed']].map(([label, problem]) => spec(label, `<div class="paper" style="padding:0"><p class="problem" style="margin:0">${DOC_PROBLEM[problem]}</p></div>`, 'wide'))),
         specs('历史里的一次修改', '整行都能点，点了就在下面展开。名字后面是改动的第一行，放不下就截断，鼠标停在上面能看到完整的。没有加减的行就不写数字。Bot 改的，名字后面是它自己写的说明。', [spec('Bot 改的', `<div class="mem-list">${changeRow(keep({ history: COUPON_HISTORY }, 'Coupon rules', COUPON_RULES.replace('$12', '$15'), { by: 'Frontend', note: RAISED }).history, 7)}</div>`, 'wide'), spec('默认、悬停、在 App 外面改的、改了标题、第一版', changes([6, {}], [5, { cls: 'is-hover' }], [4, {}], [3, {}], [1, {}]), 'wide'), spec('恢复出来的', `<div class="mem-list">${changeRow([{ ...COUPON_HISTORY[1], when: 'Dec 24, 2026, 4:02 PM', restored: COUPON_HISTORY[1].when }, ...COUPON_HISTORY], 7)}</div>`, 'wide')]),
@@ -3099,8 +3099,8 @@ const PAGES = [
 const statusOf = (screen) => screen.status ?? 'done'
 const note = (screen) => (statusOf(screen) === 'done' ? '' : `<small>${STATUS[statusOf(screen)]}</small>`)
 const card = (screen) => `<div class="doc-card"><div class="doc-thumb" inert><div class="app win" lang="en">${windowHtml(screen.make())}</div></div><a href="#${screen.id}">${screen.title}${note(screen)}</a></div>`
-const overview = () => `<div class="doc-head"><h1>Agent Home 界面设计稿</h1></div>
-    <p class="doc-say">Agent Home 的全部界面都在这里，共 ${SCREENS.length} 个画面。点开任意一个可以放大、可以操作，键盘左右键翻页。配色和尺寸的规则见 <a href="../DESIGN.md">DESIGN.md</a>，产品的概念见 <a href="../PRODUCT.md">PRODUCT.md</a>。</p>
+const overview = () => `<div class="doc-head"><h1>Hutling 界面设计稿</h1></div>
+    <p class="doc-say">Hutling 的全部界面都在这里，共 ${SCREENS.length} 个画面。点开任意一个可以放大、可以操作，键盘左右键翻页。配色和尺寸的规则见 <a href="../DESIGN.md">DESIGN.md</a>，产品的概念见 <a href="../PRODUCT.md">PRODUCT.md</a>。</p>
     <div class="doc-bar">${theme()}</div>
     <section class="doc-group"><h2>每个画面是什么状态</h2>${table(['状态', '意思'], [[`<span class="doc-tag">${STATUS.done}</span>`, '和代码一致。改了界面，要在同一个 PR 里改这里'], [`<span class="doc-tag">${STATUS.review}</span>`, '新设计，等人确认，还不能照着写代码'], [`<span class="doc-tag">${STATUS.plan}</span>`, '以后的想法，只用来确认布局放得下']])}</section>
     <section class="doc-group"><h2>要改界面时</h2><ol class="doc-steps"><li>先在这个文件里画出来，状态写“待确认”。除了正常的样子，空的、加载中、出错、内容很多时也要画</li><li>人同意以后再写代码</li><li>做完和这里逐个对照，把状态改成“已实现”</li></ol></section>
@@ -3135,7 +3135,7 @@ function show() {
         draw()
         fit()
     }
-    document.title = `${current?.title ?? '概览'} · Agent Home 设计稿`
+    document.title = `${current?.title ?? '概览'} · Hutling 设计稿`
     links.querySelector('[aria-current]')?.removeAttribute('aria-current')
     const here = links.querySelector(`[href="#${current?.id ?? 'overview'}"]`)
     here.setAttribute('aria-current', 'page')

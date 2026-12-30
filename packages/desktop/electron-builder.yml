@@ -1,5 +1,5 @@
 appId: com.agenthome.app
-productName: Agent Home
+productName: Hutling
 directories:
   output: release
 files:

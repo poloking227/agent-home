@@ -6,7 +6,7 @@ export type Project = {
     /** 文件夹的完整路径，至少一个，互不包含。第一个是主文件夹，命令默认在这里运行 */
     folders: string[]
     /**
-     * 现在有没有和团队共享记忆和文档。开着的话，团队的那些放在主文件夹的 .agents/agent-home 里，跟着代码走，自己的仍然只在这台电脑上。
+     * 现在有没有和团队共享记忆和文档。开着的话，团队的那些放在主文件夹的 .agents/hutling 里，跟着代码走，自己的仍然只在这台电脑上。
      * 用户没有选过时，看主文件夹里有没有团队的内容，见 AgentHomeApi.hasSharedContent：队友共享以后，代码拉下来就自动用上
      */
     shared: boolean

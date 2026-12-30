@@ -14,7 +14,7 @@ const CHANGED: SaveDocResult = {
     changed: true,
     error: 'This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.',
 }
-const DELETED: SaveDocResult = { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
+const DELETED: SaveDocResult = { ok: false, changed: true, error: 'This doc was deleted outside Hutling after you opened it. Saving now creates it again.' }
 
 test('a new project has no docs', async (t) => {
     const { store, projectId, folder } = await openProject(t)

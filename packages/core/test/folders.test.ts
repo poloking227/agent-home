@@ -56,12 +56,12 @@ test('missing folders, files and relative paths are rejected', async (t) => {
 
 test('folders must not overlap the data folder, even before it exists', async (t) => {
     const { root, dataDir } = await createWorkspace(t)
-    assert.match((await checkFolders([root], dataDir))[0] ?? '', /contains the folder where Agent Home keeps its own data/)
+    assert.match((await checkFolders([root], dataDir))[0] ?? '', /contains the folder where Hutling keeps its own data/)
 
     const inside = path.join(dataDir, 'projects')
     await mkdir(inside, { recursive: true })
-    for (const problem of await checkFolders([dataDir, inside], dataDir)) assert.match(problem ?? '', /is where Agent Home keeps its own data/)
-    assert.match((await checkFolders([root], dataDir))[0] ?? '', /contains the folder where Agent Home keeps its own data/)
+    for (const problem of await checkFolders([dataDir, inside], dataDir)) assert.match(problem ?? '', /is where Hutling keeps its own data/)
+    assert.match((await checkFolders([root], dataDir))[0] ?? '', /contains the folder where Hutling keeps its own data/)
 })
 
 test('two ways to write the same folder are the same folder', async (t) => {

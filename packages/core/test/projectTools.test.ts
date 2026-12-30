@@ -99,7 +99,7 @@ test('in a shared project the agent chooses who a new memory is for', async (t) 
     const { items } = await memory.read(projectId)
     assert.deepEqual(items.filter((item) => item.shared).map(({ text }) => text), ['Use pnpm.'])
     assert.equal(items.length, 9)
-    assert.equal((await readdir(path.join(app, '.agents', 'agent-home', 'memory'))).length, 1)
+    assert.equal((await readdir(path.join(app, '.agents', 'hutling', 'memory'))).length, 1)
 
     assert.match(await call('edit_memory', { old_text: 'Use pnpm.', text: 'Use pnpm 12.', place: 'team' }), /^Saved for the team\./)
     assert.equal(await call('delete_memory', { text: 'Fact 0.' }), 'Deleted from the project memory.')
@@ -182,7 +182,7 @@ test('in a shared project a new doc is for the team, unless the agent says it is
     const saved = async (title: string, place: unknown): Promise<string[]> => (await create(title, place)).split('\n')
     const [mine, ours] = [await saved('Mine', 'me'), await saved('Ours 0', 'team')]
     assert.deepEqual(mine.slice(0, 2), ['Saved for this user only. In the list of project docs it is now, after the time it was last changed:', `Only for this user, in the folder ${folder}:`])
-    assert.deepEqual(ours.slice(0, 2), ['Saved for the team. In the list of project docs it is now, after the time it was last changed:', `Shared with the team, in the folder ${path.join(app, '.agents', 'agent-home', 'docs')}:`])
+    assert.deepEqual(ours.slice(0, 2), ['Saved for the team. In the list of project docs it is now, after the time it was last changed:', `Shared with the team, in the folder ${path.join(app, '.agents', 'hutling', 'docs')}:`])
     assert.match([mine[2], ours[2], mine.length, ours.length].join(), /^- [^,]* Mine\.md,- [^,]* Ours 0\.md,3,3$/)
     for (const [index, place] of [undefined, 'Me', 'everyone', '', 5].entries()) assert.match(await create(`Ours ${index + 1}`, place), /^Saved for the team\. In the list of project docs it is now, after the time it was last changed:/)
     const { items } = await store.list(projectId)
@@ -283,7 +283,7 @@ test('a chat that still works in the old main folder cannot touch the docs of th
 test('the agent is not told again about its own change to a doc of the team, unless someone else changed it too', async (t) => {
     const opened = await openTools(t, 'Frontend', true)
     const { call, store, projectId, written, app } = opened
-    const file = path.join(app, '.agents', 'agent-home', 'docs', 'Rules.md')
+    const file = path.join(app, '.agents', 'hutling', 'docs', 'Rules.md')
     await call('create_doc', { title: 'Rules', text: 'one', note: 'New', place: 'team' })
     // 切换分支又切回来：文件的时间变了，内容没有变
     await utimes(file, 1_000, 1_000)

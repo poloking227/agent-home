@@ -169,7 +169,7 @@ test('when the shared memory cannot be read, your own still works and nothing is
     const { store, projectId, app, root } = opened
     const warnings = muteConsole(t, 'warn')
     const outside = path.join(root, 'outside')
-    await putFiles(path.join(outside, 'agent-home', 'memory'), { 'a.md': 'A secret.' })
+    await putFiles(path.join(outside, 'hutling', 'memory'), { 'a.md': 'A secret.' })
     await symlink(outside, path.join(app, '.agents'), 'junction')
     assert.deepEqual(await store.read(projectId), { items: [], sharing: true, sharedFailed: true })
     assert.deepEqual(await store.save(projectId, [MINE], []), { ok: true, items: [MINE] })
@@ -194,7 +194,7 @@ test('when the shared memory cannot be read, your own still works and nothing is
     await assert.rejects(store.move(projectId, { after: known, at: 0 }), /leads outside/)
     await assert.rejects(store.move(projectId, { after: items[1], at: 1 }), /could not be read/)
     assert.deepEqual((await store.read(projectId)).items, items)
-    assert.deepEqual(await readdir(path.join(outside, 'agent-home', 'memory')), ['a.md'])
+    assert.deepEqual(await readdir(path.join(outside, 'hutling', 'memory')), ['a.md'])
     assert.ok(warnings() > 0)
 })
 
@@ -459,7 +459,7 @@ test('two bots that write to the team at the same moment both get through', asyn
 async function openFollower(t: TestContext): Promise<SharedWorkspace> {
     const workspace = await createWorkspace(t)
     const projectId = await createProject(workspace)
-    const team = path.join(workspace.app, '.agents', 'agent-home', 'memory')
+    const team = path.join(workspace.app, '.agents', 'hutling', 'memory')
     await putFiles(team, { 'b.md': ANN_BOT })
     return { ...workspace, projectId, team, store: new MemoryStore(workspace.projects, async () => YOU), own: path.join(workspace.dataDir, 'projects', projectId, 'memory.md') }
 }

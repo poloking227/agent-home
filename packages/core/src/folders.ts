@@ -23,7 +23,7 @@ export async function isSameFolder(a: string, b: string): Promise<boolean> {
  * 检查一个项目的几个文件夹，返回和传入顺序一一对应的说明，没问题的是 null。
  * 说明可以直接给用户看。重叠只记在后加的那个上，先加的不算有问题。
  *
- * @param dataDir App 自己存数据的地方（~/.agent-home），项目的文件夹不能和它重叠：
+ * @param dataDir App 自己存数据的地方（~/.hutling），项目的文件夹不能和它重叠：
  *   在它里面的话，删除项目时会把用户的文件一起删掉；包含它的话，agent 不经用户同意就能改项目的记忆等资产
  */
 export async function checkFolders(folders: string[], dataDir: string): Promise<(string | null)[]> {
@@ -35,8 +35,8 @@ export async function checkFolders(folders: string[], dataDir: string): Promise<
     return folders.map((folder, index) => {
         const current = real[index]
         if (!current) return `${path.basename(folder)} could not be found. It may have been moved or renamed.`
-        if (current === reserved || isInside(current, reserved)) return `${path.basename(folder)} is where Agent Home keeps its own data. Choose another folder.`
-        if (isInside(reserved, current)) return `${path.basename(folder) || folder} contains the folder where Agent Home keeps its own data. Choose a folder inside it instead.`
+        if (current === reserved || isInside(current, reserved)) return `${path.basename(folder)} is where Hutling keeps its own data. Choose another folder.`
+        if (isInside(reserved, current)) return `${path.basename(folder) || folder} contains the folder where Hutling keeps its own data. Choose a folder inside it instead.`
         for (let i = 0; i < index; i++) {
             const other = real[i]
             const otherFolder = folders[i]

@@ -12,7 +12,7 @@ export function formatVersionTime({ number, savedAt }: DocVersion, versions: Doc
 /** 历史里的一行，前面写是谁改的 */
 export function describeAuthor({ by, bot }: DocVersion): string {
     if (by === 'bot') return bot ?? 'Bot'
-    return by === 'user' ? 'You' : 'Outside Agent Home'
+    return by === 'user' ? 'You' : 'Outside Hutling'
 }
 
 /** 历史里的一行，在名字后面写这次改了什么，bot 改的是它自己写的说明。没什么可写的是空字符串，比如只加减了空行。versions 是这一篇的全部版本 */
@@ -53,7 +53,7 @@ type Deleted = Pick<DeletedDoc, 'shared' | 'deletedAt'>
  */
 export function describeDeleted({ shared, deletedAt }: Deleted, repo: string): string {
     if (deletedAt !== undefined) return `Deleted ${formatDate(deletedAt)}`
-    return shared ? `Not in ${repo} now` : 'Deleted outside Agent Home'
+    return shared ? `Not in ${repo} now` : 'Deleted outside Hutling'
 }
 
 /** 看一篇删掉的文档时，写在最上面的说明 */

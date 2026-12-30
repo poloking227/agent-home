@@ -12,7 +12,7 @@ import { ProjectStore } from '../src/projectStore.ts'
 export type Workspace = {
     /** 这次测试专用的临时目录，下面几个都在它里面 */
     root: string
-    /** 相当于 ~/.agent-home，一开始不存在，和第一次使用时一样 */
+    /** 相当于 ~/.hutling，一开始不存在，和第一次使用时一样 */
     dataDir: string
     /** 相当于用户的代码文件夹 */
     app: string
@@ -94,7 +94,7 @@ export async function openSharedDocs(t: TestContext): Promise<SharedDocWorkspace
         ...opened,
         store,
         titles: async () => (await store.list(opened.projectId)).items.map((doc) => doc.title),
-        team: path.join(opened.app, '.agents', 'agent-home', 'docs'),
+        team: path.join(opened.app, '.agents', 'hutling', 'docs'),
         asked: () => count,
         setUnmerged: (files) => (unmerged = files),
     }
@@ -121,7 +121,7 @@ export async function openShared(t: TestContext): Promise<SharedWorkspace> {
         projectId,
         store: new MemoryStore(workspace.projects, async () => YOU),
         own: path.join(workspace.dataDir, 'projects', projectId, 'memory.md'),
-        team: path.join(workspace.app, '.agents', 'agent-home', 'memory'),
+        team: path.join(workspace.app, '.agents', 'hutling', 'memory'),
     }
 }
 

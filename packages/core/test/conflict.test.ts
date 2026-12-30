@@ -26,7 +26,7 @@ test('git says which files are not merged yet, until they are added', async (t) 
     const repository = await openRepository(t)
     if (!repository) return t.skip('git is not installed.')
     const { app, git, commit } = repository
-    const docs = path.join(app, '.agents', 'agent-home', 'docs')
+    const docs = path.join(app, '.agents', 'hutling', 'docs')
     const [first, second] = ['优惠券 "规则".md', 'Plan.md'].map((name) => (process.platform === 'win32' ? name.replaceAll('"', '') : name)) as [string, string]
     await putFiles(docs, { [first]: 'one\n', [second]: 'one\n', 'Same.md': 'same\n' })
     commit('start')
@@ -46,7 +46,7 @@ test('git says which files are not merged yet, until they are added', async (t) 
     // 改好了，但是还没有 add 的，仍然会列出来
     await putFiles(docs, { [first]: 'both\n' })
     assert.equal((await listUnmerged(docs))?.length, 2)
-    git('add', path.join('.agents', 'agent-home', 'docs', first))
+    git('add', path.join('.agents', 'hutling', 'docs', first))
     assert.deepEqual(await listUnmerged(docs), [second])
 })
 

@@ -11,7 +11,7 @@ type Opened = { main: string; root: string; folder: string; team: TeamMemory }
 
 async function openTeam(t: TestContext, you: string | undefined = YOU): Promise<Opened> {
     const { app, root } = await createWorkspace(t)
-    return { main: app, root, folder: path.join(app, '.agents', 'agent-home', 'memory'), team: new TeamMemory(app, you) }
+    return { main: app, root, folder: path.join(app, '.agents', 'hutling', 'memory'), team: new TeamMemory(app, you) }
 }
 
 /** 建一个指向文件夹的链接。Windows 上用 junction，不需要管理员权限 */
@@ -131,7 +131,7 @@ test('without a git name nobody is named', async (t) => {
         const { app } = await createWorkspace(t)
         const team = new TeamMemory(app, you)
         const { file } = await team.create({ text: 'a' })
-        assert.equal(await readFile(path.join(app, '.agents', 'agent-home', 'memory', file), 'utf8'), '---\n---\na\n')
+        assert.equal(await readFile(path.join(app, '.agents', 'hutling', 'memory', file), 'utf8'), '---\n---\na\n')
         assert.deepEqual(await team.read(), [{ text: 'a', shared: true, file }])
     }
 })
@@ -179,10 +179,10 @@ test('a new file never takes the name of one that is there', async (t) => {
 })
 
 test('a folder that leads out of the repository is never read or written', async (t) => {
-    for (const levels of [['.agents'], ['.agents', 'agent-home'], ['.agents', 'agent-home', 'memory']]) {
+    for (const levels of [['.agents'], ['.agents', 'hutling'], ['.agents', 'hutling', 'memory']]) {
         const { team, main, root } = await openTeam(t)
         const outside = path.join(root, 'outside')
-        const inside = path.join(outside, ...['.agents', 'agent-home', 'memory'].slice(levels.length))
+        const inside = path.join(outside, ...['.agents', 'hutling', 'memory'].slice(levels.length))
         await putFiles(inside, { 'a.md': 'A secret.' })
         await mkdir(path.join(main, ...levels.slice(0, -1)), { recursive: true })
         await linkFolder(outside, path.join(main, ...levels))
@@ -210,7 +210,7 @@ test('links that stay inside the repository are fine, also when the repository i
     await linkFolder(path.join(main, 'tools', 'agents'), path.join(main, '.agents'))
     await linkFolder(main, path.join(root, 'link'))
     const { file } = await new TeamMemory(path.join(root, 'link'), YOU).create({ text: 'x' })
-    assert.deepEqual(await readdir(path.join(main, 'tools', 'agents', 'agent-home', 'memory')), [file])
+    assert.deepEqual(await readdir(path.join(main, 'tools', 'agents', 'hutling', 'memory')), [file])
     assert.equal(await hasSharedContent(main), true)
 })
 

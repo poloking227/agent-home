@@ -12,7 +12,7 @@ import type { Finished } from './runCommand.ts'
 /** 提交前的检查可能要跑好几分钟的测试 */
 const COMMIT_LIMIT_MS = 15 * 60_000
 const READ_LIMIT_MS = 15_000
-const NOT_RESTORED = 'Agent Home could not put the branch and the staged files back as they were. Your files were not changed. Check the branch before you try again.'
+const NOT_RESTORED = 'Hutling could not put the branch and the staged files back as they were. Your files were not changed. Check the branch before you try again.'
 /** 会让提交停下来的 hooks */
 const COMMIT_HOOKS = ['pre-commit', 'prepare-commit-msg', 'commit-msg']
 

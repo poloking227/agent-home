@@ -97,7 +97,7 @@ export function SkillsPage({ projectId, projectName }: SkillsPageProps) {
                 {loadFailed ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="Skills could not be loaded" action="Try again" onAction={() => void load()}>
-                            They are still on this computer. Check that you can open the .agent-home folder and the folders with skills in your home folder. Until then, new chats start without skills.
+                            They are still on this computer. Check that you can open the .hutling folder and the folders with skills in your home folder. Until then, new chats start without skills.
                         </EmptyState>
                     </div>
                 ) : skills && chosen.length === 0 && skills.fromFolders.length === 0 ? (

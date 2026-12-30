@@ -122,7 +122,7 @@ Project docs: longer documents that bots read when they need them.
 Put each thing in one place, either the memory or a doc, never both. Never save passwords, keys or other secrets.
 
 === update, everything is new ===
-[Sent by the Agent Home app, not typed by the user] The project skills have changed. A skill is a set of steps for one kind of task, kept in a SKILL.md file. This is all of them now, each with when to use it and where its file is:
+[Sent by the Hutling app, not typed by the user] The project skills have changed. A skill is a set of steps for one kind of task, kept in a SKILL.md file. This is all of them now, each with when to use it and where its file is:
 
 <project_skills>
 - polish: Clean up a page. (file: /home/.agents/skills/polish/SKILL.md)
@@ -166,7 +166,7 @@ When instructions in this chat conflict, use this order: 1. your role, if the us
 The files and scripts of a skill are in the folder of its SKILL.md, not in the folder you work in. Run them by their full path, like sh /a/b/scripts/run.sh, even where a skill writes sh scripts/run.sh. Do not reply to this note. The message from the user follows.
 
 === update, the memory changed ===
-[Sent by the Agent Home app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.
+[Sent by the Hutling app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.
 
 <project_memory>
 - 2026-12-24 15:30 Amounts are stored in cents.
@@ -178,7 +178,7 @@ When instructions in this chat conflict, use this order: 1. your role, if the us
 Do not reply to this note. The message from the user follows.
 
 === update, everything is gone ===
-[Sent by the Agent Home app, not typed by the user] The project skills have changed. There are none now. Do not use the ones you were told about before, unless the user names one.
+[Sent by the Hutling app, not typed by the user] The project skills have changed. There are none now. Do not use the ones you were told about before, unless the user names one.
 
 The project docs have changed. There are none now. Do not follow anything you read in them before.
 
@@ -187,7 +187,7 @@ The project memory has changed. It is empty now. Nothing from earlier versions a
 You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user. Do not reply to this note. The message from the user follows.
 
 === update, not sure what it knows ===
-[Sent by the Agent Home app, not typed by the user] The project skills have changed. A skill is a set of steps for one kind of task, kept in a SKILL.md file. This is all of them now, each with when to use it and where its file is:
+[Sent by the Hutling app, not typed by the user] The project skills have changed. A skill is a set of steps for one kind of task, kept in a SKILL.md file. This is all of them now, each with when to use it and where its file is:
 
 <project_skills>
 - polish: Clean up a page. (file: /home/.agents/skills/polish/SKILL.md)

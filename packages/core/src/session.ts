@@ -271,7 +271,8 @@ export class AgentSession {
                 protocolVersion: PROTOCOL_VERSION,
                 // 压缩聊天内容时用专门的消息通知我们，见 onCompacted。不说明的话，它发来的是普通的步骤，只能靠标题去猜
                 clientCapabilities: { session: { compaction: {} } },
-                clientInfo: { name: 'agent-home', version: '0.1.0' },
+                // name 给程序认，用开发代号，以前的会话也是用它开的；title 才是给人看的
+                clientInfo: { name: 'agent-home', title: 'Hutling', version: '0.1.0' },
             })
             // 不支持多个文件夹的 agent 可能直接忽略多出来的，用户会以为它看得到，所以宁可报错
             if (additionalDirectories.length > 0 && !agentCapabilities?.sessionCapabilities?.additionalDirectories) {

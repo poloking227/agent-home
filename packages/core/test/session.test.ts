@@ -103,7 +103,7 @@ test('the efforts of every model are known, and the default model stays selected
 
 test('Ask me: edits in the folder go through, commands and protected files are asked about', async (t) => {
     const { run, app, events } = await open(t, {}, denyAll)
-    const doc = path.join(app, '.agents', 'agent-home', 'docs', 'Rules.md')
+    const doc = path.join(app, '.agents', 'hutling', 'docs', 'Rules.md')
     const answers = await run(edit(path.join(app, 'src', 'new.ts')), edit(doc), command('pnpm test && echo done'))
     assert.deepEqual(answers, [ALLOWED, DENIED, DENIED])
     const asked = events.flatMap((event) => (event.type === 'permission_request' ? [event.title] : []))

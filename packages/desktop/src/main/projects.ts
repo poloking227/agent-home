@@ -1,19 +1,19 @@
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { ipcMain } from 'electron'
 import type { Project, ProjectDraft, SaveProjectResult } from '@agent-home/core'
-import { hasSharedContent, ProjectStore } from '@agent-home/core/node'
+import { findDataFolder, hasSharedContent, ProjectStore } from '@agent-home/core/node'
 
 /**
  * 主进程里的项目管理：把 core 的 ProjectStore 接到 IPC 上。
  */
 
 /**
- * 用户的数据都放在这里，和 ~/.codex、~/.claude 一样，好找也好备份。
+ * 用户的数据都放在 ~/.hutling，和 ~/.codex、~/.claude 一样，好找也好备份。以前叫 ~/.agent-home，这里会改成新的名字。
  * 不用 Electron 的 userData：那里混着浏览器缓存、Cookie 等一堆东西，而且开发版和打包版的位置不同。
  * 环境变量 AGENT_HOME_DIR 可以换成别的目录，测试时用它，避免动到真实的数据。
  */
-const DATA_DIR = process.env.AGENT_HOME_DIR ? resolve(process.env.AGENT_HOME_DIR) : join(homedir(), '.agent-home')
+const DATA_DIR = process.env.AGENT_HOME_DIR ? resolve(process.env.AGENT_HOME_DIR) : findDataFolder(homedir())
 
 export const projectStore = new ProjectStore(DATA_DIR)
 

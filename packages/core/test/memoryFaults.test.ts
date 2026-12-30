@@ -132,7 +132,7 @@ async function prepareCopies(t: TestContext, prepare: Action['prepare']): Promis
         const file = path.join(projectFolder, 'project.json')
         await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), folders: [app] }))
         const projects = new ProjectStore(dataDir)
-        const opened = { ...first, root, app, dataDir, projects, store: new MemoryStore(projects, async () => YOU), own: path.join(projectFolder, 'memory.md'), team: path.join(app, '.agents', 'agent-home', 'memory') }
+        const opened = { ...first, root, app, dataDir, projects, store: new MemoryStore(projects, async () => YOU), own: path.join(projectFolder, 'memory.md'), team: path.join(app, '.agents', 'hutling', 'memory') }
         return { opened, items, made }
     }
 }

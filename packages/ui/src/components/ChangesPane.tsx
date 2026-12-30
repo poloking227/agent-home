@@ -122,7 +122,7 @@ export function ChangesPane({ item, asked, target, onLoad, onClose, onCommit, bl
             )}
             {failed ? (
                 <EmptyState title="These changes could not be loaded" action="Try again" onAction={() => setFailed(false)}>
-                    Check that you can open the .agent-home folder in your home folder.
+                    Check that you can open the .hutling folder in your home folder.
                 </EmptyState>
             ) : (
                 <div ref={boxRef} className="min-h-0 flex-1 overflow-y-auto">

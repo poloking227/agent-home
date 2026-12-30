@@ -25,12 +25,12 @@ type Place = { folder?: string; branch?: string }
 export async function describeFix(gh: RunGh, pr: PullRequestInfo, what: PullRequestFix['what'], place: Place): Promise<FixNote> {
     // 用户看到的可能是半分钟前的，这期间已经合并了，或者已经好了
     const settled = pr.state ? `it has been ${pr.state} since the user last looked` : isSettled(pr, what) ? { checks: 'none of its checks fail any more', comments: 'it has no unresolved comments any more', conflicts: `it has no conflicts with ${oneLine(pr.into)} any more` }[what] : undefined
-    if (settled !== undefined) return { note: `[Sent by the Agent Home app, not typed by the user] The user pressed a button to send the message below. The app has just asked GitHub again about pull request #${pr.number} (${pr.url}), and ${settled}. So change nothing: tell the user that. The message from the user follows.`, count: 0 }
+    if (settled !== undefined) return { note: `[Sent by the Hutling app, not typed by the user] The user pressed a button to send the message below. The app has just asked GitHub again about pull request #${pr.number} (${pr.url}), and ${settled}. So change nothing: tell the user that. The message from the user follows.`, count: 0 }
     const { text, count, task } = what === 'checks' ? await describeChecks(gh, pr) : what === 'comments' ? await describeComments(gh, pr) : { text: '', count: 0, task: conflictTask(pr) }
     const title = oneLine(pr.title)
     const isThere = place.branch === pr.branch
     const parts = [
-        `[Sent by the Agent Home app, not typed by the user] The user pressed a button to send the message below. It is about pull request #${pr.number} “${title}” (${pr.url}), which merges ${oneLine(pr.branch)} into ${oneLine(pr.into)}.${place.folder === undefined ? '' : ` Its code is in ${oneLine(place.folder)}.`}`,
+        `[Sent by the Hutling app, not typed by the user] The user pressed a button to send the message below. It is about pull request #${pr.number} “${title}” (${pr.url}), which merges ${oneLine(pr.branch)} into ${oneLine(pr.into)}.${place.folder === undefined ? '' : ` Its code is in ${oneLine(place.folder)}.`}`,
         ...(!isThere ? [`That folder is ${place.branch === undefined ? 'not on a branch' : `on ${oneLine(place.branch)}`} now. Switch it to ${oneLine(pr.branch)} first. If changes that are not committed get in the way, do not discard them: stop and tell the user.`] : []),
         ...(text === '' ? [] : [text]),
         `${task} Do not push, and do not reply or change anything on GitHub. Do not reply to this note. The message from the user follows.`,

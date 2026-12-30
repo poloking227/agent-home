@@ -15,7 +15,7 @@ export function gitDoneNote(done: GitDoneEvent[]): string | undefined {
     const folders = new Map<string, string[]>()
     for (const event of done) folders.set(event.folder, [...(folders.get(event.folder) ?? []), describe(event)])
     const list = [...folders].map(([folder, items]) => `In ${oneLine(folder)}:\n${items.map((item) => `- ${item}`).join('\n')}`).join('\n')
-    return `[Sent by the Agent Home app, not typed by the user] Since your last turn, the user did this with Git in the app:\n${list}\n\nThis is already done: do not commit, push or open a pull request for it again. Do not reply to this note. The message from the user follows.`
+    return `[Sent by the Hutling app, not typed by the user] Since your last turn, the user did this with Git in the app:\n${list}\n\nThis is already done: do not commit, push or open a pull request for it again. Do not reply to this note. The message from the user follows.`
 }
 
 function describe(event: GitDoneEvent): string {

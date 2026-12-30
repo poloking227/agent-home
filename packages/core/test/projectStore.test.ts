@@ -77,7 +77,7 @@ test('a broken project file only hides that project', async (t) => {
 test('a project shares when the user chose so, or when the team already does', async (t) => {
     const workspace = await createWorkspace(t)
     const { projects, app, dataDir } = workspace
-    const team = path.join(app, '.agents', 'agent-home', 'memory')
+    const team = path.join(app, '.agents', 'hutling', 'memory')
     const id = await createProject(workspace)
     const file = path.join(dataDir, 'projects', id, 'project.json')
     const stored = async (): Promise<unknown> => (JSON.parse(await readFile(file, 'utf8')) as { shared?: unknown }).shared
@@ -138,7 +138,7 @@ test('a project shares when the user chose so, or when the team already does', a
 test('sharing can be turned off while the folder of the team cannot be opened', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
     const workspace = await createWorkspace(t)
     const { projects, app } = workspace
-    const team = path.join(app, '.agents', 'agent-home', 'memory')
+    const team = path.join(app, '.agents', 'hutling', 'memory')
     const id = await createProject(workspace)
     await putFiles(team, { 'a.md': 'Use pnpm.' })
     await chmod(team, 0o000)
@@ -162,7 +162,7 @@ test('a project file from before sharing, or with a broken choice, counts as not
         await writeFile(file, JSON.stringify({ ...old, ...extra }))
         assert.deepEqual(await projects.get(id), { id, name: 'Shop', folders: [app], shared: false })
     }
-    await putFiles(path.join(app, '.agents', 'agent-home', 'memory'), { 'a.md': 'Use pnpm.' })
+    await putFiles(path.join(app, '.agents', 'hutling', 'memory'), { 'a.md': 'Use pnpm.' })
     assert.equal((await projects.get(id))?.shared, true)
 })
 

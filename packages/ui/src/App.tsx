@@ -447,12 +447,12 @@ export function App() {
                     <div className="h-13 shrink-0 [-webkit-app-region:drag]" />
                     {loadFailed?.kind === 'projects' && (
                         <EmptyState title="Your projects could not be loaded" action="Try again" onAction={() => void loadProjects()}>
-                            They are still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            They are still on this computer. Check that you can open the .hutling folder in your home folder.
                         </EmptyState>
                     )}
                     {loadFailed?.kind === 'project' && project && (
                         <EmptyState title="This project could not be loaded" action="Try again" onAction={() => void openProject(project, loadFailed.botId)}>
-                            It is still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            It is still on this computer. Check that you can open the .hutling folder in your home folder.
                         </EmptyState>
                     )}
                     {projects?.length === 0 && (
@@ -467,7 +467,7 @@ export function App() {
             {dialog === 'settings' && project && <ProjectDialog project={project} onSaved={handleChanged} onDelete={() => setDialog('delete')} onClose={() => setDialog(null)} />}
             {dialog === 'delete' && project && (
                 <DeleteDialog kind="project" title={`Delete “${project.name}”?`} onDelete={() => window.agentHome?.deleteProject(project.id)} onDeleted={() => handleDeleted(project)} onClose={() => setDialog(null)}>
-                    This removes the project with its bots, chats, memory, docs and list of skills from Agent Home. It cannot be undone. Your folders are not touched.
+                    This removes the project with its bots, chats, memory, docs and list of skills from Hutling. It cannot be undone. Your folders are not touched.
                 </DeleteDialog>
             )}
             {(dialog === 'new-bot' || (dialog === 'edit-bot' && bot)) && project && (
@@ -492,12 +492,12 @@ export function App() {
                     onClose={() => setDialog(null)}
                     note={`Files it changed stay as they are. ${AGENTS[deleting.agentId].name} keeps its own copy of the chat.`}
                 >
-                    “{deleting.title}” will be removed from Agent Home.{deleting.running && ' It is still running and will be stopped.'} This cannot be undone.
+                    “{deleting.title}” will be removed from Hutling.{deleting.running && ' It is still running and will be stopped.'} This cannot be undone.
                 </DeleteDialog>
             )}
             {dialog === 'delete-bot' && project && bot && (
                 <DeleteDialog kind="bot" title={`Delete “${bot.name}”?`} onDelete={() => window.agentHome?.deleteBot(project.id, bot.id)} onDeleted={() => handleBotDeleted(project, bot)} onClose={() => setDialog(null)}>
-                    This removes the bot{chatCount > 0 && ` and its ${chatCount === 1 ? 'chat' : `${chatCount} chats`}`} from Agent Home. It cannot be undone. Your folders are not touched.
+                    This removes the bot{chatCount > 0 && ` and its ${chatCount === 1 ? 'chat' : `${chatCount} chats`}`} from Hutling. It cannot be undone. Your folders are not touched.
                 </DeleteDialog>
             )}
         </div>
