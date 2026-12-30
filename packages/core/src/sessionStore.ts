@@ -22,6 +22,8 @@ export type StoredSession = SavedSession & {
     memory?: string | null
     /** agent 知道的文档列表，格式见 formatDocsForAgent，规则和 memory 一样 */
     docs?: string | null
+    /** 告诉它那份列表时，文档在哪个文件夹，见 KnownNotes */
+    docsFolder?: string
     /** agent 知道的 skill 列表，格式见 formatSkills，规则和 memory 一样 */
     skills?: string | null
     /** agent 知道的存东西的规则是第几版，见 KnownNotes，规则和 memory 一样 */
@@ -336,12 +338,12 @@ function isPermissionOption(value: unknown): boolean {
 /** 不检查 modelSettings，由调用方单独处理 */
 function isStoredSession(data: unknown): data is Omit<StoredSession, 'agentId'> & Partial<Pick<StoredSession, 'agentId'>> {
     if (!isObject(data)) return false
-    const { id, botId, agentId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, skills, saving } = data
+    const { id, botId, agentId, title, folders, permissionMode, updatedAt, agentSessionId, instructions, memory, docs, docsFolder, skills, saving } = data
     return (
         [id, botId, title, agentSessionId].every(isText) &&
         (agentId === undefined || isAgentId(agentId)) &&
         typeof updatedAt === 'number' &&
-        isOptionalText(instructions) &&
+        [instructions, docsFolder].every(isOptionalText) &&
         [memory, docs, skills, saving].every((known) => known === null || isOptionalText(known)) &&
         isPermissionMode(permissionMode) &&
         Array.isArray(folders) &&

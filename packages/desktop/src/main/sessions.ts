@@ -165,14 +165,14 @@ export function registerSessionHandlers(): void {
             if (problem) throw new Error(`${problem} Put it back, then try again.`)
             const options = { ...choice, agentId: saved.agentId, folders: saved.folders, resumeId: saved.agentSessionId }
             // 没有这一项的是加这个功能之前保存的，就是什么都没告诉过它。null 是说不准，要原样留着
-            const { memory = '', docs = '', skills = '', saving = '' } = saved
+            const { memory = '', docs = '', skills = '', saving = '', docsFolder } = saved
             // 没有启动期间，用户可能撤销过改动，或者提交过。读不出来就不说，不能因为这个就接不上
             const history = await sessionStore.readHistory(projectId, sessionId).catch(() => [])
             // 读的时候又撤销了的，以那次为准
             for (const [changeId, item] of findReverted(history)) if (!info.reverted.has(changeId)) info.reverted.set(changeId, item)
             // 读的时候又提交了的，可能两边都有
             info.gitDone = [...findGitDone(history).filter(({ id }) => !info.gitDone.some((item) => item.id === id)), ...info.gitDone]
-            return { options, role: saved.instructions, known: { memory, docs, skills, saving } }
+            return { options, role: saved.instructions, known: { memory, docs, skills, saving, docsFolder } }
         })
     })
 
