@@ -245,7 +245,7 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
                 {loadFailed ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="Docs could not be loaded" action="Try again" onAction={reload}>
-                            They are still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without them.
+                            They are still on this computer. Check that you can open the .hutling folder in your home folder. Until then, new chats start without them.
                         </EmptyState>
                     </div>
                 ) : docs && !docs.sharing && ownRows.length === 0 && !hasDeleted ? (
@@ -291,7 +291,7 @@ export function DocList({ projectId, projectName, repo, drafts, returned, onOpen
                 <DeleteDialog
                     kind="doc"
                     title={`Delete “${deleting.title}”?`}
-                    problem="The doc could not be deleted. It has to be kept in its history first. Check that you can open the .agent-home folder in your home folder, then try again."
+                    problem="The doc could not be deleted. It has to be kept in its history first. Check that you can open the .hutling folder in your home folder, then try again."
                     onDelete={() => remove(deleting)}
                     onDeleted={() => handleDeleted(deleting)}
                     onClose={() => setDeleting(undefined)}

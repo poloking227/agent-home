@@ -89,7 +89,7 @@ pnpm --filter @agent-home/desktop add -D <包名>
 用 Node 自带的 `node:test`，放在各子包的 `test/` 目录里，文件名是 `*.test.ts`。每个 PR 都会在 [CI](../.github/workflows/ci.yml) 里跑一遍，Windows 上也跑。
 
 - **改 core 或 [chatState.ts](ui/src/chat/chatState.ts) 的逻辑时，带上测试**；修 bug 时，先写一个能重现它的测试。React 组件和 agent 进程目前没有测试，要用 `pnpm dev` 看。
-- 读写文件的测试用 [helpers.ts](core/test/helpers.ts) 里的 `createWorkspace`，它给每个测试单独的临时目录。不要碰用户的 `~/.agent-home`，也不要启动真实的 agent。
+- 读写文件的测试用 [helpers.ts](core/test/helpers.ts) 里的 `createWorkspace`，它给每个测试单独的临时目录。不要碰用户的 `~/.hutling`，也不要启动真实的 agent。
 - 路径用 `path.join`、`path.resolve` 拼，不要写死 `/`，否则在 Windows 上会失败。
 - Node 直接运行 TypeScript 源码，所以被测试的文件里，除了 `import type`，引入别的文件都要写 `.ts` 后缀；也不能用 `enum`、构造函数参数属性这类要编译才能运行的语法。
 - IPC 频道名在 `ipcMain.handle` 和 `ipcRenderer.invoke` 里直接写成字符串，[测试](desktop/test/ipcChannels.test.mts)靠它核对两边是否一致。它只核对名字，参数和返回值的类型仍要自己对。
@@ -118,6 +118,6 @@ pnpm dev
 
 - 测试要换模型或推理强度时，不要改用户的 `~/.codex/config.toml`：写一个包装脚本执行 `codex -c model=<模型> -c model_reasoning_effort=<强度> "$@"`，用环境变量 `CODEX_PATH` 指向它。
 - 界面状态、出错处理这类不依赖模型的，用模拟数据测；真实的只跑必要的一次。
-- 用 `AGENT_HOME_DIR` 指向临时目录，不要动用户的 `~/.agent-home`。
+- 用 `AGENT_HOME_DIR` 指向临时目录，不要动用户的 `~/.hutling`。
 
 提交前阅读[提交规范](../docs/COMMIT_CONVENTION.md)，scope 用 `core`、`ui`、`desktop` 或对应的功能模块。

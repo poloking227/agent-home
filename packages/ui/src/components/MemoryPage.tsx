@@ -296,7 +296,7 @@ export function MemoryPage({ projectId, projectName, mainFolder, initialEdit, on
                 {loadFailed ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="Memory could not be loaded" action="Try again" onAction={() => void load()}>
-                            It is still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without it.
+                            It is still on this computer. Check that you can open the .hutling folder in your home folder. Until then, new chats start without it.
                         </EmptyState>
                     </div>
                 ) : items?.length === 0 && !memory?.sharing && !edit && !undoable && !problem ? (

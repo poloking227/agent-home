@@ -13,12 +13,12 @@ import { applyFsMocks, muteConsole, openProject, putFiles, type DocWorkspace } f
 
 const NOT_KEPT: SaveDocResult = {
     ok: false,
-    error: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
+    error: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .hutling folder in your home folder, then try again.',
 }
 
 const NOT_RESTORED: SaveDocResult = {
     ok: false,
-    error: 'This version could not be restored, because the one it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
+    error: 'This version could not be restored, because the one it replaces could not be kept in the history first. Check that you can open the .hutling folder in your home folder, then try again.',
 }
 
 /** GBK 编码的“金额”和“数额”，不是 UTF-8 的文字 */

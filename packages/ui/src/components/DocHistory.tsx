@@ -135,7 +135,7 @@ export function DocHistory({ projectId, repo, doc, deleted, openVersion, drafts,
                 {loadFailed ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="The history could not be loaded" action="Try again" onAction={() => setAttempt((count) => count + 1)}>
-                            It is still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            It is still on this computer. Check that you can open the .hutling folder in your home folder.
                         </EmptyState>
                     </div>
                 ) : (

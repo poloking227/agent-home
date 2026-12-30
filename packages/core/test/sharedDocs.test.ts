@@ -862,7 +862,7 @@ test('a history that cannot be written keeps the doc where it is', async (t) => 
     const warnings = muteConsole(t, 'warn')
     assert.deepEqual(await store.move(projectId, RULES), {
         ok: false,
-        error: 'This doc could not be moved, because its history could not be saved first. Check that you can open the .agent-home folder in your home folder, then try again.',
+        error: 'This doc could not be moved, because its history could not be saved first. Check that you can open the .hutling folder in your home folder, then try again.',
     })
     assert.ok(warnings() > 0)
     assert.deepEqual(await readDocs(folder), { Rules: 'one' })

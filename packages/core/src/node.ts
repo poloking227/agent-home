@@ -8,6 +8,7 @@
 export { AgentSession, SessionGoneError, type AgentEventListener, type SessionOptions } from './session.ts'
 export { describeAgents, findInstalledAgent, listAgentModels } from './agents.ts'
 export { DEFAULT_AGENT, isAgentId } from './agent.ts'
+export { findDataFolder } from './dataFolder.ts'
 export { ProjectStore } from './projectStore.ts'
 export { SessionStore, type SessionRecorder, type StoredSession } from './sessionStore.ts'
 export { BotStore, isBotDraft } from './botStore.ts'

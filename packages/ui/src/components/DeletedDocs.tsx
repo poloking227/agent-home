@@ -41,7 +41,7 @@ export function DeletedDocs({ projectId, repo, initialDocs, returned, onBack, on
                 {docs === null ? (
                     <div className="flex min-h-full flex-col">
                         <EmptyState title="Deleted docs could not be loaded" action="Try again" onAction={() => void reload()}>
-                            They are still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            They are still on this computer. Check that you can open the .hutling folder in your home folder.
                         </EmptyState>
                     </div>
                 ) : (

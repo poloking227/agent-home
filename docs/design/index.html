@@ -989,7 +989,7 @@ function fileSection(file, i, { opened, cls = '' }) {
 /** 右边的一栏：这一轮里一个仓库的全部文件，一个接一个。标题后面是那一轮的消息，看得出是哪一轮 */
 function reviewPane(s, item) {
     const { files } = item, { items } = currentChat(s), asked = items.slice(0, s.review).findLast(({ kind }) => kind === 'user')?.text ?? ''
-    const body = s.reviewFailed ? `<div class="fill">${empty({ title: 'These changes could not be loaded', text: 'Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reloadReview') })}</div>` : files.map((file, i) => fileSection(file, i, { opened: s.reviewed })).join('')
+    const body = s.reviewFailed ? `<div class="fill">${empty({ title: 'These changes could not be loaded', text: 'Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('reloadReview') })}</div>` : files.map((file, i) => fileSection(file, i, { opened: s.reviewed })).join('')
     return `<aside class="review" aria-label="Changes"><header class="top"><span class="title ${item.repo ? 'cut' : 'keep'}">${item.repo ? esc(item.repo) : countFiles(files.length)}</span>${item.repo ? `<span class="keep s13 t2">${countFiles(files.length)}</span>` : ''}${sumLines(files)}<span class="where cut" title="${esc(asked)}">${esc(asked)}</span>${canCommit(gitFor(currentChat(s), item)) ? `<button class="btn s13 keep" ${act('commit', item.repo ?? '')}>Commit</button>` : ''}<button class="icon-btn" title="Close" ${act('closeReview')}>${icon('x', 's14')}</button></header>${gitFor(currentChat(s), item)?.blocked ? `<p class="turn-note bad pane-note" role="alert">${COMMIT_BLOCKED[gitFor(currentChat(s), item).blocked]}</p>` : ''}<div class="files">${body}</div></aside>`
 }
 /** 这一轮没记下来，写在最后。不能什么都不写，否则像是什么都没改 */
@@ -1091,7 +1091,7 @@ function memoryPage(s) {
     const { name, memory } = s.projects[s.p], { edit, deleted } = s, adding = edit?.at === memory.length
     const length = memory.reduce((sum, { text }) => sum + text.length, 0)
     let body
-    if (s.memory === 'failed') body = `<div class="fill">${empty({ title: 'Memory could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without it.', button: 'Try again', action: act('reloadMemory') })}</div>`
+    if (s.memory === 'failed') body = `<div class="fill">${empty({ title: 'Memory could not be loaded', text: 'It is still on this computer. Check that you can open the .hutling folder in your home folder. Until then, new chats start without it.', button: 'Try again', action: act('reloadMemory') })}</div>`
     else if (!memory.length && !edit && !deleted && !s.projects[s.p].share) body = `<div class="fill">${empty({ title: 'No memory yet', text: 'Add short facts and rules, like “Amounts are stored in cents.” Every bot in this project gets them in every chat. You can also tell a bot to remember something.', button: 'Add memory', action: act('addMemory') })}</div>`
     else {
         const rows = memory.map((item, i) => (edit?.at === i ? memoryEdit(edit) : memoryRow(item, i, s.hover === `memory,${i}` ? 'is-hover' : ''))).join('') + (adding ? memoryEdit(edit) : '')
@@ -1151,7 +1151,7 @@ const DOC_PROBLEM = {
     taken: 'Another doc already has this title.',
     failed: 'This doc could not be saved. Try again.',
     encoding: 'This doc was changed outside Hutling and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
-    unkept: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
+    unkept: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .hutling folder in your home folder, then try again.',
     changed: `This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.<span class="choices"><button class="text-btn" ${act('saveAnyway')}>Save anyway</button><button class="text-btn" ${act('dropMine')}>Discard my changes</button></span>`,
 }
 /** 刚按 ⌘S 存好。再打字就没有了 */
@@ -1176,8 +1176,8 @@ function docsPage(s) {
     if (s.docs === 'edit') return docEditor(drafts[s.doc] ?? docOf(project, s.doc), docOf(project, s.doc)?.title ?? 'New doc', s.saved, (s.doc ? docOf(project, s.doc) : drafts[''])?.shared && base(project.folders[0]))
     if (s.docs === 'history' || s.docs === 'gone') return historyPage(s)
     if (s.docs === 'gone-list') return goneList(project)
-    if (s.docs === 'gone-failed') return `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="fill">${empty({ title: 'Deleted docs could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('openGoneList') })}</div></div></main>`
-    if (s.docs === 'no-history') return `<main class="main">${historyTop(s.doc)}<div class="scroll"><div class="fill">${empty({ title: 'The history could not be loaded', text: 'It is still on this computer. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('openHistory') })}</div></div></main>`
+    if (s.docs === 'gone-failed') return `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="fill">${empty({ title: 'Deleted docs could not be loaded', text: 'They are still on this computer. Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('openGoneList') })}</div></div></main>`
+    if (s.docs === 'no-history') return `<main class="main">${historyTop(s.doc)}<div class="scroll"><div class="fill">${empty({ title: 'The history could not be loaded', text: 'It is still on this computer. Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('openHistory') })}</div></div></main>`
     if (s.docs === 'broken') return `<main class="main">${docTop(s.doc, HISTORY_BUTTON)}<div class="scroll"><div class="fill">${empty({ title: 'This doc could not be loaded', text: 'Its file may be missing or damaged, or not saved as UTF\u20118 text. Bots may not be able to read it either. The history may still have an earlier version.', button: 'Try again', action: act('reloadDocs') })}</div></div></main>`
     if (s.docs === 'open') {
         const { title, text, when, shared } = docOf(project, s.doc)
@@ -1186,7 +1186,7 @@ function docsPage(s) {
     }
     const fresh = hasDraft(project, '') ? newDocRow(drafts[''], s.hover === 'doc,new' ? 'is-hover' : '') : ''
     let body
-    if (s.docs === 'failed') body = `<div class="fill">${empty({ title: 'Docs could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder in your home folder. Until then, new chats start without them.', button: 'Try again', action: act('reloadDocs') })}</div>`
+    if (s.docs === 'failed') body = `<div class="fill">${empty({ title: 'Docs could not be loaded', text: 'They are still on this computer. Check that you can open the .hutling folder in your home folder. Until then, new chats start without them.', button: 'Try again', action: act('reloadDocs') })}</div>`
     else if (!docs.length && !fresh && !project.gone.length && !project.share) body = `<div class="fill">${empty({ title: 'No docs yet', text: 'Keep longer things here, like rules and designs. Bots see the titles and open a doc when they need it. You can also ask a bot to write one.', button: 'New doc', action: act('newDoc') })}</div>`
     else body = `<div class="col"><p class="t2">Longer documents for every bot in this project. Bots see the titles and open a doc when they need it, so say in the title what it covers. They also update a doc when their work makes it out of date. Existing chats get changes with your next message.</p>
         ${project.share ? GROUPS_OF(project).map(([shared, title]) => docGroup(s, shared, title, fresh)).join('') : `${docs.length || fresh ? `<div class="mem-list">${fresh}${docs.map((doc, i) => docRow(doc, { unsaved: hasDraft(project, doc.title), cls: s.hover === `doc,${i}` ? 'is-hover' : '' })).join('')}</div>` : ''}
@@ -1325,7 +1325,7 @@ function skillsPage(s) {
     const list = (rows) => `<div class="mem-list">${rows.join('')}</div>`
     const added = chosen.map((item, i) => skillRow(item, { missing: !item.about, cls: s.hover === `skill,${i}` ? 'is-hover' : '' })), own = repoSkills.map((item) => skillRow(item, { fixed: true }))
     let body
-    if (s.skills === 'failed') body = `<div class="fill">${empty({ title: 'Skills could not be loaded', text: 'They are still on this computer. Check that you can open the .agent-home folder and the folders with skills in your home folder. Until then, new chats start without skills.', button: 'Try again', action: act('reloadSkills') })}</div>`
+    if (s.skills === 'failed') body = `<div class="fill">${empty({ title: 'Skills could not be loaded', text: 'They are still on this computer. Check that you can open the .hutling folder and the folders with skills in your home folder. Until then, new chats start without skills.', button: 'Try again', action: act('reloadSkills') })}</div>`
     else if (!chosen.length && !own.length) body = `<div class="fill">${empty({ title: 'No skills yet', text: 'A skill tells a bot how to do one kind of task, step by step. Choose from the ones on this computer. Bots in this project are told only about those.', button: 'Choose skills', action: act('chooseSkills') })}</div>`
     else body = `<div class="col"><p class="t2">Steps for certain kinds of tasks, for every bot in this project. Bots see the names and descriptions, and open a skill when a task needs it. They are not told about other skills on this computer. Existing chats get changes with your next message.</p>
         ${added.length ? list(added) : ''}${skillFoot(s.dropProblem)}
@@ -1612,7 +1612,7 @@ function pullsPage(s) {
 /* ---------- 右边的内容 ---------- */
 function content(s) {
     const project = s.projects[s.p], blank = (html) => `<main class="main"><div class="top blank"></div>${html}</main>`
-    const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .agent-home folder in your home folder.`
+    const damaged = `${s.load === 'projects' ? 'They are' : 'It is'} still on this computer. Check that you can open the .hutling folder in your home folder.`
     if (s.load) return blank(empty({ title: s.load === 'projects' ? 'Your projects could not be loaded' : 'This project could not be loaded', text: damaged, button: 'Try again', action: act('reload') }))
     if (!project) return blank(empty({ title: 'Create your first project', text: 'A project keeps its folders and chats in one place. It can hold more than one folder.', button: 'New project', action: act('newProject') }))
 
@@ -1628,7 +1628,7 @@ function content(s) {
         : `<span class="title cut">${esc(chat.title)}</span><span class="where cut">${esc(bot.name)}</span>${prButton(prs, { open: s.prPane, old: s.prOld })}`
     let body = `<div class="col">${page ? '' : chatItems(chat, bot.name, agent)}</div>`
     if (page) body = `<div class="fill">${chat.status === 'failed' ? empty({ title: `${agent} could not start`, error: chat.error, button: 'Try again', action: act('retry') }) : empty({ top: character(bot.icon, 'large'), title: bot.name, text: bot.does || 'No instructions yet.', small: `Runs on ${agent}` })}</div>`
-    if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .agent-home folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
+    if (chat.unread) body = `<div class="fill">${empty({ title: 'This chat could not be loaded', text: 'Its file may be missing or damaged. Check that you can open the .hutling folder in your home folder.', button: 'Try again', action: act('reload') })}</div>`
     return `<main class="main"><header class="top">${head}</header><div class="scroll">${body}</div>
         ${composer({ ...chat, bot: bot.name, agent, disabled: chat.status === 'failed' || chat.unread, menu: s.menu })}</main>${!page && s.review !== null && chat.items[s.review]?.kind === 'changes' ? reviewPane(s, chat.items[s.review]) : s.prPane && prs.length ? pullPane(s, prs, chat) : ''}`
 }
@@ -1733,7 +1733,7 @@ function deleteContent(s) {
         const { name, chats } = project.bots[s.b], n = chats.length
         return { what, failed, title: `Delete “${name}”?`, text: `This removes the bot${n ? ` and its ${n === 1 ? 'chat' : `${n} chats`}` : ''} ${rest}` }
     }
-    if (what === 'doc') return { what, failed, problem: 'The doc could not be deleted. It has to be kept in its history first. Check that you can open the .agent-home folder in your home folder, then try again.', title: `Delete “${docOf(project, s.dialog.title).title}”?`, text: `Bots in this project can no longer read it.${docOf(project, s.dialog.title).shared ? ' It is shared, so it is also gone for everyone else once this change is committed.' : ''} You can restore it later from Deleted docs.${hasDraft(project, s.dialog.title) ? ' Your unsaved changes to it will be lost.' : ''}` }
+    if (what === 'doc') return { what, failed, problem: 'The doc could not be deleted. It has to be kept in its history first. Check that you can open the .hutling folder in your home folder, then try again.', title: `Delete “${docOf(project, s.dialog.title).title}”?`, text: `Bots in this project can no longer read it.${docOf(project, s.dialog.title).shared ? ' It is shared, so it is also gone for everyone else once this change is committed.' : ''} You can restore it later from Deleted docs.${hasDraft(project, s.dialog.title) ? ' Your unsaved changes to it will be lost.' : ''}` }
     if (what === 'forever') return { what, failed, problem: 'The doc could not be deleted. Try again, or check whether it is back in your docs.', title: `Delete “${s.dialog.title}” forever?`, text: project.gone[s.gone]?.shared ? `This removes its whole history from this computer. It cannot be undone. ${base(project.folders[0])} is not changed.` : 'This removes the doc and its whole history from this computer. It cannot be undone.' }
     const chat = project.bots[at[0]].chats[at[1]]
     return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Hutling.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: `Files it changed stay as they are. ${agentOf(project.bots[at[0]])} keeps its own copy of the chat.` }

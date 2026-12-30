@@ -12,7 +12,7 @@ import { ProjectStore } from '../src/projectStore.ts'
 export type Workspace = {
     /** 这次测试专用的临时目录，下面几个都在它里面 */
     root: string
-    /** 相当于 ~/.agent-home，一开始不存在，和第一次使用时一样 */
+    /** 相当于 ~/.hutling，一开始不存在，和第一次使用时一样 */
     dataDir: string
     /** 相当于用户的代码文件夹 */
     app: string

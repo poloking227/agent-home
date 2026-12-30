@@ -447,12 +447,12 @@ export function App() {
                     <div className="h-13 shrink-0 [-webkit-app-region:drag]" />
                     {loadFailed?.kind === 'projects' && (
                         <EmptyState title="Your projects could not be loaded" action="Try again" onAction={() => void loadProjects()}>
-                            They are still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            They are still on this computer. Check that you can open the .hutling folder in your home folder.
                         </EmptyState>
                     )}
                     {loadFailed?.kind === 'project' && project && (
                         <EmptyState title="This project could not be loaded" action="Try again" onAction={() => void openProject(project, loadFailed.botId)}>
-                            It is still on this computer. Check that you can open the .agent-home folder in your home folder.
+                            It is still on this computer. Check that you can open the .hutling folder in your home folder.
                         </EmptyState>
                     )}
                     {projects?.length === 0 && (
