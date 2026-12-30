@@ -1,6 +1,6 @@
 # packages/ 开发说明
 
-Agent Home 的源码都在这里，是一个 pnpm workspace，分为三个子包。统一使用 TypeScript，配置继承根目录的 [tsconfig.base.json](../tsconfig.base.json)。
+Hutling 的源码都在这里，是一个 pnpm workspace，分为三个子包。统一使用 TypeScript，配置继承根目录的 [tsconfig.base.json](../tsconfig.base.json)。
 
 ## 子包职责
 

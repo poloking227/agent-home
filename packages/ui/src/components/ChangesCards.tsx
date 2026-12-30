@@ -157,7 +157,7 @@ function describeProblem({ problem, path = '' }: NonNullable<ChangesItem['proble
         case 'changed':
             return redo ? `${name} has changed since it was undone, so nothing was redone.` : `${name} has changed since this turn, so nothing was undone. Undo the later turns first, or ask the bot to do it.`
         case 'notKept':
-            return `Agent Home did not keep a copy of ${name}, so nothing was undone.`
+            return `Hutling did not keep a copy of ${name}, so nothing was undone.`
         case 'busy':
             return 'A bot is still working here. Wait until it finishes, then try again.'
         case 'failed':

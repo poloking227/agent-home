@@ -50,7 +50,7 @@ test('a memory update in a project without docs says word for word what was trie
     const update = (memory: string): string => note(brief({ memory: '- Old.' }), notes({ memory }))
     assert.equal(
         update('- New.'),
-        '[Sent by the Agent Home app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
+        '[Sent by the Hutling app, not typed by the user] The project memory has changed. This is all of it, and it replaces every earlier version, including the one you may have been given when this chat started. ' +
             'These are short facts and rules for every chat in this project. The user wrote them, except the lines marked with [bot: a name] after the time: the bot with that name wrote those. ' +
             'Each line starts with the time it was last changed. If two lines disagree, follow the one with the later time; a line without a time counts as the oldest.\n\n' +
             '<project_memory>\n- New.\n</project_memory>\n\n' +
@@ -62,7 +62,7 @@ test('a memory update in a project without docs says word for word what was trie
     )
     assert.equal(
         update(''),
-        '[Sent by the Agent Home app, not typed by the user] The project memory has changed. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started. ' +
+        '[Sent by the Hutling app, not typed by the user] The project memory has changed. It is empty now. Nothing from earlier versions applies any more, including the version you may have been given when this chat started. ' +
             'Do not reply to this note. The message from the user follows.',
     )
 })
@@ -106,8 +106,8 @@ test('a changed list of docs says where they are and to read changed ones again'
 
 test('memory and docs that changed together go in one note', () => {
     const update = brief({ memory: '- Old.', docs: RELEASE }).update({ memory: '- New.', docs: COUPON })
-    assert.match(update?.note ?? '', /^\[Sent by the Agent Home app[^]*<project_docs>[^]*<project_memory>[^]*use this order[^]*The message from the user follows\.$/)
-    assert.equal(update?.note.match(/Sent by the Agent Home app/g)?.length, 1)
+    assert.match(update?.note ?? '', /^\[Sent by the Hutling app[^]*<project_docs>[^]*<project_memory>[^]*use this order[^]*The message from the user follows\.$/)
+    assert.equal(update?.note.match(/Sent by the Hutling app/g)?.length, 1)
     assert.equal(update?.note.match(/use this order/g)?.length, 1)
     assert.deepEqual(update?.events, [{ type: 'memory_updated' }, { type: 'docs_updated' }])
 })
@@ -456,7 +456,7 @@ test('an agent hears which files the user put back, and which they brought back 
     // 没有文件可说的，也不说
     assert.equal(revertedNote([{ files: [], undone: true }]), undefined)
     const undone = revertedNote([{ files: ['/shop/a.ts', '/shop/b.ts'], undone: true }, { files: ['/shop/b.ts'], undone: true }]) ?? ''
-    assert.match(undone, /^\[Sent by the Agent Home app, not typed by the user\] The user undid/)
+    assert.match(undone, /^\[Sent by the Hutling app, not typed by the user\] The user undid/)
     assert.match(undone, /are gone:\n- \/shop\/a\.ts\n- \/shop\/b\.ts\n\n/)
     assert.doesNotMatch(undone, /brought back/)
     const both = revertedNote([{ files: ['/shop/a.ts'], undone: true }, { files: ['/shop/c.ts'], undone: false }]) ?? ''

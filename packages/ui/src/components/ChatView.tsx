@@ -507,7 +507,7 @@ function ChatItemView({ item, botName, streaming, onChoosePermission }: ChatItem
 /** 一轮对话没有正常结束时，聊天记录里显示的提示 */
 const NOTICE_TEXT: Record<Extract<ChatItem, { kind: 'notice' }>['reason'], string> = {
     cancelled: 'Turn stopped',
-    interrupted: 'Agent Home was closed before this turn finished',
+    interrupted: 'Hutling was closed before this turn finished',
     error: 'Something went wrong and the turn ended',
     max_tokens: 'The reply was too long and was cut off',
     max_turn_requests: 'The turn ended because it reached the request limit',

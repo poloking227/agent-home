@@ -1,6 +1,6 @@
 # 参与贡献
 
-欢迎提 issue 和 PR。这份文档写给想给 Agent Home 提交代码的人。
+欢迎提 issue 和 PR。这份文档写给想给 Hutling 提交代码的人。
 
 ## 开始之前
 

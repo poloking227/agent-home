@@ -57,7 +57,7 @@ export function AgentPicker({ agents, value, onChange }: AgentPickerProps) {
             </div>
             {chosen && !chosen.path && (
                 <p role="status" className="mt-2 text-control wrap-anywhere text-ink-2 [&_code]:font-mono [&_code]:text-code [&_code]:select-text">
-                    Install it with {installHelp(value)}, then {isWindows() ? 'restart Agent Home' : 'open this window again'}.
+                    Install it with {installHelp(value)}, then {isWindows() ? 'restart Hutling' : 'open this window again'}.
                 </p>
             )}
         </>

@@ -41,7 +41,7 @@ export function SkillPicker({ projectId, skills: { chosen, installed, searched }
     if (installed.length === 0) {
         return (
             <Dialog title="No skills on this computer" width="max-w-100" onClose={onClose}>
-                <p className="mt-1.5 text-ink-2">Agent Home looks in {describeSearched(searched)}. Install a skill there, then open this window again.</p>
+                <p className="mt-1.5 text-ink-2">Hutling looks in {describeSearched(searched)}. Install a skill there, then open this window again.</p>
                 <div className="mt-5 flex justify-end">
                     <DialogButton onClick={onClose}>Close</DialogButton>
                 </div>

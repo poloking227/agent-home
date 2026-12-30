@@ -120,7 +120,7 @@ async function listMcpServers(command: string, cwd: string, env: NodeJS.ProcessE
 export function explainGone(details: string): string | undefined {
     const [, before, now] = /Cannot change this thread's model provider from `([^`]+)` to `([^`]+)`/.exec(details) ?? []
     if (!before || !now) return undefined
-    return `This chat was started with the model provider \`${before}\`, and Codex now uses \`${now}\`. Codex cannot change the provider of an existing chat. You can still read it here. To continue it, switch Codex back to \`${before}\` and reopen Agent Home.`
+    return `This chat was started with the model provider \`${before}\`, and Codex now uses \`${now}\`. Codex cannot change the provider of an existing chat. You can still read it here. To continue it, switch Codex back to \`${before}\` and reopen Hutling.`
 }
 
 export const codex: AgentDriver = {

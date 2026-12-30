@@ -10,7 +10,7 @@
  * - codex-acp：项目依赖里的一个 Node 程序，负责把 Codex 包装成 ACP 协议。
  *   它不自带 Codex（pnpm-workspace.yaml 的 ignoredOptionalDependencies 禁止了下载），
  *   而是通过环境变量 CODEX_PATH 找到用户装的那个。
- * - 本脚本：扮演 ACP 的"客户端"，也就是以后 Agent Home 所处的位置。
+ * - 本脚本：扮演 ACP 的"客户端"，也就是以后 Hutling 所处的位置。
  *
  * 用法（在仓库根目录执行）：
  *   pnpm --filter @agent-home/core acp:smoke [选项] [要发的消息]

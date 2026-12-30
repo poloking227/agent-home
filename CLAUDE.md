@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Agent Home 是一个桌面 App（macOS + Windows），把本地的 coding agent（Claude Code、Codex、Gemini CLI 等）接进来，在统一的窗口里聊天。技术栈：Electron + React + TypeScript，pnpm workspace。
+Hutling（开发代号 agent-home，仓库、包名和代码里用的是代号）是一个桌面 App（macOS + Windows），把本地的 coding agent（Claude Code、Codex、Gemini CLI 等）接进来，在统一的窗口里聊天。技术栈：Electron + React + TypeScript，pnpm workspace。
 
 本文件是全仓库通用的规则。更具体的规则写在子目录的 CLAUDE.md 里，在那个目录下工作时会一起生效：
 

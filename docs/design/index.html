@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Agent Home 界面设计稿</title>
+<title>Hutling 界面设计稿</title>
 <!--
-    Agent Home 的全部界面设计稿，用浏览器直接打开。不引用外部资源，断网也能看。
+    Hutling 的全部界面设计稿，用浏览器直接打开。不引用外部资源，断网也能看。
 
     文件分成四块，按顺序往下找：
       1. 产品的样式    和 packages/ui 里的代码一致，都写在 .app 下面。颜色的名字和 styles.css 相同，改了要两边一起改
@@ -632,7 +632,7 @@ body { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 1
 </head>
 <body>
 <nav class="doc-nav" id="nav" aria-label="目录">
-    <div class="doc-name">Agent Home 设计稿</div>
+    <div class="doc-name">Hutling 设计稿</div>
     <div class="doc-links" id="links"></div>
 </nav>
 <main class="doc-page" id="page" tabindex="-1"></main>
@@ -733,7 +733,7 @@ const ask = (title, more = {}) => ({ kind: 'permission', title, ...more })
 const notice = (reason) => ({ kind: 'notice', reason })
 const NOTICE = {
     cancelled: 'Turn stopped',
-    interrupted: 'Agent Home was closed before this turn finished',
+    interrupted: 'Hutling was closed before this turn finished',
     error: 'Something went wrong and the turn ended',
     max_tokens: 'The reply was too long and was cut off',
     max_turn_requests: 'The turn ended because it reached the request limit',
@@ -911,7 +911,7 @@ const UNDO_PROBLEM = {
     changed: (name) => `${name} has changed since this turn, so nothing was undone. Undo the later turns first, or ask the bot to do it.`,
     redoChanged: (name) => `${name} has changed since it was undone, so nothing was redone.`,
     busy: () => 'A bot is still working here. Wait until it finishes, then try again.',
-    notKept: (name) => `Agent Home did not keep a copy of ${name}, so nothing was undone.`,
+    notKept: (name) => `Hutling did not keep a copy of ${name}, so nothing was undone.`,
     failed: () => 'The changes could not be undone. Check that you can edit the files in this folder, then try again.',
 }
 const pathText = (path) => { const at = path.lastIndexOf('/') + 1; return `<span class="path" title="${esc(path)}"><span class="cut">${esc(path.slice(0, at))}</span><span class="cut">${esc(path.slice(at))}</span></span>` }
@@ -1150,7 +1150,7 @@ const DOC_PROBLEM = {
     reserved: 'This title cannot be used as a file name. Choose another one.',
     taken: 'Another doc already has this title.',
     failed: 'This doc could not be saved. Try again.',
-    encoding: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
+    encoding: 'This doc was changed outside Hutling and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.',
     unkept: 'This doc could not be saved, because the version it replaces could not be kept in the history first. Check that you can open the .agent-home folder in your home folder, then try again.',
     changed: `This doc has changed since you opened it. Saving now replaces that version, but you can still restore it from the history.<span class="choices"><button class="text-btn" ${act('saveAnyway')}>Save anyway</button><button class="text-btn" ${act('dropMine')}>Discard my changes</button></span>`,
 }
@@ -1303,13 +1303,13 @@ function historyPage(s) {
     const { gone } = s.projects[s.p], deleted = s.docs === 'gone' ? gone[s.gone] : null, { title, history } = deleted ?? docOf(s.projects[s.p], s.doc)
     const top = deleted ? goneTop(title, `<button class="btn s13 bad" ${act('askForever', title)}>Delete forever</button><button class="btn s13" ${act('restore', history.length)}>Restore</button>`) : historyTop(title, s.doc)
     const away = deleted?.away && esc(deleted.away)
-    const say = away ? `Not in ${away} now. It may be on another branch, or someone deleted it. Bots can no longer read it. Restore puts it back in ${away}.` : deleted ? `${deletedText(deleted)}. Bots can no longer read it.` : 'Every save by you or a bot is kept here, and so are changes made outside Agent Home. Open one to see what changed.'
+    const say = away ? `Not in ${away} now. It may be on another branch, or someone deleted it. Bots can no longer read it. Restore puts it back in ${away}.` : deleted ? `${deletedText(deleted)}. Bots can no longer read it.` : 'Every save by you or a bot is kept here, and so are changes made outside Hutling. Open one to see what changed.'
     return `<main class="main">${top}<div class="scroll"><div class="col"><div><p class="t2">${say}</p>${s.problem ? `<p class="s13 bad" style="margin-top:8px" role="alert">${RESTORE_PROBLEM[s.problem](title)}</p>` : ''}</div>
         <div class="mem-list">${history.map((_, i) => history.length - i).map((n) => changeRow(history, n, { open: s.opened[n], gone: Boolean(deleted), cls: s.hover === `change,${n}` ? 'is-hover' : '' })).join('')}</div></div></div></main>`
 }
 
 /** away 是团队的一篇，现在的代码里没有它，值是仓库的名字。可能只是切到了别的分支，所以不能说删掉了 */
-const deletedText = ({ deleted, away }) => (away ? `Not in ${esc(away)} now` : deleted ? `Deleted ${deleted}` : 'Deleted outside Agent Home')
+const deletedText = ({ deleted, away }) => (away ? `Not in ${esc(away)} now` : deleted ? `Deleted ${deleted}` : 'Deleted outside Hutling')
 const goneRow = (doc, i, cls = '') => `<div class="mem-row draft ${cls}"><button ${act('openGone', i)}><span class="grow cut">${esc(doc.title)}</span><span class="when">${deletedText(doc)}</span></button></div>`
 /** 删掉的文档，最近删的在前。最后一篇也没有了就回到文档列表，所以不会是空的 */
 const goneList = ({ gone }) => `<main class="main">${goneTop('Deleted docs')}<div class="scroll"><div class="col"><p class="t2">Bots can no longer read these docs. Open one to see its history, restore it, or delete it forever.</p><div class="mem-list">${gone.map((doc, i) => goneRow(doc, i)).join('')}</div></div></div></main>`
@@ -1340,7 +1340,7 @@ const SKILL_FOLDERS = '.agents/skills, .codex/skills, .claude/skills and .gemini
 /** none 是这台电脑上一个也没有 */
 function skillDialog({ picked, find = '', failure, none }) {
     const words = find.trim().toLowerCase(), shown = INSTALLED.filter(({ name, about }) => `${name} ${about}`.toLowerCase().includes(words))
-    if (none) return `<div class="dialog small" role="dialog" aria-label="Choose skills"><h2>No skills on this computer</h2><p class="say">Agent Home looks in ${SKILL_FOLDERS}. Install a skill there, then open this window again.</p><div class="foot"><button class="btn" ${act('close')}>Close</button></div></div>`
+    if (none) return `<div class="dialog small" role="dialog" aria-label="Choose skills"><h2>No skills on this computer</h2><p class="say">Hutling looks in ${SKILL_FOLDERS}. Install a skill there, then open this window again.</p><div class="foot"><button class="btn" ${act('close')}>Close</button></div></div>`
     return `<div class="dialog pick" role="dialog" aria-label="Choose skills"><h2>Choose skills</h2><p class="tip">From ${SKILL_FOLDERS}.</p><input class="input" data-field="find" value="${esc(find)}" placeholder="Search ${INSTALLED.length} skills" aria-label="Search skills">
         <div class="list">${shown.map((item) => skillChoice(item, picked.includes(item.name))).join('') || `<p class="none">No skills match “${esc(find.trim())}”.</p>`}</div>
         ${failure ? '<p class="problem" role="alert">Your choice could not be saved. Try again.</p>' : ''}
@@ -1581,8 +1581,8 @@ function pullPane(s, prs, chat) {
 
 /** 看不了的原因，整页说明。登录由 gh 自己处理，App 碰不到密码 */
 const PR_SETUP = {
-    'no-gh': { title: 'Install the GitHub CLI first', error: 'Agent Home reads pull requests with gh, GitHub’s own command line tool. Install it with `brew install gh`, then run `gh auth login` in a terminal.' },
-    'signed-out': { title: 'Sign in to GitHub first', error: 'Run `gh auth login` in a terminal and sign in there, then try again. Agent Home never sees your password.' },
+    'no-gh': { title: 'Install the GitHub CLI first', error: 'Hutling reads pull requests with gh, GitHub’s own command line tool. Install it with `brew install gh`, then run `gh auth login` in a terminal.' },
+    'signed-out': { title: 'Sign in to GitHub first', error: 'Run `gh auth login` in a terminal and sign in there, then try again. Hutling never sees your password.' },
     failed: { title: 'Pull requests could not be loaded', text: 'GitHub could not be reached. Check your connection, then try again.' },
 }
 const prSetup = (why) => empty({ ...PR_SETUP[why], button: 'Try again', action: act('reloadPulls') })
@@ -1727,7 +1727,7 @@ const deleteDialog = ({ what, title, text, tip, failed, problem = `The ${what} c
     ${failed ? `<p class="problem" role="alert">${problem}</p>` : ''}${foot({ main: `<button class="btn danger" ${act('remove')}>Delete ${what}</button>` })}</div>`
 
 function deleteContent(s) {
-    const project = s.projects[s.p], { what, at, failed } = s.dialog, rest = 'from Agent Home. It cannot be undone. Your folders are not touched.'
+    const project = s.projects[s.p], { what, at, failed } = s.dialog, rest = 'from Hutling. It cannot be undone. Your folders are not touched.'
     if (what === 'project') return { what, failed, title: `Delete “${project.name}”?`, text: `This removes the project with its bots, chats, memory, docs and list of skills ${rest}` }
     if (what === 'bot') {
         const { name, chats } = project.bots[s.b], n = chats.length
@@ -1736,7 +1736,7 @@ function deleteContent(s) {
     if (what === 'doc') return { what, failed, problem: 'The doc could not be deleted. It has to be kept in its history first. Check that you can open the .agent-home folder in your home folder, then try again.', title: `Delete “${docOf(project, s.dialog.title).title}”?`, text: `Bots in this project can no longer read it.${docOf(project, s.dialog.title).shared ? ' It is shared, so it is also gone for everyone else once this change is committed.' : ''} You can restore it later from Deleted docs.${hasDraft(project, s.dialog.title) ? ' Your unsaved changes to it will be lost.' : ''}` }
     if (what === 'forever') return { what, failed, problem: 'The doc could not be deleted. Try again, or check whether it is back in your docs.', title: `Delete “${s.dialog.title}” forever?`, text: project.gone[s.gone]?.shared ? `This removes its whole history from this computer. It cannot be undone. ${base(project.folders[0])} is not changed.` : 'This removes the doc and its whole history from this computer. It cannot be undone.' }
     const chat = project.bots[at[0]].chats[at[1]]
-    return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Agent Home.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: `Files it changed stay as they are. ${agentOf(project.bots[at[0]])} keeps its own copy of the chat.` }
+    return { what, failed, title: 'Delete this chat?', text: `“${chat.title}” will be removed from Hutling.${chat.running ? ' It is still running and will be stopped.' : ''} This cannot be undone.`, tip: `Files it changed stay as they are. ${agentOf(project.bots[at[0]])} keeps its own copy of the chat.` }
 }
 
 /** 写了还没保存就点 Cancel。title 是原来的标题，新建的没有 */
@@ -1845,7 +1845,7 @@ const COUPON_HISTORY = (() => {
     return [
         { text: COUPON_RULES, when: 'Dec 23, 2026, 3:30 PM' },
         { text: v5, when: 'Dec 20, 2026, 2:37 PM' },
-        { text: v4, when: 'Dec 15, 2026, 11:02 AM', by: 'Outside Agent Home' },
+        { text: v4, when: 'Dec 15, 2026, 11:02 AM', by: 'Outside Hutling' },
         { text: v3, when: 'Dec 8, 2026, 9:15 AM' },
         { title: 'Coupons', text: v3, when: 'Dec 2, 2026, 4:51 PM' },
         { title: 'Coupons', text: v1, when: 'Dec 2, 2026, 10:24 AM' },
@@ -1864,7 +1864,7 @@ const SHOP_GONE = [
         { title: 'Holiday sale plan', text: 'The sale runs from December 26 to January 2.\n\n- 20% off everything except gift cards.\n- Free shipping on orders of $40 or more.', when: 'Dec 11, 2026, 1:48 PM' },
         { title: 'Holiday sale plan', text: 'The sale runs from December 26 to December 31.\n\n- 15% off everything.', when: 'Dec 4, 2026, 5:20 PM' },
     ] },
-    { title: 'Old checkout notes', history: [{ title: 'Old checkout notes', text: 'The old checkout had four steps.', when: 'Dec 1, 2026, 9:40 AM', by: 'Outside Agent Home' }] },
+    { title: 'Old checkout notes', history: [{ title: 'Old checkout notes', text: 'The old checkout had four steps.', when: 'Dec 1, 2026, 9:40 AM', by: 'Outside Hutling' }] },
 ]
 
 /** 这台电脑上的 Skill，名字和说明都是 Skill 自己写的。真实的由 App 去这几个目录里找，没写的是第一个 */
@@ -2399,7 +2399,7 @@ const SCREENS = [
     { id: 'doc-title', title: '标题不能用', code: ['DocEditor', 'DocHeader'], note: '点 Save 以后在标题下面说明，写好的内容都还在。另外两种情况是标题里有斜杠、冒号、问号这些不能当文件名的字符，以及 Windows 保留的名字，比如 con。标题不分大小写，因为 macOS 和 Windows 的文件名都不分。', make: () => docs('edit', { doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Release Checklist', text: 'Check the store listings after every release.', problem: 'taken' } }) },
     { id: 'doc-unsaved', title: '没保存就离开', code: ['DocList'], note: '去看别的文档、Bot 或者会话，写了一半的都还在，在列表里标出来，点开接着写。每篇各留一份，所以可以边看一篇边写另一篇。和没发出去的消息一样，关掉 App 就没了。', make: () => docs('list', {}, (s) => { s.projects[0].drafts = { '': { title: 'Gift cards', text: '## How they work' }, 'Coupon rules': { title: 'Coupon rules', text: NEW_RULES } } }) },
     { id: 'doc-discard', title: '放弃修改', code: ['DocEditor', 'Dialog'], note: '改了以后点 Cancel 才会问，没改就直接回去。文档可能写了很久，所以不像记忆那样直接丢掉。按 Esc 只关这个窗口，不会丢内容。', make: () => editRules({ dialog: { kind: 'discard' } }) },
-    { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，Bot、用户或者别的程序改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Agent Home after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。点 Save anyway 时，先把那边的存进历史再盖掉，所以两份都在；点 Discard my changes 的话，自己没保存的那份就没有了，和点 Cancel 再放弃一样。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
+    { id: 'doc-changed', title: '文件在别处被改过', code: ['DocEditor', 'DocHeader'], note: '打开以后，Bot、用户或者别的程序改了这个文件，或者把它删了（删了的写成 This doc was deleted outside Hutling after you opened it. Saving now creates it again.）。这时不保存，由用户选留哪一份：Save anyway 用自己写的，Discard my changes 换成那边的。点 Save anyway 时，先把那边的存进历史再盖掉，所以两份都在；点 Discard my changes 的话，自己没保存的那份就没有了，和点 Cancel 再放弃一样。', make: () => editRules({ docOutside: COUPON_RULES.replace('$12', '$20') }, { problem: 'changed' }) },
     { id: 'doc-save-failed', title: '保存失败', code: ['DocEditor', 'DocHeader'], note: '写好的内容还在，可以直接再点一次。如果是因为原来的那一版存不进历史，会写明原因，这时文件也没有动。', make: () => editRules({}, { problem: 'failed' }) },
     { id: 'doc-delete', title: '删除一篇', code: ['DocList', 'DeleteDialog'], note: '在列表里点那一行右边的删除按钮。删掉的可以从 Deleted docs 找回。文档比记忆长，也可能有没保存的内容，所以仍然先确认。这一篇有没保存的内容时，多写一句 Your unsaved changes to it will be lost. 删之前要先把它存进历史，存不进去就不删，窗口不关，写明原因。', make: () => docs('list', { dialog: { kind: 'delete', what: 'doc', title: 'Checkout page design' } }) },
     { id: 'doc-not-loaded', title: '列表读不出来', code: ['DocList', 'EmptyState'], note: '不能显示成“还没有文档”，用户会以为全没了。', make: () => docs('failed') },
@@ -2409,7 +2409,7 @@ const SCREENS = [
     { id: 'doc-bot-history', title: '历史里 Bot 改的', code: ['DocHistory'], note: '名字是哪个 Bot，后面是它写的说明，不再是改动的第一行。名字是它改的时候叫的，以后改名或者删掉这个 Bot，历史里不变。在聊天里点 View changes 进来，就是这个样子。', make: () => updatedDoc({ c: -1, docs: 'history', doc: 'Coupon rules', opened: { 7: { shown: [] } } }) },
     { id: 'doc-skipped', title: '新会话没带上文档', code: ['Composer'], note: '文档的列表读不出来时，会话照样能开始，在输入框上面说明，发出消息后消失。记忆也读不出来的话，写成一句 Memory and docs could not be loaded。', make: () => state({ c: -1 }, (s) => { const bot = shop(s)[1]; bot.page = { title: 'New chat', items: [], status: 'ready', ...settingsOf(bot), notice: 'Docs could not be loaded, so this chat started without them.' } }) },
 
-    { id: 'doc-shared', title: '和团队共享', code: ['DocList'], note: '和记忆一样分两组，移上去可以挪到另一边。团队的放在代码仓库里，标题在两组之间也不能重复。点开以后，右上角的日期前面写着 Shared。Bot 新写的放团队的，你说了是自己用的，或者只和这台电脑有关的，才放自己的。以前的版本仍然只在这台电脑上，仓库里有 git；拉下来的别人的修改，在历史里写成 Outside Agent Home。', make: () => team({ c: -1, docs: 'list', hover: 'doc,1' }) },
+    { id: 'doc-shared', title: '和团队共享', code: ['DocList'], note: '和记忆一样分两组，移上去可以挪到另一边。团队的放在代码仓库里，标题在两组之间也不能重复。点开以后，右上角的日期前面写着 Shared。Bot 新写的放团队的，你说了是自己用的，或者只和这台电脑有关的，才放自己的。以前的版本仍然只在这台电脑上，仓库里有 git；拉下来的别人的修改，在历史里写成 Outside Hutling。', make: () => team({ c: -1, docs: 'list', hover: 'doc,1' }) },
     { id: 'doc-shared-new', title: '写一篇团队的', code: ['DocEditor'], note: '在哪一组点的 New doc 就放在哪边，标题下面写明。点 Save 才写进仓库的文件夹，提交由你或者 Bot 来做，App 不自动提交。', make: () => team({ c: -1, docs: 'edit', doc: '' }, (s) => { s.projects[0].drafts[''] = { title: 'Gift cards', text: '## How they work\n\nA gift card is paid for like any other product.', shared: true } }) },
     { id: 'doc-shared-delete', title: '删除团队的一篇', code: ['DeleteDialog'], note: '多写一句：提交以后，别人那里也没有了。自己这边仍然能从 Deleted docs 找回。', make: () => team({ c: -1, docs: 'list', dialog: { kind: 'delete', what: 'doc', title: 'Coupon rules' } }) },
     { id: 'doc-shared-moved', title: '挪到团队的以后', code: ['DocList'], note: '和记忆一样，马上挪过去，不弹窗确认：这时只是在文件夹里多了一个文件，提交之前别人看不到。那一篇跳到了另一组，所以在原来的地方说明，可以撤销。修改日期和以前的版本都不变，没保存的内容也还在。文件换了地方，所以已有的会话下次发消息时会收到新的列表。', make: () => team({ c: -1, docs: 'list', docMoved: { key: 'Release checklist', title: 'Release checklist', shared: true } }, (s) => { s.projects[0].docs = [...s.projects[0].docs.map((doc) => ({ ...doc, shared: true })), OWN_DOC] }) },
@@ -2425,7 +2425,7 @@ const SCREENS = [
             saved('doc', 'edited', { title: doc.title, note: RAISED, added: 1, removed: 1, n: 7, place: 'shared' }), saved('doc', 'created', { title: own.title, note: 'How to start the test shop', added: 4, n: 1, place: 'mine' }),
             reply('<p>Coupons now need an order of $15 or more, and the shared coupon rules say so too. How to start the test shop is in a doc that only you have.</p>'))
     }) },
-    { id: 'doc-history', title: '修改历史', code: ['DocHistory', 'DocHeader'], note: '在看一篇的页面点 History。每次修改一行，最新的在最上面：谁改的，加减了几行，什么时候改的。名字后面是改动的第一行（Bot 改的是它自己写的说明），不用逐个点开就认得出是哪一次；只减了几行的写成 Removed “…”。改了标题、恢复出来的和第一版，这里改成说明。同一分钟里存过几次的，时间带上秒，否则分不清。在 App 外面改的写成 Outside Agent Home，下次打开、保存或删除这一篇时才补记，中间改过几次的话只留最后的样子。标题和正文都没变的保存不算。', make: () => docs('history', { doc: 'Coupon rules', hover: 'change,5' }) },
+    { id: 'doc-history', title: '修改历史', code: ['DocHistory', 'DocHeader'], note: '在看一篇的页面点 History。每次修改一行，最新的在最上面：谁改的，加减了几行，什么时候改的。名字后面是改动的第一行（Bot 改的是它自己写的说明），不用逐个点开就认得出是哪一次；只减了几行的写成 Removed “…”。改了标题、恢复出来的和第一版，这里改成说明。同一分钟里存过几次的，时间带上秒，否则分不清。在 App 外面改的写成 Outside Hutling，下次打开、保存或删除这一篇时才补记，中间改过几次的话只留最后的样子。标题和正文都没变的保存不算。', make: () => docs('history', { doc: 'Coupon rules', hover: 'change,5' }) },
     { id: 'doc-history-diff', title: '展开一次修改', code: ['DocHistory', 'DiffView'], note: '点一行就在它下面展开，可以同时展开几行。绿底和加号是加的，红底和减号是减的，左边两列是旧的和新的行号，复制时只带走文字。没改的行只留改动前后各 3 行，其余的收起来，点了再展开。改过的行再按词比一次，改了的词底色更深：中文一段就是一行，只按行比的话，整段都会标成改过。', make: () => docs('history', { doc: 'Coupon rules', opened: { 6: { shown: [] } } }) },
     { id: 'doc-history-compare', title: '和别的版本比', code: ['DocHistory', 'DiffView'], note: '默认和上一版比，可以换成任意一版。和 Current version 比，看到的就是恢复以后会怎么变：绿的会回来，红的会去掉。点 Restore this version 马上恢复，不弹窗确认，因为现在这一版也在历史里。只换正文，标题不变，然后回到看的页面。最新的一版不用恢复，那里写着 Current version。', make: () => docs('history', { doc: 'Coupon rules', opened: { 3: { base: 6, shown: [] } } }) },
     { id: 'doc-history-first', title: '只有一个版本', code: ['DocHistory'], note: '没有别的版本可以比，也不用恢复，所以没有那一排，直接是全文。', make: () => docs('history', { doc: 'Release checklist', opened: { 1: { shown: [] } } }) },
@@ -2567,7 +2567,7 @@ function keep(doc, title, text, more = {}) {
     return { ...rest, title, text, when: 'Dec 24, 2026', history: same ? doc.history : [{ title, text, when: 'Dec 24, 2026, 4:02 PM', ...more }, ...doc.history] }
 }
 /** 文件在别处被改过的话，先把那边的存进历史，再盖上去 */
-const keepOutside = (doc) => (s.docOutside ? keep(doc, doc.title, s.docOutside, { when: 'Dec 24, 2026, 3:47 PM', by: 'Outside Agent Home' }) : doc)
+const keepOutside = (doc) => (s.docOutside ? keep(doc, doc.title, s.docOutside, { when: 'Dec 24, 2026, 3:47 PM', by: 'Outside Hutling' }) : doc)
 
 /** 刚开好的 PR，记在项目和这个会话上，检查跟着开始跑 */
 function opened({ key, into, title, draft }, git) {
@@ -2993,7 +2993,7 @@ const PAGES = [
     ].join('') },
     { id: 'dialog', group: '组件', title: '对话框', code: ['Dialog', 'DeleteDialog'], note: '盖住整个窗口，背景变暗。按 Esc 可以关掉，点背景不会关，免得误点丢掉填了一半的内容。保存和删除成功才关，失败就在窗口里说明。', body: () => [
         specs('填写用的，宽 520', '取消在左，主按钮在右；删除单独放在最左边，离主按钮远一些。', [spec('项目设置', projectDialog(editProject(samples()[0])), 'wide')]),
-        specs('确认删除，宽 400', '标题写明删的是哪个，正文写明会一起删掉什么、不会动什么。', [spec('删除会话', deleteDialog({ what: 'chat', title: 'Delete this chat?', text: '“Add a coupon page to the shop” will be removed from Agent Home. This cannot be undone.', tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' })), spec('删除失败', deleteDialog({ what: 'bot', title: 'Delete “Frontend”?', text: 'This removes the bot and its 3 chats from Agent Home. It cannot be undone. Your folders are not touched.', failed: true }))]),
+        specs('确认删除，宽 400', '标题写明删的是哪个，正文写明会一起删掉什么、不会动什么。', [spec('删除会话', deleteDialog({ what: 'chat', title: 'Delete this chat?', text: '“Add a coupon page to the shop” will be removed from Hutling. This cannot be undone.', tip: 'Files it changed stay as they are. Codex keeps its own copy of the chat.' })), spec('删除失败', deleteDialog({ what: 'bot', title: 'Delete “Frontend”?', text: 'This removes the bot and its 3 chats from Hutling. It cannot be undone. Your folders are not touched.', failed: true }))]),
     ].join('') },
     { id: 'message', group: '组件', title: '聊天记录', code: ['ChatView', 'Markdown', 'ThoughtBlock', 'ToolCallRow', 'PermissionCard', 'SavedRows'], note: '用户的消息靠右，有底色；agent 的回复靠左，没有底色，因为它最长，要最好读。其余的都比回复轻。', body: () => [
         specs('用户的消息', '按原文显示，不解析 Markdown。', [spec('最宽 560', '<div style="display:flex;flex-direction:column"><div class="user">Show an error when the code has expired.</div></div>', 'wide')]),
@@ -3099,8 +3099,8 @@ const PAGES = [
 const statusOf = (screen) => screen.status ?? 'done'
 const note = (screen) => (statusOf(screen) === 'done' ? '' : `<small>${STATUS[statusOf(screen)]}</small>`)
 const card = (screen) => `<div class="doc-card"><div class="doc-thumb" inert><div class="app win" lang="en">${windowHtml(screen.make())}</div></div><a href="#${screen.id}">${screen.title}${note(screen)}</a></div>`
-const overview = () => `<div class="doc-head"><h1>Agent Home 界面设计稿</h1></div>
-    <p class="doc-say">Agent Home 的全部界面都在这里，共 ${SCREENS.length} 个画面。点开任意一个可以放大、可以操作，键盘左右键翻页。配色和尺寸的规则见 <a href="../DESIGN.md">DESIGN.md</a>，产品的概念见 <a href="../PRODUCT.md">PRODUCT.md</a>。</p>
+const overview = () => `<div class="doc-head"><h1>Hutling 界面设计稿</h1></div>
+    <p class="doc-say">Hutling 的全部界面都在这里，共 ${SCREENS.length} 个画面。点开任意一个可以放大、可以操作，键盘左右键翻页。配色和尺寸的规则见 <a href="../DESIGN.md">DESIGN.md</a>，产品的概念见 <a href="../PRODUCT.md">PRODUCT.md</a>。</p>
     <div class="doc-bar">${theme()}</div>
     <section class="doc-group"><h2>每个画面是什么状态</h2>${table(['状态', '意思'], [[`<span class="doc-tag">${STATUS.done}</span>`, '和代码一致。改了界面，要在同一个 PR 里改这里'], [`<span class="doc-tag">${STATUS.review}</span>`, '新设计，等人确认，还不能照着写代码'], [`<span class="doc-tag">${STATUS.plan}</span>`, '以后的想法，只用来确认布局放得下']])}</section>
     <section class="doc-group"><h2>要改界面时</h2><ol class="doc-steps"><li>先在这个文件里画出来，状态写“待确认”。除了正常的样子，空的、加载中、出错、内容很多时也要画</li><li>人同意以后再写代码</li><li>做完和这里逐个对照，把状态改成“已实现”</li></ol></section>
@@ -3135,7 +3135,7 @@ function show() {
         draw()
         fit()
     }
-    document.title = `${current?.title ?? '概览'} · Agent Home 设计稿`
+    document.title = `${current?.title ?? '概览'} · Hutling 设计稿`
     links.querySelector('[aria-current]')?.removeAttribute('aria-current')
     const here = links.querySelector(`[href="#${current?.id ?? 'overview'}"]`)
     here.setAttribute('aria-current', 'page')

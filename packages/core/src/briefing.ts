@@ -193,7 +193,7 @@ function updateNote(
     if (saving === 'none') changes.push('You can no longer change the project memory or docs: the agent_home tools are not available. If something should be saved, tell the user.')
     // 都清空了就没有冲突可说
     const rules = memory || docs || skills ? `\n\n${conflictOrder}\n\n` : ' '
-    return `[Sent by the Agent Home app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
+    return `[Sent by the Hutling app, not typed by the user] ${changes.join('\n\n')}${rules}${skills ? `${SKILL_REMINDER} ` : ''}Do not reply to this note. The message from the user follows.`
 }
 
 /** 文件名里可能有换行，原样放进去的话，后半截看起来像是 App 说的话 */
@@ -221,7 +221,7 @@ export function revertedNote(reverted: { files: string[]; undone: boolean }[]): 
             : [`The user brought back file changes from an earlier turn that they had undone. These files are again what they were after that turn:\n${list}`]
     })
     if (parts.length === 0) return undefined
-    return `[Sent by the Agent Home app, not typed by the user] ${parts.join('\n\n')}\n\nThe user did this on purpose. Do not make these changes again unless the user asks for it, and read a file again before you rely on what is in it. Do not reply to this note. The message from the user follows.`
+    return `[Sent by the Hutling app, not typed by the user] ${parts.join('\n\n')}\n\nThe user did this on purpose. Do not make these changes again unless the user asks for it, and read a file again before you rely on what is in it. Do not reply to this note. The message from the user follows.`
 }
 
 /** 记着 agent 知道的是哪一份，决定要不要再告诉它。记忆、文档的列表、skill 的列表和存东西的规则各用一个 */

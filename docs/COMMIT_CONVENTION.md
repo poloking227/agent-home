@@ -1,6 +1,6 @@
 # Commit 规范
 
-Agent Home 遵循 [Conventional Commits 1.0.0](https://www.conventionalcommits.org/zh-hans/v1.0.0/) 规范。统一的提交格式便于阅读历史、自动生成 CHANGELOG 和发版说明，以及按类型筛选提交。
+Hutling 遵循 [Conventional Commits 1.0.0](https://www.conventionalcommits.org/zh-hans/v1.0.0/) 规范。统一的提交格式便于阅读历史、自动生成 CHANGELOG 和发版说明，以及按类型筛选提交。
 
 ## 格式
 

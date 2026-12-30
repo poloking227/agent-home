@@ -35,8 +35,8 @@ export async function checkFolders(folders: string[], dataDir: string): Promise<
     return folders.map((folder, index) => {
         const current = real[index]
         if (!current) return `${path.basename(folder)} could not be found. It may have been moved or renamed.`
-        if (current === reserved || isInside(current, reserved)) return `${path.basename(folder)} is where Agent Home keeps its own data. Choose another folder.`
-        if (isInside(reserved, current)) return `${path.basename(folder) || folder} contains the folder where Agent Home keeps its own data. Choose a folder inside it instead.`
+        if (current === reserved || isInside(current, reserved)) return `${path.basename(folder)} is where Hutling keeps its own data. Choose another folder.`
+        if (isInside(reserved, current)) return `${path.basename(folder) || folder} contains the folder where Hutling keeps its own data. Choose a folder inside it instead.`
         for (let i = 0; i < index; i++) {
             const other = real[i]
             const otherFolder = folders[i]

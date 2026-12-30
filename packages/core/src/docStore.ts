@@ -172,7 +172,7 @@ export class DocStore {
         const target = path.join(folder, nameOf(title))
         const source = previous ? await findFile(folder, previous.title) : target
         if (source === undefined) {
-            return { ok: false, changed: true, error: 'This doc was deleted outside Agent Home after you opened it. Saving now creates it again.' }
+            return { ok: false, changed: true, error: 'This doc was deleted outside Hutling after you opened it. Saving now creates it again.' }
         }
         let current: Current | undefined
         let history: StoredHistory | undefined
@@ -193,7 +193,7 @@ export class DocStore {
             }
             // 读不出来的不能盖掉，重试也没有用，所以说清楚怎么办
             if (text === undefined) {
-                return { ok: false, error: 'This doc was changed outside Agent Home and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.' }
+                return { ok: false, error: 'This doc was changed outside Hutling and is not UTF-8 text any more, so it cannot be saved. Copy your text into a new doc.' }
             }
             if (isChanged) {
                 return {

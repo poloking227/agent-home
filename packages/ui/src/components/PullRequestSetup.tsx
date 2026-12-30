@@ -14,7 +14,7 @@ export function PullRequestSetup({ problem, onRetry }: { problem: NonNullable<Pr
     if (problem === 'signed-out') {
         return (
             <EmptyState title="Sign in to GitHub first" action="Try again" onAction={onRetry}>
-                <ErrorText text="Run `gh auth login` in a terminal and sign in there, then try again. Agent Home never sees your password." />
+                <ErrorText text="Run `gh auth login` in a terminal and sign in there, then try again. Hutling never sees your password." />
             </EmptyState>
         )
     }
@@ -23,7 +23,7 @@ export function PullRequestSetup({ problem, onRetry }: { problem: NonNullable<Pr
     return (
         <EmptyState title="Install the GitHub CLI first" action="Try again" onAction={onRetry}>
             <ErrorText
-                text={`Agent Home reads pull requests with gh, GitHub’s own command line tool. Install it with \`${isWindows ? 'winget install --id GitHub.cli' : 'brew install gh'}\`, then run \`gh auth login\` in a terminal.${isWindows ? ' Restart Agent Home when you are done.' : ''}`}
+                text={`Hutling reads pull requests with gh, GitHub’s own command line tool. Install it with \`${isWindows ? 'winget install --id GitHub.cli' : 'brew install gh'}\`, then run \`gh auth login\` in a terminal.${isWindows ? ' Restart Hutling when you are done.' : ''}`}
             />
         </EmptyState>
     )

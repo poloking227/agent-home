@@ -22,7 +22,7 @@ test('sends the output of the failed checks, and says where to work', async () =
     const { note, count } = await describeFix(gh, info({ checks }), 'checks', { folder: '/app', branch: 'main' })
     assert.equal(count, 1)
     assert.deepEqual(asked, [['api', '--hostname', 'github.com', 'repos/acme/web/actions/jobs/7/logs']])
-    assert.match(note, /^\[Sent by the Agent Home app, not typed by the user\]/)
+    assert.match(note, /^\[Sent by the Hutling app, not typed by the user\]/)
     assert.match(note, /Its code is in \/app\.\n\nThat folder is on main now\. Switch it to louder first\./)
     assert.match(note, /=== lint \(https:[^)]+\)\nRun pnpm lint\na\.ts is not used/)
     assert.match(note, /=== preview \(https:\/\/example\.com\/1\)\nThe output could not be read\./)

@@ -145,7 +145,7 @@ export function DocHistory({ projectId, repo, doc, deleted, openVersion, drafts,
                                 <p className="text-ink-2">
                                     {gone
                                         ? explainDeleted(gone, repo)
-                                        : 'Every save by you or a bot is kept here, and so are changes made outside Agent Home. Open one to see what changed.'}
+                                        : 'Every save by you or a bot is kept here, and so are changes made outside Hutling. Open one to see what changed.'}
                                 </p>
                                 {problem && (
                                     <p role="alert" className="mt-2 text-control text-bad">

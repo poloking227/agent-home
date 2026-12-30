@@ -94,9 +94,9 @@ test('when no line was added or removed, a sentence says why', () => {
 test('a doc deleted outside has no date', () => {
     const deletedAt = new Date(2026, 11, 21, 17).getTime()
     assert.equal(describeDeleted({ deletedAt }, 'shop-web'), 'Deleted Dec 21, 2026')
-    assert.equal(describeDeleted({}, 'shop-web'), 'Deleted outside Agent Home')
+    assert.equal(describeDeleted({}, 'shop-web'), 'Deleted outside Hutling')
     assert.equal(explainDeleted({ deletedAt }, 'shop-web'), 'Deleted Dec 21, 2026. Bots can no longer read it.')
-    assert.equal(explainDeleted({}, 'shop-web'), 'Deleted outside Agent Home. Bots can no longer read it.')
+    assert.equal(explainDeleted({}, 'shop-web'), 'Deleted outside Hutling. Bots can no longer read it.')
 })
 
 test('a shared doc that is not in the code now may only be on another branch', () => {
@@ -114,7 +114,7 @@ test('a shared doc that is not in the code now may only be on another branch', (
 test('a change by a bot has its name and what it says about it', () => {
     const first = version(1, { by: 'bot', bot: 'Frontend', note: 'Lists the rules' })
     const second = version(2, { by: 'bot', bot: 'Frontend' })
-    assert.deepEqual([first, second, version(3), version(4, { by: 'outside' })].map(describeAuthor), ['Frontend', 'Frontend', 'You', 'Outside Agent Home'])
+    assert.deepEqual([first, second, version(3), version(4, { by: 'outside' })].map(describeAuthor), ['Frontend', 'Frontend', 'You', 'Outside Hutling'])
     assert.equal(describeVersion(first, history(first, second)), 'Lists the rules')
     // 没写说明的，和用户改的一样写改动的第一行
     assert.equal(describeVersion(second, history(first, second)), 'Change 2')
